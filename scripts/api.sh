@@ -8,7 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 key=$(grep -E '^API_KEY=' .env | cut -d= -f2-)
 port=$(grep -E '^PRICEWATCH_PORT=' .env | cut -d= -f2- || true)
-base=${PRICEWATCH_URL:-http://127.0.0.1:${port:-8096}}
+bind=$(grep -E "^BIND_ADDR=" .env | cut -d= -f2- || true)
+base=${PRICEWATCH_URL:-http://${bind:-127.0.0.1}:${port:-8096}}
 method=${1:?method}; path=${2:?path}; body=${3:-}
 args=(-sS -X "$method" -H "Authorization: Bearer $key")
 [ -n "$body" ] && args+=(-H 'Content-Type: application/json' --data "$body")
