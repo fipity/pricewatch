@@ -23,6 +23,7 @@ sends alerts to a self-hosted ntfy. Reached over Tailscale and the LAN only.
 | ntfy | In the same Compose file, auth off (tailnet/LAN only). Server publishes over the internal Compose network. Android app needs "instant delivery" (no Firebase) and the phone on Tailscale. |
 | Extension permissions | `activeTab`, `scripting`, `storage`; server origin via `optional_host_permissions` when options are saved. No CORS opened on the server. Fixed `key` in the manifest so the extension ID (and saved settings) survive moving the folder. |
 | Getting the extension to Brave | Brave runs on a Linux laptop on the tailnet. `scripts/copy-extension.sh` rsyncs `extension/dist` over Tailscale; a GitHub release zip is the fallback. |
+| Open for phase 6 | Tailscale and LAN together: `tailscale serve` proxies to 127.0.0.1, so binding only to the LAN IP would break it. Use two port mappings (127.0.0.1 and `LAN_ADDR`) or point `tailscale serve` at the LAN IP. |
 | Location | `POSTCODE` in `.env` only (never in the repo). See PROGRESS phase 2 for what stores allow. |
 | Repo | Public, MIT. Commit and push after each phase. No tailnet names, IPs or emails in the repo. |
 

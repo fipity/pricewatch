@@ -76,6 +76,12 @@ the server by IP to Melbourne. Officeworks re-applies the IP location on each
 load even with postcode cookies preset; the Bunnings store lookup API is behind a
 Cloudflare challenge for automated browsers; JB Hi-Fi and The Good Guys only
 take a postcode through their page UI. The extractors also read online
-availability, not per-store stock. `POSTCODE` is parsed from `.env` but unused.
+availability, not per-store stock. `POSTCODE` is parsed from `.env` but unused
+(startup logs a warning; `/api/status` reports `postcodeUsed: false`).
+
+One workable route found: Officeworks' own API
+`/catalogue-app/api/availabilities/store/<storeId>/postcode/<postcode>?partNumbers=<SKU>`
+returns delivery stock to that postcode and Click & Collect stock at that store,
+and `/catalogue-app/api/stores` lists stores by state.
 
 ## Next: phase 3 (ntfy alerts)

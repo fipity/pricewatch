@@ -101,7 +101,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, logger = false }:
 
   app.get('/api/status', async () => ({
     ok: true, version: VERSION, items: repo.items().length, scheduler: getScheduler().stats,
-    config: { checkIntervalHours: cfg.CHECK_INTERVAL_HOURS, defaultDropThreshold: cfg.DEFAULT_DROP_THRESHOLD, postcodeSet: !!cfg.POSTCODE },
+    config: { checkIntervalHours: cfg.CHECK_INTERVAL_HOURS, defaultDropThreshold: cfg.DEFAULT_DROP_THRESHOLD, postcodeSet: !!cfg.POSTCODE, postcodeUsed: false },
   }));
 
   // ---- items ----

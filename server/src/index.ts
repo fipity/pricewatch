@@ -19,7 +19,8 @@ const app = buildApp({ cfg, repo, scheduler: () => scheduler!, logger: { level: 
 scheduler = new Scheduler(repo, cfg, check, app.log);
 
 await app.listen({ port: cfg.PORT, host: cfg.HOST });
-app.log.info({ version: VERSION, items: repo.items().length, scheduler: cfg.SCHEDULER, postcode: cfg.POSTCODE ? 'set' : 'not set' }, 'pricewatch started');
+app.log.info({ version: VERSION, items: repo.items().length, scheduler: cfg.SCHEDULER, postcode: cfg.POSTCODE ? 'set (unused)' : 'not set' }, 'pricewatch started');
+if (cfg.POSTCODE) app.log.warn('POSTCODE is set but not used yet: stores use the location they detect from this server\'s IP');
 if (cfg.SCHEDULER === 'on') scheduler.start();
 
 let stopping = false;
