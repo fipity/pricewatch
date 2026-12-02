@@ -1,0 +1,24 @@
+{
+  "name": "@pricewatch/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./extractor.js": "./dist/extractor.js"
+  },
+  "scripts": {
+    "build": "vite build",
+    "test": "node scripts/lint-dom.mjs && vite build --logLevel warn && vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "node scripts/lint-dom.mjs"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "playwright": "1.64.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

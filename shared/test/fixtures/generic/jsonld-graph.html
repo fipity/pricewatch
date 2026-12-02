@@ -1,0 +1,12 @@
+<!-- pricewatch fixture: https://shop.example.com.au/p/espresso-machine handmade: JSON-LD in @graph, sale price via priceSpecification -->
+<!DOCTYPE html><html><head><title>Espresso Machine</title>
+<link rel="canonical" href="https://shop.example.com.au/p/espresso-machine">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+ {"@type":"WebSite","name":"Example"},
+ {"@type":["Product"],"name":"Barista  Espresso\n Machine","image":[{"@type":"ImageObject","url":"/img/espresso.jpg"}],
+  "gtin13":"9300000000017","mpn":"BES870","brand":{"@type":"Brand","name":"Breville"},"sku":"E-1",
+  "offers":[{"@type":"Offer","priceCurrency":"USD","price":"499.00"},
+            {"@type":"Offer","priceCurrency":"AUD","availability":"https://schema.org/InStock",
+             "priceSpecification":[{"@type":"UnitPriceSpecification","price":699,"priceType":"https://schema.org/StrikethroughPrice"},
+                                   {"@type":"UnitPriceSpecification","price":549.5}]}]}]}</script>
+</head><body><h1>Barista Espresso Machine</h1></body></html>

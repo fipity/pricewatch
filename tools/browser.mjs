@@ -1,0 +1,17 @@
+// Shared Playwright setup for the dev tools: a plain, honest browser profile
+// (real Chrome UA, en-AU, Sydney time, normal viewport). No stealth tricks.
+import { chromium } from 'playwright';
+
+export const USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36';
+
+export async function openPage(url, { settleMs = 6000, blockAssets = true } = {}) {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({
+    locale: 'en-AU', timezoneId: 'Australia/Sydney', viewport: { width: 1366, height: 768 }, userAgent: USER_AGENT,
+  });
+  if (blockAssets) await ctx.route('**/*', (r) => (['image', 'font', 'media'].includes(r.request().resourceType()) ? r.abort() : r.continue()));
+  const page = await ctx.newPage();
+  const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(settleMs);
+  return { browser, page, status: response?.status() };
+}

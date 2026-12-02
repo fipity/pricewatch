@@ -1,0 +1,67 @@
+import { fromJsonLd } from './generic/jsonld.ts';
+import { fromMicrodata } from './generic/microdata.ts';
+import { fromMeta } from './generic/meta.ts';
+import { fromHeuristics } from './generic/heuristics.ts';
+import { absUrl, attr, stripUrl } from './dom.ts';
+import { extractorFor, storeNameFor } from './registry.ts';
+import type { ExtractResult, Field, Partial_, ProductData } from './types.ts';
+
+export const VERSION = '1';
+
+const FIELDS: Field[] = ['title', 'priceCents', 'wasPriceCents', 'currency', 'stock', 'imageUrl', 'canonicalUrl', 'gtin', 'mpn', 'brand', 'sku'];
+
+/**
+ * Read a product from a page. Order: the site extractor for the URL (if any),
+ * then JSON-LD, microdata, OpenGraph/product meta tags, then heuristics.
+ * Each later strategy only fills fields the earlier ones left empty.
+ */
+export function extract(doc: Document, href: string): ExtractResult {
+  const url = new URL(href);
+  const site = extractorFor(url);
+  const strategies: [string, () => Partial_ | null][] = [
+    ['site', () => (site ? site.extract(doc, url) : null)],
+    ['jsonld', () => fromJsonLd(doc, url)],
+    ['microdata', () => fromMicrodata(doc, url)],
+    ['meta', () => fromMeta(doc, url)],
+    ['heuristic', () => fromHeuristics(doc, url)],
+  ];
+
+  const product: ProductData = { stock: 'unknown' };
+  const sources: ExtractResult['sources'] = {};
+  let isProduct = false;
+  for (const [name, run] of strategies) {
+    let part: Partial_ | null = null;
+    try { part = run(); } catch (e) { console.warn(`[pricewatch] ${name} extractor failed`, e); }
+    if (!part) continue;
+    if (part.isProduct) isProduct = true;
+    for (const f of FIELDS) {
+      const v = part[f];
+      if (v === undefined || v === null || v === '') continue;
+      if (f === 'stock' ? product.stock !== 'unknown' : product[f] !== undefined) continue;
+      (product as unknown as Record<string, unknown>)[f] = v;
+      sources[f] = name;
+    }
+  }
+
+  // A "was" price must be higher than the current price to mean anything.
+  if (product.wasPriceCents !== undefined && (product.priceCents === undefined || product.wasPriceCents <= product.priceCents)) {
+    delete product.wasPriceCents;
+    delete sources.wasPriceCents;
+  }
+  product.currency ??= 'AUD';
+  product.imageUrl = absUrl(product.imageUrl, url);
+  product.canonicalUrl = absUrl(attr(doc, 'link[rel="canonical"]', 'href'), url) ?? product.canonicalUrl ?? stripUrl(url.href);
+  if (!product.imageUrl) delete product.imageUrl;
+
+  // Only trust a heuristic-only price when the page also looks like a product page.
+  if (!isProduct && sources.priceCents === 'heuristic' && product.stock === 'unknown') {
+    delete product.priceCents;
+    delete sources.priceCents;
+  }
+  if (sources.priceCents === 'heuristic' || sources.stock === 'heuristic') isProduct ||= product.priceCents !== undefined;
+
+  const base = { extractor: site?.id ?? 'generic', store: site?.store ?? storeNameFor(url), product, sources, version: VERSION };
+  if (!isProduct) return { ...base, ok: false, error: 'not_product' };
+  if (product.priceCents === undefined) return { ...base, ok: false, error: 'price_not_found' };
+  return { ...base, ok: true };
+}
