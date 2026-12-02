@@ -8,3 +8,4 @@ data/
 docker-compose.override.yml
 extension/dist-e2e/
 extension/test/.shots/
+backups/

@@ -1,6 +1,7 @@
 # pricewatch: price-checking server + ntfy for phone alerts.
-# Ports bind to 127.0.0.1 unless BIND_ADDR says otherwise; see README "Network access".
-# Docker-published ports bypass UFW, so binding is what keeps this off the internet.
+# Ports bind to BIND_ADDR only (127.0.0.1 by default, or the LAN IP); see README
+# "Network access". Docker-published ports bypass UFW, so this binding is what keeps
+# pricewatch off the internet. For Tailscale, `tailscale serve` proxies to BIND_ADDR.
 services:
   pricewatch:
     build:

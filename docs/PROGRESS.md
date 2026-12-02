@@ -171,4 +171,15 @@ settings. Product card: rename, merge with another product, history. Listing:
 **Tests.** `server/test/match.test.ts` (normalising, similarity, suggestions),
 suggest API test, extension e2e for the whole grouping flow.
 
-## Next: phase 6 (Compose and README)
+## Phase 6: Compose and README (done 2026-12-02)
+
+README rewritten as the full guide: features, server setup, network access
+(BIND_ADDR table, DHCP reservation, `tailscale serve` pointed at BIND_ADDR),
+ntfy Android setup (exact topic, instant delivery, battery optimisation),
+loading the extension in Brave (build + rsync or release zip, options,
+permissions), day-to-day commands, backup/restore, troubleshooting, adding a
+store extractor, the politeness note. Screenshots from the e2e tests in
+`docs/screenshots/`. `scripts/backup.sh` makes a consistent copy of the live
+DB with `node:sqlite`'s backup API (tested; integrity_check ok).
+
+All six phases are done.

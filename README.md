@@ -1,57 +1,205 @@
 # pricewatch
 
-Self-hosted price tracker for Australian stores: a Brave/Chromium extension to add
-and view items, and a Docker Compose backend that checks prices around the clock
-and sends alerts to your phone through a self-hosted [ntfy](https://ntfy.sh).
+A self-hosted price tracker for Australian stores, made of three parts:
+- A Brave/Chromium extension: add the page you're on, set alerts, and see price history across stores.
+- A small Docker Compose server: checks every item a few times a day.
+- Alerts sent to your phone through your own [ntfy](https://ntfy.sh).
 
-> **Status: in development.** Phases 1–5 of 6 (extractors, server, alerts, extension, product groups) are done. See
-> [docs/PLAN.md](docs/PLAN.md) and [docs/PROGRESS.md](docs/PROGRESS.md). Setup
-> instructions arrive with the server and extension.
+It's built to stay on your own network: your LAN and/or [Tailscale](https://tailscale.com), never the public internet.
 
-## Supported stores
+| Popup: one product, several stores | Adding a page that's already tracked elsewhere |
+|---|---|
+| ![Popup listing a product sold by two stores, the cheapest highlighted](docs/screenshots/popup-group.png) | ![Confirm form suggesting the same product by barcode](docs/screenshots/popup-suggest.png) |
 
-Amazon AU, JB Hi-Fi, The Good Guys, Officeworks and Bunnings have site-specific
-extractors. Any other shop works through the generic chain: schema.org JSON-LD,
-microdata, OpenGraph product tags, then heuristics.
+![Price history: one stepped line per store, with a tooltip listing every store's price that day, cheapest first](docs/screenshots/history-light.png)
+
+<sub>Screenshots come from the end-to-end tests and use test data (`extension/test/.shots/` after `npm test -w extension`).</sub>
+
+## Features
+
+- **Track this page.** The extension reads the title, price, "was" price, stock, image and canonical URL, and you confirm before anything is saved.
+- **Stores:**
+  - Site-specific extractors for Amazon AU, JB Hi-Fi, The Good Guys, Officeworks and Bunnings.
+  - Any other shop works through schema.org JSON-LD, then microdata, OpenGraph tags and heuristics.
+- **Checks:**
+  - Every 6 h ± 30 min, in headless Chromium.
+  - At least 60 s between requests to the same store.
+  - Retries with backoff, and every check is logged.
+- **Alerts (ntfy):**
+  - Any drop: normal priority.
+  - A drop of your threshold or more: high priority 💸.
+  - Back in stock.
+  - A listing that has failed 3 checks in a row: one alert.
+  - Each alert shows the old price, new price, % change and store. Tapping it opens the product, and the same change never alerts twice.
+- **Product groups:**
+  - When you add a page, pricewatch suggests the product you already track at another store. It matches by barcode, then model number, then similar name.
+  - Merge, move or separate listings by hand.
+  - The popup shows the cheapest store for each product.
+- **History chart:**
+  - Stepped lines, one per store, with gaps while a store is out of stock.
+  - Hover to see every store's price that day, cheapest first.
+  - Legend toggles, 30/60/120-day/all ranges and a table view.
+  - Colourblind-safe colours with dash patterns, in light and dark mode.
+
+## Setup
+
+You need a Linux server with Docker and the Compose plugin. Your phone and the computer running Brave must be able to reach it over the LAN, Tailscale, or both.
+
+### 1. Server
+
+```sh
+git clone https://github.com/fipity/pricewatch.git && cd pricewatch
+cp .env.example .env
+openssl rand -hex 24          # paste into .env as API_KEY
+openssl rand -hex 4           # pick a topic, e.g. NTFY_TOPIC=pricewatch-<that>
+nano .env                     # set BIND_ADDR (see "Network access" below)
+docker compose up -d --build
+./scripts/api.sh GET /api/status
+```
+
+This starts two containers:
+- `pricewatch`: the API and checker. It listens on `PRICEWATCH_PORT`, default 8096, and keeps its SQLite database in the `pricewatch-data` volume.
+- `ntfy`: listens on `NTFY_PORT`, default 8097, and keeps a 72-hour message cache in `ntfy-cache`.
+
+Chromium only runs during a check and closes after a minute idle. Idle, the server uses about 130 MB.
+
+### 2. Network access
+
+Ports bind to **one address**, `BIND_ADDR`. Docker-published ports bypass UFW/iptables rules, so this binding is what keeps pricewatch off the internet. **Never set `0.0.0.0` on a machine with a public IP.**
+
+| You want | `BIND_ADDR` | Then |
+|---|---|---|
+| This machine only | `127.0.0.1` (default) | |
+| LAN | the server's LAN IP, e.g. `192.168.1.20` | Give the server a **DHCP reservation** so the IP never changes. If the address is missing, Docker can't start the containers. |
+| Tailscale | either of the above | Run the two `tailscale serve` commands below. |
+| LAN + Tailscale | the LAN IP | Point `tailscale serve` at the LAN IP. |
+
+**Tailscale.** `tailscale serve` gives each service an HTTPS address on your tailnet, with a real certificate, that only your tailnet devices can reach. Run these once, as root, on the server, using the same address as `BIND_ADDR`:
+
+```sh
+sudo tailscale serve --bg --https=443  http://<BIND_ADDR>:8096   # pricewatch
+sudo tailscale serve --bg --https=8443 http://<BIND_ADDR>:8097   # ntfy
+tailscale serve status
+```
+
+That gives you `https://<host>.<tailnet>.ts.net` for the extension and `https://<host>.<tailnet>.ts.net:8443` for ntfy:
+- The settings survive reboots.
+- If you later change `BIND_ADDR`, run them again.
+- Remove them with `sudo tailscale serve reset`.
+- HTTPS certificates need to be enabled for the tailnet: admin console → DNS → *Enable HTTPS*.
+- Set `NTFY_BASE_URL` in `.env` to the ntfy address, so links in the ntfy web app are right.
+
+Use the Tailscale addresses on your laptop and phone; they work at home and away. LAN addresses (`http://<LAN IP>:8096`) only work at home.
+
+### 3. Phone alerts (ntfy for Android)
+
+1. Install **ntfy** from F-Droid or Google Play.
+2. Settings → *Default server* (or "Use another server" when subscribing): enter your ntfy address, `https://<host>.<tailnet>.ts.net:8443` or `http://<LAN IP>:8097`. The phone must be on Tailscale, or at home, to receive alerts.
+3. Tap **+** and subscribe to the exact value of `NTFY_TOPIC` from `.env`. Type the value itself (e.g. `pricewatch-1a2b3c4d`), not the words `NTFY_TOPIC`.
+4. Self-hosted servers use *instant delivery*: the app keeps a connection open. Allow ntfy to ignore battery optimisation (the app offers this) so Android doesn't kill it.
+5. Test: `./scripts/api.sh POST /api/alerts/test`, or **Send a test alert** in the extension's options.
+
+Auth is off, so anyone who can reach ntfy and knows the topic can read or post to it. Keep it on your LAN/tailnet and use an unguessable topic.
+
+### 4. Extension (Brave or any Chromium browser)
+
+The extension isn't in a web store. You load it unpacked:
+
+1. Get a build, by either:
+   - **Building it on the server:** `./scripts/build-extension.sh` writes `extension/dist/`. Copy that folder to the computer running Brave, e.g. from the laptop:
+     ```sh
+     rsync -a --delete <user>@<server>:pricewatch/extension/dist/ ~/pricewatch-extension/
+     ```
+   - **Downloading a release:** `pricewatch-extension-vX.Y.Z.zip` from the [releases page](https://github.com/fipity/pricewatch/releases), unzipped into a folder. Tagging `v*` builds it automatically.
+2. Open `brave://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick the folder. Pin the pricewatch icon.
+3. Right-click the icon → **Options**. Enter the server address (the Tailscale `https://…ts.net` address, or `http://<LAN IP>:8096`) and the `API_KEY`. Click **Save**, allow access to that one address, and check you see *Connected*.
+
+To update: replace the folder's contents and click ↻ on the extension card. The extension ID is fixed (`ploodebgkbdjiallbcdflmimehohfbdj`), so your settings stay.
+
+**Permissions.** `activeTab` and `scripting` read the current page, only when you click *Track this page*. `storage` keeps the server address and key in this browser profile. Host access covers only the server address you enter.
+
+## Day to day
+
+```sh
+docker compose logs -f pricewatch        # what the checker is doing
+./scripts/api.sh GET /api/items          # everything tracked
+./scripts/api.sh GET /api/items/3/checks # one item's check log
+./scripts/api.sh GET /api/alerts         # alerts sent
+./scripts/backup.sh                      # consistent DB copy → backups/
+git pull && docker compose up -d --build # update the server
+```
+
+**Restore a backup.** Stop the server, copy the file in, start it again:
+
+```sh
+docker compose stop pricewatch
+docker compose cp backups/<file>.db pricewatch:/data/pricewatch.db
+docker compose start pricewatch
+```
+
+Settings live in `.env`; see [`.env.example`](.env.example) for every option. After changing it, run `docker compose up -d`.
+
+**Troubleshooting:**
+- **The extension says "Server unreachable":**
+  1. Open the address in a browser tab; `/api/health` should answer.
+  2. Check that the device is on the LAN or Tailscale.
+  3. Check that `BIND_ADDR` is the server's current IP.
+- **No phone alerts:**
+  1. Send a test alert.
+  2. Check that the app's subscribed topic is exactly `NTFY_TOPIC`.
+  3. Check that the phone can open the ntfy address in its browser.
+- **A listing keeps failing.** The popup shows the reason, and the server sends one "broken" alert after 3 failures in a row. Stores change their pages; see the next section.
+
+## Adding a store
+
+Most shops already work through the generic extractors: JSON-LD, microdata, OpenGraph tags and heuristics. Add a site-specific extractor only when a store gets something wrong.
+
+1. See what the generic chain reads from a live page:
+   ```sh
+   ./dev.sh extract 'https://www.example.com.au/p/some-product'
+   ```
+2. Save a trimmed copy of the page as a test fixture. The optional selector keeps a part of the page that trimming would otherwise drop.
+   ```sh
+   ./dev.sh capture example-instock 'https://www.example.com.au/p/some-product' ['#product-main']
+   ```
+   Fixtures pass through `tools/scrub.mjs`, which removes delivery locations, session IDs and greetings. **Open the file and check it** before committing.
+3. Write `shared/src/sites/example.ts`, modelled on the existing ones:
+   ```ts
+   export const example: Extractor = {
+     id: 'example',
+     store: 'Example',
+     matches: (url) => hostIs(url, 'example.com.au'),
+     extract(doc, url) {
+       if (!url.pathname.startsWith('/p/')) return null;           // not a product page
+       const price = parsePriceCents(text(doc, '[data-price]'));
+       return { isProduct: true, priceCents: price, stock: stockFromText(text(doc, '.add-to-cart')) };
+     },
+   };
+   ```
+   Return only what the generic chain gets wrong; everything else is merged in from JSON-LD and the other sources. Use only layout-free DOM APIs (`textContent`, `querySelector`, attributes). The same code runs in the extension, in the server's Chromium, and in the tests, and `npm run lint` rejects `innerText` and friends.
+4. List it in `shared/src/registry.ts`, add a case to `shared/test/sites.test.ts`, and run `./dev.sh npm test`.
 
 ## Development
 
-The host needs only Docker. `./dev.sh` runs Node tooling in the Playwright image:
+The host only needs Docker. `./dev.sh` runs Node tooling inside the Playwright image (Node 24 and Chromium).
 
 ```sh
 ./dev.sh npm ci          # install
-./dev.sh npm test        # lint + build + all tests
-./dev.sh extract <url>   # what the extractors read from a live page
+./dev.sh npm test        # lint, build and every test: extractors, server, extension e2e in Chromium
+./dev.sh npm run typecheck
 ```
 
-## Server (early)
+Layout:
+- `shared/`: extractors, bundled as `extractor.js` for both sides.
+- `server/`: Fastify, `node:sqlite`, the scheduler and alerts.
+- `extension/`: MV3, Vite and Chart.js.
+- `docs/PLAN.md`: decisions.
+- `docs/PROGRESS.md`: what was built, phase by phase.
 
-```sh
-cp .env.example .env            # then set API_KEY (openssl rand -hex 24)
-docker compose up -d --build
-./scripts/api.sh GET /api/status
-./scripts/api.sh POST /api/items '{"url":"https://www.jbhifi.com.au/products/…","title":"…"}'
-./scripts/api.sh GET /api/items
-./scripts/api.sh POST /api/alerts/test   # sends a test notification to NTFY_TOPIC
-```
+## Be polite
 
-ntfy runs alongside on port 8097 (127.0.0.1 by default). Phone setup comes in
-phase 6.
-
-The port binds to `127.0.0.1` by default. Full setup, Tailscale and LAN notes
-come in phase 6.
-
-## Extension (early)
-
-```sh
-./scripts/build-extension.sh     # → extension/dist
-```
-
-In Brave: `brave://extensions` → Developer mode → Load unpacked → pick the
-`dist` folder (copy it to the machine running Brave first). Then open the
-extension's Options and enter the server address and API key.
+pricewatch is for **personal use**. It identifies as an ordinary desktop Chrome and checks each item a few times a day, with at least a minute between requests to the same store. It doesn't use stealth plugins, solve captchas or get around bot protection. If a store blocks it, that listing is marked broken rather than retried harder. Keep the item count and interval reasonable, and respect each store's terms.
 
 ## Licence
 
-MIT. For personal use: pricewatch checks each item a few times a day, spaced out
-per store, with a normal browser profile.
+[MIT](LICENSE)
