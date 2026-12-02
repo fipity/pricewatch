@@ -105,4 +105,46 @@ price and an out-of-stock change sent nothing.
 
 **Tests.** Server: 43 (17 alert-rule tests, alert API, simulate).
 
-## Next: phase 4 (extension)
+## Phase 4: extension (done 2026-12-02)
+
+**Built.** `extension/`: MV3, plain Vite multi-page (popup, options, history),
+Chart.js bundled, fixed extension ID via the manifest `key`
+(`ploodebgkbdjiallbcdflmimehohfbdj`), permissions `activeTab`, `scripting`,
+`storage`, server origin requested at Save through `optional_host_permissions`.
+Server: `GET /api/items?spark=<days>` for popup sparklines.
+
+**Popup (400 px).** Track this page → reads the tab with `extractor.js` → confirm
+form (name, price, was, stock, store, URL, alert settings) → POST. Says "Tracked"
+when the current page is already tracked. List with image, price, was price,
+stock, store, failing-check warning and a stepped SVG sparkline (opens the
+history tab). Row expands to settings (any drop, threshold %, back in stock),
+Check now, History, Open page, Delete (two clicks). Error states: not set up,
+needs permission, server unreachable, wrong API key, not a product page, price
+not found, page can't be read (browser pages).
+
+**Options.** Server address (scheme added if missing), API key (show/hide),
+Save (asks for host permission), Test connection, Send a test alert.
+
+**History page.** One line per store on a shared daily grid, `stepped: 'before'`
+(a change on day X steps at X), `pointRadius: 0`, out-of-stock = gap
+(`spanGaps: false`). Crosshair + tooltip (date, every store's price cheapest
+first, footer "Cheapest: <store> (save $X vs dearest)"). HTML legend toggles
+stores via `setDatasetVisibility` (colours stay fixed). Range 30/60/120/all.
+Summary: lowest now and where, lowest in range. Validated colourblind-safe
+8-colour palette (light and dark steps) in fixed order, dash patterns on every
+second store, store names at line ends (≤ 4 stores), price-changes table.
+
+**Gotchas found.** Chromium's built-in extension-page style sets
+`body { font-size: 75%; font-family: system-ui }`; base.css resets body font.
+`<input type=url>` blocks submitting an address without `http://`; uses a text
+input. The Playwright image's `system-ui` is a CJK font; screenshots are only
+representative with the reset above.
+
+**Tests.** Extension e2e (6): the built extension in Chromium against a real
+server on an in-memory DB with saved shop pages: options (wrong key, save, test),
+track flow end to end, not-product and price-not-found, item settings / check
+now / delete, unreachable and not-configured, history chart (summary, legend,
+tooltip contents and order, out-of-stock gap, range, dark mode). Screenshots in
+`extension/test/.shots/` (gitignored).
+
+## Next: phase 5 (product groups)

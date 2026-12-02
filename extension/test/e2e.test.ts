@@ -1,0 +1,211 @@
+import { readFileSync, mkdirSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { chromium, type BrowserContext, type Page } from 'playwright';
+import { buildApp } from '../../server/src/api.ts';
+import { loadConfig } from '../../server/src/config.ts';
+import { openDb } from '../../server/src/db.ts';
+import { Repo } from '../../server/src/repo.ts';
+import { Scheduler } from '../../server/src/scheduler.ts';
+import { Alerter } from '../../server/src/alerts.ts';
+import { recordCheck } from '../../server/src/record.ts';
+import type { CheckOutcome } from '../../server/src/checker/types.ts';
+
+// The built extension (vite --mode e2e: same code, plus <all_urls> host access so
+// tests needn't click the toolbar button) in real Chromium, against a real
+// pricewatch server on an in-memory database. Shop pages are saved fixtures.
+const EXT = `${import.meta.dirname}/../dist-e2e`;
+const ID = 'ploodebgkbdjiallbcdflmimehohfbdj'; // fixed by the manifest key
+const SHOTS = `${import.meta.dirname}/.shots`;
+const KEY = 'e2e-key-0123456789abcdef';
+const fixture = (n: string) => readFileSync(`${import.meta.dirname}/../../shared/test/fixtures/${n}.html`, 'utf8');
+const PAGES: Record<string, string> = {
+  'https://www.jbhifi.com.au/products/google-tv-streamer-4k': fixture('jbhifi-instock'),
+  'https://news.example.com/2026/budget': fixture('generic/not-product'),
+  'https://shop.example.com.au/p/coming-soon': fixture('generic/no-price'),
+};
+const silent = { info() {}, warn() {}, error() {}, debug() {}, child() { return silent; } } as any;
+
+let ctx: BrowserContext;
+let server: ReturnType<typeof buildApp>;
+let repo: Repo;
+let base: string;
+const cfg = loadConfig({ API_KEY: KEY, DB_PATH: ':memory:', CHECK_JITTER_MINUTES: '0' });
+const ext = (path: string) => `chrome-extension://${ID}/${path}`;
+
+beforeAll(async () => {
+  repo = new Repo(openDb(':memory:'));
+  const check = async (): Promise<CheckOutcome> => ({ status: 'ok', httpStatus: 200, durationMs: 5, result: { ok: true, extractor: 'jbhifi', store: 'JB Hi-Fi', version: '1', sources: {}, product: { priceCents: 14900, stock: 'in_stock' } } });
+  const alerter = new Alerter(repo, cfg, async () => {}, silent);
+  const scheduler = new Scheduler(repo, cfg, check, silent, (ev) => alerter.onCheck(ev).then(() => {}));
+  server = buildApp({ cfg, repo, scheduler: () => scheduler, alerter: () => alerter });
+  await server.listen({ port: 0, host: '127.0.0.1' });
+  base = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`;
+  ctx = await chromium.launchPersistentContext('', {
+    channel: 'chromium', viewport: { width: 1200, height: 800 },
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+  });
+  await ctx.route(/^https:\/\/(www\.jbhifi\.com\.au|news\.example\.com|shop\.example\.com\.au)\//, (r) => {
+    const body = PAGES[r.request().url()];
+    return body ? r.fulfill({ body, contentType: 'text/html' }) : r.abort();
+  });
+  mkdirSync(SHOTS, { recursive: true });
+});
+afterAll(async () => { await ctx?.close(); await server?.close(); });
+
+async function setServer(page: Page, url: string, key = KEY) {
+  await page.goto(ext('options.html'));
+  await page.fill('#server-url', url);
+  await page.fill('#api-key', key);
+  await page.click('button[type=submit]');
+}
+
+/** Open a shop page in a tab and the popup pointed at it (as the toolbar popup would be). */
+async function popupFor(url: string): Promise<Page> {
+  const shop = await ctx.newPage();
+  await shop.goto(url);
+  const popup = await ctx.newPage();
+  await popup.setViewportSize({ width: 400, height: 600 });
+  await popup.goto(ext('popup.html'));
+  const tabId = await popup.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0]!.id!, url);
+  await popup.goto(ext(`popup.html?tab=${tabId}`));
+  return popup;
+}
+
+describe('options', () => {
+  test('save + test connection, and a wrong key is reported', async () => {
+    const page = await ctx.newPage();
+    await setServer(page, base, 'wrong-key-0000000000000');
+    await expect.poll(() => page.textContent('#result')).toMatch(/rejected the API key/);
+    await setServer(page, base.replace('http://', '')); // scheme added automatically
+    await expect.poll(() => page.textContent('#result')).toMatch(/Connected to pricewatch 0\.1\.0/);
+    expect(await page.inputValue('#server-url')).toBe(base);
+    await page.screenshot({ path: `${SHOTS}/options.png` });
+    await page.close();
+  });
+});
+
+describe('popup', () => {
+  test('track this page: reads the product, confirm, item is added', async () => {
+    const popup = await popupFor('https://www.jbhifi.com.au/products/google-tv-streamer-4k');
+    await popup.click('#track');
+    await popup.waitForSelector('form.confirm');
+    const facts = await popup.textContent('form.confirm');
+    expect(facts).toContain('$159');
+    expect(facts).toContain('$219');
+    expect(facts).toContain('In stock');
+    expect(facts).toContain('JB Hi-Fi');
+    await popup.screenshot({ path: `${SHOTS}/popup-confirm.png` });
+    await popup.fill('form.confirm input[type=number]', '15');
+    await popup.click('form.confirm button[type=submit]');
+    await popup.waitForSelector('.notice.ok');
+    const item = repo.items()[0]!;
+    expect(item).toMatchObject({ url: 'https://www.jbhifi.com.au/products/google-tv-streamer-4k', store: 'JB Hi-Fi', title: 'Google TV Streamer 4K', gtin: '810037291247', drop_threshold_pct: 15 });
+    expect(repo.history(item.id)).toMatchObject([{ source: 'extension', price_cents: 15900, was_price_cents: 21900, stock: 'in_stock' }]);
+    await expect.poll(() => popup.locator('li.item').count()).toBe(1);
+    // Reopen on the same page: it says it's tracked instead of offering the button.
+    await popup.reload();
+    await popup.waitForSelector('.tracked-note');
+    await popup.close();
+  });
+
+  test('not a product page / price not found', async () => {
+    const a = await popupFor('https://news.example.com/2026/budget');
+    await a.click('#track');
+    await a.waitForSelector('[data-error="not_product"]');
+    expect(await a.textContent('[data-error]')).toMatch(/Not a product page/);
+    await a.screenshot({ path: `${SHOTS}/popup-not-product.png` });
+    const b = await popupFor('https://shop.example.com.au/p/coming-soon');
+    await b.click('#track');
+    await b.waitForSelector('[data-error="price_not_found"]');
+    expect(await b.textContent('[data-error]')).toMatch(/Coming Soon Console/);
+  });
+
+  test('item settings, check now and delete', async () => {
+    const popup = await popupFor('https://news.example.com/2026/budget');
+    await popup.waitForSelector('li.item');
+    await popup.click('li.item .item-row');
+    await popup.uncheck('.details input[type=checkbox] >> nth=0');
+    await expect.poll(() => repo.items()[0]!.alert_any_drop).toBe(0);
+    await popup.fill('.details input[type=number]', '25');
+    await popup.press('.details input[type=number]', 'Tab');
+    await expect.poll(() => repo.items()[0]!.drop_threshold_pct).toBe(25);
+    await popup.click('text=Check now');
+    await popup.waitForSelector('.details .notice.ok');
+    expect(await popup.textContent('.details .notice.ok')).toContain('$149');
+    await popup.screenshot({ path: `${SHOTS}/popup-list.png` });
+    await popup.click('text=Delete');
+    await popup.click('text=Really delete?');
+    await expect.poll(() => repo.items().length).toBe(0);
+  });
+
+  test('server unreachable and not configured', async () => {
+    const page = await ctx.newPage();
+    await setServer(page, 'http://127.0.0.1:9'); // nothing listens on port 9
+    const popup = await popupFor('https://news.example.com/2026/budget');
+    await popup.waitForSelector('[data-error="unreachable"]');
+    expect(await popup.textContent('[data-error]')).toMatch(/Server unreachable/);
+    expect(await popup.isDisabled('#track')).toBe(true);
+    await popup.screenshot({ path: `${SHOTS}/popup-unreachable.png` });
+    await page.evaluate(() => chrome.storage.local.clear());
+    await popup.reload();
+    await popup.waitForSelector('[data-error="not_configured"]');
+    await setServer(page, base);
+  });
+});
+
+describe('history chart', () => {
+  test('three stores, gaps, legend toggle, tooltip and summary; light and dark', async () => {
+    const day = (n: number) => new Date(Date.now() - n * 86_400_000);
+    const add = (url: string, store: string, groupId?: number) => repo.createItem({ url, store, domain: new URL(url).hostname, title: 'Google TV Streamer 4K', groupId }, day(100));
+    const a = add('https://www.jbhifi.com.au/products/gts', 'JB Hi-Fi');
+    const b = add('https://www.thegoodguys.com.au/gts', 'The Good Guys', a.group_id);
+    const c = add('https://www.officeworks.com.au/shop/officeworks/p/gts', 'Officeworks', a.group_id);
+    const ok = (priceCents: number, stock: 'in_stock' | 'out_of_stock' = 'in_stock'): CheckOutcome => ({ status: 'ok', durationMs: 1, result: { ok: true, extractor: 'x', store: 'x', version: '1', sources: {}, product: { priceCents, stock } } });
+    const at = (id: number, n: number, o: CheckOutcome) => recordCheck(repo, cfg, id, o, 'schedule', day(n), day(n));
+    at(a.id, 90, ok(15900)); at(a.id, 40, ok(14900)); at(a.id, 12, ok(12900));
+    at(b.id, 80, ok(16900)); at(b.id, 30, ok(15500)); at(b.id, 20, ok(15500, 'out_of_stock')); at(b.id, 10, ok(13900));
+    at(c.id, 60, ok(15900)); at(c.id, 25, ok(15400));
+
+    const page = await ctx.newPage();
+    await page.goto(ext(`history.html?group=${a.group_id}&item=${a.id}&range=60`));
+    await page.waitForSelector('canvas');
+    expect(await page.textContent('.summary')).toMatch(/Lowest now: \$129 at JB Hi-Fi · Lowest in the last 60 days: \$129 at JB Hi-Fi/);
+    expect(await page.locator('.legend button').allTextContents()).toEqual(['JB Hi-Fi$129', 'The Good Guys$139', 'Officeworks$154']);
+
+    // Hover a day where all three have prices: tooltip lists cheapest first + footer.
+    const box = (await page.locator('canvas').boundingBox())!;
+    const hover = async (fx: number) => {
+      await page.mouse.move(box.x + box.width * fx - 20, box.y + box.height / 2);
+      await page.mouse.move(box.x + box.width * fx, box.y + box.height / 2, { steps: 4 });
+      await page.waitForTimeout(100);
+      return page.evaluate(() => {
+        const t = (window as any).__pricewatchChart.tooltip;
+        return { opacity: t.opacity, title: t.title, body: t.body.map((b: any) => b.lines.join('')), footer: t.footer };
+      });
+    };
+    const tip = await hover(0.8);
+    expect(tip.opacity).toBe(1);
+    expect(tip.body).toEqual([' JB Hi-Fi: $129', ' The Good Guys: $139', ' Officeworks: $154']);
+    expect(tip.footer).toEqual(['Cheapest: JB Hi-Fi (save $25 vs dearest)']);
+    // During The Good Guys' out-of-stock gap it's left out of the tooltip.
+    const gap = await hover(0.68);
+    expect(gap.body.some((l: string) => l.includes('Good Guys'))).toBe(false);
+    await page.screenshot({ path: `${SHOTS}/history-light.png` });
+
+    await page.click('.legend button >> nth=1');
+    expect(await page.getAttribute('.legend button >> nth=1', 'aria-pressed')).toBe('false');
+    await page.screenshot({ path: `${SHOTS}/history-hidden.png` });
+    await page.click('.legend button >> nth=1');
+
+    await page.click('.range button >> text=All');
+    await page.waitForSelector('canvas');
+    expect(await page.textContent('details summary')).toMatch(/Price changes table \(9\)/);
+
+    expect(await page.textContent('.summary')).toMatch(/Lowest ever: \$129/);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await hover(0.9);
+    await page.screenshot({ path: `${SHOTS}/history-dark.png` });
+    await page.close();
+  });
+});

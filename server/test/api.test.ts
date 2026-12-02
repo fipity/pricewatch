@@ -93,6 +93,10 @@ describe('items', () => {
     const all = (await app.inject({ url: `/api/items/${item.id}/history?days=all`, headers: auth })).json();
     expect(all.points.map((p: any) => [p.source, p.priceCents])).toEqual([['server', 20000], ['server', 18000], ['server', 15000], ['extension', 15900]]);
     expect((await app.inject({ url: `/api/items/${item.id}/history?days=abc`, headers: auth })).statusCode).toBe(400);
+    recordCheck(repo, cfg, item.id, ok({ priceCents: 15000, stock: 'out_of_stock' }), 'schedule', d(1), d(1));
+    const listed = (await app.inject({ url: '/api/items?spark=30', headers: auth })).json().items[0];
+    expect(listed.spark.map((p: any) => p[1])).toEqual([18000, 15000, null]); // server points only; out of stock = null
+    expect((await app.inject({ url: '/api/items', headers: auth })).json().items[0].spark).toBeUndefined();
   });
 });
 

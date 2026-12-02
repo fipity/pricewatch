@@ -5,7 +5,7 @@
   "description": "Self-hosted price tracker: a Brave/Chromium extension plus a Docker Compose backend",
   "license": "MIT",
   "type": "module",
-  "workspaces": ["shared", "server"],
+  "workspaces": ["shared", "server", "extension"],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm test --workspaces --if-present",

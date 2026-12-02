@@ -108,7 +108,17 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   }));
 
   // ---- items ----
-  app.get('/api/items', async () => ({ items: repo.items().map(pub) }));
+  /** `?spark=60` adds a compact price series per item (null = out of stock) for popup sparklines. */
+  app.get('/api/items', async (req) => {
+    const { spark } = z.object({ spark: z.coerce.number().int().min(1).max(365).optional() }).parse(req.query);
+    const from = spark ? rangeFrom(spark) : undefined;
+    return {
+      items: repo.items().map((r) => ({
+        ...pub(r),
+        ...(spark && { spark: repo.history(r.id, from).filter((h) => h.source === 'server').map((h) => [h.observed_at, h.stock === 'out_of_stock' ? null : h.price_cents]) }),
+      })),
+    };
+  });
 
   app.post('/api/items', async (req, reply) => {
     const b = newItem.parse(req.body);

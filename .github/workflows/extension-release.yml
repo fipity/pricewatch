@@ -1,0 +1,34 @@
+# On a version tag (v*), build the extension and attach a zip to the GitHub release.
+# Unzip it into a folder and use "Load unpacked" in brave://extensions.
+name: Extension release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - run: npm run build -w shared && npm run build -w extension
+      - name: Zip
+        run: |
+          cd extension/dist
+          zip -r "$GITHUB_WORKSPACE/pricewatch-extension-${GITHUB_REF_NAME}.zip" .
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" "pricewatch-extension-${GITHUB_REF_NAME}.zip" --clobber

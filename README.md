@@ -4,7 +4,7 @@ Self-hosted price tracker for Australian stores: a Brave/Chromium extension to a
 and view items, and a Docker Compose backend that checks prices around the clock
 and sends alerts to your phone through a self-hosted [ntfy](https://ntfy.sh).
 
-> **Status: in development.** Phases 1–3 of 6 (extractors, server, alerts) are done. See
+> **Status: in development.** Phases 1–4 of 6 (extractors, server, alerts, extension) are done. See
 > [docs/PLAN.md](docs/PLAN.md) and [docs/PROGRESS.md](docs/PROGRESS.md). Setup
 > instructions arrive with the server and extension.
 
@@ -40,6 +40,16 @@ phase 6.
 
 The port binds to `127.0.0.1` by default. Full setup, Tailscale and LAN notes
 come in phase 6.
+
+## Extension (early)
+
+```sh
+./scripts/build-extension.sh     # → extension/dist
+```
+
+In Brave: `brave://extensions` → Developer mode → Load unpacked → pick the
+`dist` folder (copy it to the machine running Brave first). Then open the
+extension's Options and enter the server address and API key.
 
 ## Licence
 

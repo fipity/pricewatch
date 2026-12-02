@@ -1,0 +1,76 @@
+:root {
+  color-scheme: light;
+  --surface-1: #ffffff;
+  --surface-2: #f5f6f8;
+  --surface-3: #e9ebef;
+  --border: #dfe2e7;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --accent: #1b64be;
+  --accent-ink: #ffffff;
+  --good: #006c10;
+  --good-bg: #e3f4e5;
+  --warn: #8a5a00;
+  --warn-bg: #fff3d6;
+  --bad: #b3261e;
+  --bad-bg: #fde7e6;
+  --focus: #257de0;
+  --radius: 8px;
+  font: 13px/1.4 -apple-system, "Segoe UI", Ubuntu, Cantarell, "Noto Sans", Roboto, "DejaVu Sans", "Liberation Sans", system-ui, sans-serif;
+  color: var(--text-primary);
+  background: var(--surface-1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface-1: #191919;
+    --surface-2: #222326;
+    --surface-3: #2e3034;
+    --border: #383a3f;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --accent: #338ced;
+    --accent-ink: #0b0b0b;
+    --good: #5fd170;
+    --good-bg: #16301a;
+    --warn: #f2c04a;
+    --warn-bg: #33290f;
+    --bad: #ff8a80;
+    --bad-bg: #3a1a18;
+    --focus: #84b9f3;
+  }
+}
+* { box-sizing: border-box; }
+/* Chromium's built-in extension-page style sets body { font-family: system-ui; font-size: 75% }; undo it. */
+body { margin: 0; font: inherit; }
+a { color: var(--accent); }
+button, input, select { font: inherit; color: inherit; }
+button {
+  cursor: pointer; border: 1px solid var(--border); background: var(--surface-2);
+  border-radius: 6px; padding: 5px 10px;
+}
+button:hover:not(:disabled) { background: var(--surface-3); }
+button:disabled { opacity: .55; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+button.danger { color: var(--bad); }
+button.icon { padding: 4px 7px; line-height: 1; background: transparent; border-color: transparent; font-size: 15px; }
+button.icon:hover { background: var(--surface-3); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+input[type="text"], input[type="url"], input[type="password"], input[type="number"] {
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; width: 100%;
+}
+input[type="checkbox"] { accent-color: var(--accent); }
+.muted { color: var(--text-secondary); }
+.badge { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
+.badge.in_stock { background: var(--good-bg); color: var(--good); }
+.badge.out_of_stock { background: var(--bad-bg); color: var(--bad); }
+.badge.unknown { background: var(--surface-3); color: var(--text-secondary); }
+.notice { border-radius: var(--radius); padding: 8px 10px; margin: 8px 0; }
+.notice.error { background: var(--bad-bg); color: var(--bad); }
+.notice.warn { background: var(--warn-bg); color: var(--warn); }
+.notice.ok { background: var(--good-bg); color: var(--good); }
+.notice .actions { margin-top: 6px; display: flex; gap: 6px; }
+.notice button { background: var(--surface-1); }
+s.was { color: var(--text-secondary); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

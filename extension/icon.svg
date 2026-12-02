@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="28" fill="#257de0"/>
+  <!-- price tag -->
+  <path d="M30 34 a6 6 0 0 1 6-6 h30 l34 34 a6 6 0 0 1 0 8.5 l-29.5 29.5 a6 6 0 0 1-8.5 0 l-34-34 z" fill="#fff"/>
+  <circle cx="45" cy="45" r="7" fill="#257de0"/>
+  <!-- down arrow -->
+  <path d="M74 58 v20 m-9-9 l9 9 9-9" stroke="#257de0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

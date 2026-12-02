@@ -5,3 +5,6 @@ coverage/
 data/
 *.log
 .DS_Store
+docker-compose.override.yml
+extension/dist-e2e/
+extension/test/.shots/
