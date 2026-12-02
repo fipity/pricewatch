@@ -4,16 +4,21 @@ import { Scheduler } from '../src/scheduler.ts';
 import { recordCheck } from '../src/record.ts';
 import { API_KEY, ok, silentLog, testConfig, testRepo } from './helpers.ts';
 import type { Repo } from '../src/repo.ts';
+import { Alerter, type Alert } from '../src/alerts.ts';
 
 const cfg = testConfig();
 let repo: Repo;
 let app: ReturnType<typeof buildApp>;
+let sent: Alert[];
+let ntfyDown = false;
 const auth = { authorization: `Bearer ${API_KEY}` };
 
 beforeEach(() => {
   repo = testRepo();
-  const scheduler = new Scheduler(repo, cfg, async () => ok({ priceCents: 12300 }), silentLog);
-  app = buildApp({ cfg, repo, scheduler: () => scheduler });
+  sent = []; ntfyDown = false;
+  const alerter = new Alerter(repo, cfg, async (a) => { if (ntfyDown) throw new Error('ntfy HTTP 502'); sent.push(a); }, silentLog);
+  const scheduler = new Scheduler(repo, cfg, async () => ok({ priceCents: 12300 }), silentLog, (ev) => alerter.onCheck(ev).then(() => {}));
+  app = buildApp({ cfg: { ...cfg, DEBUG: '1' }, repo, scheduler: () => scheduler, alerter: () => alerter });
 });
 
 const add = (body: object) => app.inject({ method: 'POST', url: '/api/items', headers: auth, payload: body });
@@ -128,4 +133,29 @@ describe('groups', () => {
 test('normaliseUrl drops tracking parameters and shortens Amazon URLs', () => {
   expect(normaliseUrl('https://www.amazon.com.au/LISEN-Charging/dp/B0DPKLYCLK/ref=sr_1_5?dib=abc&keywords=usb&qid=1')).toBe('https://www.amazon.com.au/dp/B0DPKLYCLK');
   expect(normaliseUrl('https://www.jbhifi.com.au/products/x?variant=123&utm_source=a#top')).toBe('https://www.jbhifi.com.au/products/x?variant=123');
+});
+
+describe('alerts API', () => {
+  test('test notification, alert log, and a 502 when ntfy fails', async () => {
+    expect((await app.inject({ method: 'POST', url: '/api/alerts/test', headers: auth })).json()).toEqual({ ok: true, topic: 'pricewatch' });
+    expect(sent.map((a) => a.kind)).toEqual(['test']);
+    ntfyDown = true;
+    const r = await app.inject({ method: 'POST', url: '/api/alerts/test', headers: auth });
+    expect(r.statusCode).toBe(502);
+    expect(r.json().message).toMatch(/502/);
+    const log = (await app.inject({ url: '/api/alerts', headers: auth })).json().alerts;
+    expect(log.map((a: any) => a.delivered)).toEqual([false, true]);
+  });
+
+  test('debug/simulate fires the alert rules (and only exists with DEBUG=1)', async () => {
+    const { item } = (await add(jb)).json();
+    const sim = (body: object) => app.inject({ method: 'POST', url: '/api/debug/simulate', headers: auth, payload: { itemId: item.id, ...body } }).then((r) => r.json());
+    expect((await sim({ priceCents: 20000 })).baseline).toBe(true);
+    expect((await sim({ priceCents: 19000 })).alerts.map((a: any) => a.kind)).toEqual(['drop']);
+    expect((await sim({ priceCents: 15000 })).alerts.map((a: any) => [a.kind, a.priority])).toEqual([['big_drop', 'high']]);
+    expect((await sim({ stock: 'out_of_stock', priceCents: null })).alerts).toEqual([]);
+    expect((await sim({ stock: 'in_stock' })).alerts.map((a: any) => a.kind)).toEqual(['back_in_stock']);
+    const off = buildApp({ cfg, repo, scheduler: () => undefined as any, alerter: () => undefined as any });
+    expect((await off.inject({ method: 'POST', url: '/api/debug/simulate', headers: auth, payload: {} })).statusCode).toBe(404);
+  });
 });

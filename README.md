@@ -4,7 +4,7 @@ Self-hosted price tracker for Australian stores: a Brave/Chromium extension to a
 and view items, and a Docker Compose backend that checks prices around the clock
 and sends alerts to your phone through a self-hosted [ntfy](https://ntfy.sh).
 
-> **Status: in development.** Phases 1–2 of 6 (extractors, server) are done. See
+> **Status: in development.** Phases 1–3 of 6 (extractors, server, alerts) are done. See
 > [docs/PLAN.md](docs/PLAN.md) and [docs/PROGRESS.md](docs/PROGRESS.md). Setup
 > instructions arrive with the server and extension.
 
@@ -32,7 +32,11 @@ docker compose up -d --build
 ./scripts/api.sh GET /api/status
 ./scripts/api.sh POST /api/items '{"url":"https://www.jbhifi.com.au/products/…","title":"…"}'
 ./scripts/api.sh GET /api/items
+./scripts/api.sh POST /api/alerts/test   # sends a test notification to NTFY_TOPIC
 ```
+
+ntfy runs alongside on port 8097 (127.0.0.1 by default). Phone setup comes in
+phase 6.
 
 The port binds to `127.0.0.1` by default. Full setup, Tailscale and LAN notes
 come in phase 6.

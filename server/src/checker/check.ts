@@ -4,7 +4,6 @@ import type { ExtractResult } from '@pricewatch/shared';
 import type { Page } from 'playwright';
 import type { BrowserPool } from './browser.ts';
 import type { CheckOutcome } from './types.ts';
-import type { LocationSetter } from './location.ts';
 
 const require = createRequire(import.meta.url);
 /** The same extractor bundle the extension injects (shared/dist/extractor.js). */
@@ -24,7 +23,7 @@ async function looksBlocked(page: Page, httpStatus?: number): Promise<boolean> {
   return page.evaluate(() => !!document.querySelector('#challenge-form, #cf-challenge-running, iframe[src*="captcha"], [class*="captcha" i]')).catch(() => false);
 }
 
-export interface CheckOptions { navTimeoutMs: number; settleMs?: number; location?: LocationSetter }
+export interface CheckOptions { navTimeoutMs: number; settleMs?: number }
 
 /** Load a product page in Chromium and read it with the shared extractor. */
 export async function checkUrl(pool: BrowserPool, url: string, opts: CheckOptions): Promise<CheckOutcome> {
@@ -33,7 +32,6 @@ export async function checkUrl(pool: BrowserPool, url: string, opts: CheckOption
   try {
     return await pool.withContext(async (ctx) => {
       const page = await ctx.newPage();
-      if (opts.location) await opts.location(ctx, page, new URL(url));
       let httpStatus: number | undefined;
       try {
         const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: opts.navTimeoutMs });

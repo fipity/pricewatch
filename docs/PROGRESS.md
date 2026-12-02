@@ -71,17 +71,38 @@ through both retries and ended with `fail_streak` 1.
 **Tests.** Server: 26 (recording rules, scheduler limits, API, and the checker
 in real Chromium against fixtures plus 403, challenge, 404, unreachable).
 
-**POSTCODE (not wired up; needs a decision).** Every store already geolocates
-the server by IP to Melbourne. Officeworks re-applies the IP location on each
-load even with postcode cookies preset; the Bunnings store lookup API is behind a
-Cloudflare challenge for automated browsers; JB Hi-Fi and The Good Guys only
-take a postcode through their page UI. The extractors also read online
-availability, not per-store stock. `POSTCODE` is parsed from `.env` but unused
-(startup logs a warning; `/api/status` reports `postcodeUsed: false`).
+**Location.** Dropped by decision (2026-12-02). Every store geolocates the
+server by IP; Officeworks re-applies that on each load, the Bunnings store API is
+behind a Cloudflare challenge, and JB Hi-Fi / The Good Guys need their page UI.
+Stock is what the product page reports.
 
-One workable route found: Officeworks' own API
-`/catalogue-app/api/availabilities/store/<storeId>/postcode/<postcode>?partNumbers=<SKU>`
-returns delivery stock to that postcode and Click & Collect stock at that store,
-and `/catalogue-app/api/stores` lists stores by state.
+## Phase 3: ntfy alerts (done 2026-12-02)
 
-## Next: phase 3 (ntfy alerts)
+**Built.** `server/src/alerts.ts` (rules, ntfy JSON publisher, dedupe, retry),
+ntfy `v2.38.3` in Compose (auth off, 72 h message cache, bound like pricewatch),
+migration 2 (alert delivery attempts), endpoints `GET /api/alerts`,
+`POST /api/alerts/test`, and `POST /api/debug/simulate` (only with `DEBUG=1`).
+
+**Rules.**
+- First server check = baseline, no alert.
+- Any drop vs the last known price → normal priority (3), tag
+  `chart_with_downwards_trend`, if the item has "alert on any drop".
+- Drop ≥ threshold (item's, else `DEFAULT_DROP_THRESHOLD`) measured from the
+  reference price → high priority (4), tag `money_with_wings`, instead of the
+  normal one. The reference is the price at the last big-drop alert (or the
+  baseline) and moves up when the price rises above it.
+- out_of_stock → in_stock → "Back in stock" (tag `package`).
+- Third failed check in a row → one "Check failing" alert (tag `warning`);
+  re-arms after a successful check.
+- Every alert: old → new price, % change, store, tap opens the product.
+- Dedupe key = item + kind + value + the price_history row that caused it, unique
+  in `alert_log`; undelivered alerts retry every 5 min (5 tries, 24 h).
+
+**End-to-end (2026-12-02).** A curl subscriber on the topic received the test
+alert, a drop, a big drop (with "Down 20% from $199"), and a combined drop +
+back-in-stock, each with the right priority, tags and click URL; a repeated
+price and an out-of-stock change sent nothing.
+
+**Tests.** Server: 43 (17 alert-rule tests, alert API, simulate).
+
+## Next: phase 4 (extension)

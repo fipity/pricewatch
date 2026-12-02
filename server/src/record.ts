@@ -7,6 +7,7 @@ import type { CheckOutcome, Trigger } from './checker/types.ts';
 /** What changed in one check, for alerting (phase 3) and logs. */
 export interface CheckEvent {
   item: ItemRow;               // the item after the update
+  before: ItemRow;             // the item before this check
   outcome: CheckOutcome;
   trigger: Trigger;
   /** First successful server check: sets the baseline, never alerts. */
@@ -49,7 +50,7 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
       before.retry_attempt + 1, trigger, outcome.result?.extractor ?? null, outcome.error ?? outcome.result?.error ?? null);
 
     const at = nowIso(now);
-    const ev: CheckEvent = { item: before, outcome: { ...outcome, status }, trigger, baseline: false, retrying: false, becameBroken: false };
+    const ev: CheckEvent = { item: before, before, outcome: { ...outcome, status }, trigger, baseline: false, retrying: false, becameBroken: false };
 
     if (status === 'ok' && p) {
       const last = repo.lastHistory(itemId, 'server');

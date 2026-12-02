@@ -5,6 +5,9 @@ import { storeNameFor } from '@pricewatch/shared';
 import type { Config } from './config.ts';
 import { itemPublic, type ItemRow, type Repo } from './repo.ts';
 import type { Scheduler } from './scheduler.ts';
+import { testAlert, type Alerter } from './alerts.ts';
+import { recordCheck } from './record.ts';
+import type { CheckOutcome } from './checker/types.ts';
 
 export const VERSION = '0.1.0';
 
@@ -60,9 +63,9 @@ class HttpError extends Error {
 }
 
 /** `scheduler` is a getter so the scheduler can be built with the app's logger. */
-export interface Deps { cfg: Config; repo: Repo; scheduler: () => Scheduler; logger?: boolean | object }
+export interface Deps { cfg: Config; repo: Repo; scheduler: () => Scheduler; alerter: () => Alerter; logger?: boolean | object }
 
-export function buildApp({ cfg, repo, scheduler: getScheduler, logger = false }: Deps): FastifyInstance {
+export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlerter, logger = false }: Deps): FastifyInstance {
   const app = Fastify({ logger: logger as boolean, bodyLimit: 256 * 1024 });
   const keyHash = createHash('sha256').update(cfg.API_KEY).digest();
   const pub = (r: ItemRow) => itemPublic(r, cfg.DEFAULT_DROP_THRESHOLD);
@@ -101,7 +104,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, logger = false }:
 
   app.get('/api/status', async () => ({
     ok: true, version: VERSION, items: repo.items().length, scheduler: getScheduler().stats,
-    config: { checkIntervalHours: cfg.CHECK_INTERVAL_HOURS, defaultDropThreshold: cfg.DEFAULT_DROP_THRESHOLD, postcodeSet: !!cfg.POSTCODE, postcodeUsed: false },
+    config: { checkIntervalHours: cfg.CHECK_INTERVAL_HOURS, defaultDropThreshold: cfg.DEFAULT_DROP_THRESHOLD },
   }));
 
   // ---- items ----
@@ -221,6 +224,38 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, logger = false }:
       series: repo.itemsInGroup(id).map((i) => ({ itemId: i.id, store: i.store, title: i.title, url: i.url, points: historyOut(i.id, from) })),
     };
   });
+
+  // ---- alerts ----
+  app.get('/api/alerts', async (req) => {
+    const { limit } = z.object({ limit: z.coerce.number().int().min(1).max(500).default(50) }).parse(req.query);
+    const rows = repo.db.prepare('SELECT * FROM alert_log ORDER BY id DESC LIMIT ?').all(limit) as any[];
+    return { alerts: rows.map((r) => ({ id: r.id, itemId: r.item_id, kind: r.kind, priority: r.priority, title: r.title, message: r.message, url: r.url, sentAt: r.sent_at, delivered: !!r.delivered, error: r.error })) };
+  });
+
+  /** Send a test notification to the ntfy topic. */
+  app.post('/api/alerts/test', async (_req, reply) => {
+    const delivered = await getAlerter().sendNow(testAlert());
+    const row = repo.db.prepare('SELECT error FROM alert_log ORDER BY id DESC LIMIT 1').get() as { error: string | null };
+    return delivered ? { ok: true, topic: cfg.NTFY_TOPIC } : reply.code(502).send({ error: 'ntfy_failed', message: row.error ?? 'ntfy did not accept the message' });
+  });
+
+  /**
+   * DEBUG=1 only: pretend a check saw this price/stock, then run the alert rules.
+   * Lets you fire each kind of alert on demand to test the phone setup.
+   */
+  if (cfg.DEBUG === '1') {
+    app.post('/api/debug/simulate', async (req) => {
+      const b = z.object({ itemId: z.number().int().positive(), priceCents: cents.nullable().optional(), stock: stock.optional(), fail: z.enum(['price_not_found', 'blocked', 'timeout', 'nav_error']).optional() }).parse(req.body);
+      const item = mustItem(b.itemId);
+      const outcome: CheckOutcome = b.fail ? { status: b.fail, durationMs: 0, error: `simulated ${b.fail}` } : {
+        status: 'ok', httpStatus: 200, durationMs: 0,
+        result: { ok: true, extractor: 'simulate', store: item.store, version: 'debug', sources: {}, product: { priceCents: b.priceCents === null ? undefined : b.priceCents ?? item.price_cents ?? undefined, stock: b.stock ?? item.stock } },
+      };
+      const ev = recordCheck(repo, { ...cfg, RETRY_DELAYS_SECONDS: [] }, item.id, outcome, 'schedule', new Date());
+      const alerts = ev ? await getAlerter().onCheck(ev) : [];
+      return { item: pub(repo.item(item.id)!), baseline: ev?.baseline ?? false, alerts: alerts.map((a) => ({ kind: a.kind, priority: a.priority, title: a.title, message: a.message })) };
+    });
+  }
 
   return app;
 }

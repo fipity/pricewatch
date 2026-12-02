@@ -1,0 +1,178 @@
+import { formatCents } from '@pricewatch/shared';
+import { nowIso, tx } from './db.ts';
+import type { Config } from './config.ts';
+import type { Repo } from './repo.ts';
+import type { CheckEvent } from './record.ts';
+
+export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'broken' | 'test';
+
+export interface Alert {
+  kind: AlertKind;
+  itemId: number | null;
+  /** Unique per real change, so retries, restarts and re-checks never repeat an alert. */
+  dedupeKey: string;
+  priority: 'default' | 'high';
+  title: string;
+  message: string;
+  tags: string[];
+  url?: string;
+}
+
+const PRIORITY_NUM = { default: 3, high: 4 } as const;
+const money = (c: number) => formatCents(c);
+const pct = (from: number, to: number) => ((from - to) / from) * 100;
+const fmtPct = (p: number) => `${p >= 10 ? Math.round(p) : Math.round(p * 10) / 10}%`;
+const short = (t: string) => (t.length > 80 ? t.slice(0, 77) + '…' : t);
+
+/**
+ * Decide which alerts one check produces. Rules (docs/PLAN.md):
+ * - The first server check is the baseline: no alerts.
+ * - Any drop vs the last known price → normal alert (if the item wants them).
+ * - A drop of at least the threshold, measured from the reference price, → one
+ *   high-priority alert instead. The reference is the price at the last big-drop
+ *   alert (or the baseline), and moves up when the price rises above it, so a run
+ *   of small drops still triggers once the total passes the threshold.
+ * - out_of_stock → in_stock → back-in-stock alert.
+ * - Third failed check in a row → one "extractor probably broken" alert.
+ * Returns the alerts plus the new reference price to store.
+ */
+export function decideAlerts(ev: CheckEvent, cfg: Config): { alerts: Alert[]; refCents: number | null } {
+  const { item, before } = ev;
+  const alerts: Alert[] = [];
+  let ref = before.alert_ref_cents;
+  const title = short(item.title);
+
+  if (ev.becameBroken) {
+    alerts.push({
+      kind: 'broken', itemId: item.id, dedupeKey: `${item.id}:broken:${before.last_ok_at ?? before.created_at}`, priority: 'default',
+      title: `Check failing: ${title}`,
+      message: `${item.store}: ${item.fail_streak} checks in a row failed (${item.last_error ?? item.last_status}). The page may have changed and its extractor may need fixing.`,
+      tags: ['warning'], url: item.url,
+    });
+  }
+
+  if (ev.outcome.status !== 'ok' || !ev.next) return { alerts, refCents: ref };
+  const newPrice = ev.next.priceCents;
+
+  if (ev.baseline) return { alerts, refCents: newPrice ?? ref };
+
+  // The last price we knew, even if the previous check hid it (out of stock).
+  const oldPrice = ev.prev?.priceCents ?? before.price_cents;
+
+  if (ev.historyId !== undefined && newPrice !== null && oldPrice !== null) {
+    ref ??= oldPrice;
+    const threshold = item.drop_threshold_pct ?? cfg.DEFAULT_DROP_THRESHOLD;
+    if (newPrice < oldPrice) {
+      const change = pct(oldPrice, newPrice);
+      const fromRef = pct(ref, newPrice);
+      const big = fromRef >= threshold;
+      const lines = [`${money(oldPrice)} → ${money(newPrice)} (−${fmtPct(change)}) at ${item.store}`];
+      if (big && ref !== oldPrice) lines.push(`Down ${fmtPct(fromRef)} from ${money(ref)}`);
+      if (item.was_price_cents && item.was_price_cents > newPrice) lines.push(`Store's "was" price: ${money(item.was_price_cents)}`);
+      if (big || item.alert_any_drop) {
+        alerts.push({
+          kind: big ? 'big_drop' : 'drop', itemId: item.id, dedupeKey: `${item.id}:price:${newPrice}:${ev.historyId}`,
+          priority: big ? 'high' : 'default',
+          title: `${big ? 'Big price drop' : 'Price drop'}: ${title}`,
+          message: lines.join('\n'), tags: big ? ['money_with_wings'] : ['chart_with_downwards_trend'], url: item.url,
+        });
+      }
+      if (big) ref = newPrice;
+    } else if (newPrice > ref) {
+      ref = newPrice; // price went back up: measure future drops from here
+    }
+  }
+
+  if (ev.prev?.stock === 'out_of_stock' && ev.next.stock === 'in_stock' && item.alert_back_in_stock && ev.historyId !== undefined) {
+    const price = newPrice ?? item.price_cents;
+    alerts.push({
+      kind: 'back_in_stock', itemId: item.id, dedupeKey: `${item.id}:stock:in_stock:${ev.historyId}`, priority: 'default',
+      title: `Back in stock: ${title}`,
+      message: `${item.store}${price !== null ? ` · ${money(price)}` : ''}${oldPrice !== null && price !== null && price !== oldPrice ? ` (was ${money(oldPrice)})` : ''}`,
+      tags: ['package'], url: item.url,
+    });
+  }
+  return { alerts, refCents: ref };
+}
+
+export type Sender = (a: Alert) => Promise<void>;
+
+/** Publish to ntfy with its JSON API. The server reaches ntfy on the Compose network. */
+export function ntfySender(cfg: Config): Sender {
+  return async (a) => {
+    const res = await fetch(cfg.NTFY_URL.replace(/\/$/, '') + '/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        topic: cfg.NTFY_TOPIC, title: a.title, message: a.message, priority: PRIORITY_NUM[a.priority], tags: a.tags,
+        ...(a.url && { click: a.url, actions: [{ action: 'view', label: 'Open product', url: a.url, clear: true }] }),
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`ntfy HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  };
+}
+
+export class Alerter {
+  private readonly repo: Repo;
+  private readonly cfg: Config;
+  private readonly send: Sender;
+  private readonly log: { warn: (o: object, m: string) => void; info: (o: object, m: string) => void };
+
+  constructor(repo: Repo, cfg: Config, send: Sender, log: Alerter['log']) {
+    this.repo = repo; this.cfg = cfg; this.send = send; this.log = log;
+  }
+
+  /** Handle one check: store the new reference price, log alerts (deduped), then deliver. */
+  async onCheck(ev: CheckEvent): Promise<Alert[]> {
+    const { alerts, refCents } = decideAlerts(ev, this.cfg);
+    const fresh = tx(this.repo.db, () => {
+      this.repo.db.prepare('UPDATE items SET alert_ref_cents = ? WHERE id = ?').run(refCents, ev.item.id);
+      if (alerts.some((a) => a.kind === 'broken')) this.repo.db.prepare('UPDATE items SET broken_alerted = 1 WHERE id = ?').run(ev.item.id);
+      return alerts.filter((a) => this.insert(a));
+    });
+    for (const a of fresh) await this.deliver(a);
+    return fresh;
+  }
+
+  /** Send an alert that isn't tied to a check (e.g. the test button). */
+  async sendNow(a: Alert): Promise<boolean> {
+    if (!this.insert(a)) return false;
+    return this.deliver(a);
+  }
+
+  /** Retry alerts ntfy didn't accept (up to 5 tries, within a day). */
+  async redeliver(now = new Date()) {
+    const since = new Date(now.getTime() - 86_400_000).toISOString();
+    const rows = this.repo.db.prepare('SELECT * FROM alert_log WHERE delivered = 0 AND attempts < 5 AND sent_at >= ? ORDER BY id').all(since) as any[];
+    for (const r of rows) {
+      await this.deliver({ kind: r.kind, itemId: r.item_id, dedupeKey: r.dedupe_key, priority: r.priority, title: r.title, message: r.message, tags: JSON.parse(r.tags), url: r.url ?? undefined });
+    }
+  }
+
+  private insert(a: Alert): boolean {
+    const r = this.repo.db.prepare(`INSERT OR IGNORE INTO alert_log (item_id, kind, dedupe_key, priority, priority_num, title, message, tags, url, sent_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(a.itemId, a.kind, a.dedupeKey, a.priority, PRIORITY_NUM[a.priority], a.title, a.message, JSON.stringify(a.tags), a.url ?? null, nowIso());
+    return r.changes > 0;
+  }
+
+  private async deliver(a: Alert): Promise<boolean> {
+    try {
+      await this.send(a);
+      this.repo.db.prepare('UPDATE alert_log SET delivered = 1, error = NULL, attempts = attempts + 1 WHERE dedupe_key = ?').run(a.dedupeKey);
+      this.log.info({ kind: a.kind, item: a.itemId, title: a.title }, 'alert sent');
+      return true;
+    } catch (e) {
+      const msg = (e as Error).message;
+      this.repo.db.prepare('UPDATE alert_log SET error = ?, attempts = attempts + 1 WHERE dedupe_key = ?').run(msg, a.dedupeKey);
+      this.log.warn({ kind: a.kind, item: a.itemId, err: msg }, 'alert delivery failed; will retry');
+      return false;
+    }
+  }
+}
+
+export const testAlert = (): Alert => ({
+  kind: 'test', itemId: null, dedupeKey: `test:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`, priority: 'default',
+  title: 'pricewatch test', message: 'Alerts from your pricewatch server reach this device.', tags: ['bell'],
+});
+

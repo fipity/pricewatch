@@ -101,6 +101,10 @@ const MIGRATIONS: string[] = [
     value  TEXT NOT NULL
   );
   `,
+  // 2: delivery retries for alerts that ntfy didn't accept.
+  `ALTER TABLE alert_log ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE alert_log ADD COLUMN priority_num INTEGER NOT NULL DEFAULT 3;
+   ALTER TABLE alert_log ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';`,
 ];
 
 export function openDb(path: string): DB {

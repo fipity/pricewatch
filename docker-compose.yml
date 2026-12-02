@@ -1,4 +1,4 @@
-# pricewatch: price-checking server (+ ntfy in phase 3).
+# pricewatch: price-checking server + ntfy for phone alerts.
 # Ports bind to 127.0.0.1 unless BIND_ADDR says otherwise; see README "Network access".
 # Docker-published ports bypass UFW, so binding is what keeps this off the internet.
 services:
@@ -11,12 +11,38 @@ services:
     env_file: .env
     environment:
       DB_PATH: /data/pricewatch.db
+      NTFY_URL: http://ntfy   # internal Compose network; alerts never leave this host
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${PRICEWATCH_PORT:-8096}:8096"
     volumes:
       - pricewatch-data:/data
     init: true
     shm_size: 1gb   # Chromium needs more than Docker's 64 MB default
+    depends_on:
+      - ntfy
+
+  # Self-hosted ntfy. Your phone subscribes to NTFY_TOPIC on this server.
+  # No login (auth off): keep it off the internet, like pricewatch itself.
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.3
+    command: serve
+    restart: unless-stopped
+    environment:
+      NTFY_BASE_URL: ${NTFY_BASE_URL:-}           # the URL your phone uses, e.g. https://<host>.<tailnet>.ts.net:8443
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db   # keeps messages for phones that were offline
+      NTFY_CACHE_DURATION: 72h
+      NTFY_BEHIND_PROXY: "true"
+      TZ: Australia/Melbourne
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${NTFY_PORT:-8097}:80"
+    volumes:
+      - ntfy-cache:/var/cache/ntfy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --tries=1 http://localhost:80/v1/health -O - | grep -Eq '\"healthy\"\\s*:\\s*true'"]
+      interval: 60s
+      timeout: 5s
+      start_period: 10s
 
 volumes:
   pricewatch-data:
+  ntfy-cache:
