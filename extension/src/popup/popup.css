@@ -43,3 +43,27 @@ svg.spark circle { fill: var(--accent); }
 .details .when { font-size: 11px; color: var(--text-secondary); }
 .noimg { background: var(--surface-2) !important; position: relative; }
 .noimg::after { content: ""; position: absolute; inset: 30%; border: 2px solid var(--border); border-radius: 4px; }
+
+/* group suggestions in the confirm form */
+.group-choice { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px 8px; margin: 2px 0 0; display: grid; gap: 6px; font-size: 12px; }
+.group-choice legend { font-weight: 600; padding: 0 4px; }
+.choice { display: flex; gap: 8px; align-items: flex-start; }
+.choice input { margin-top: 2px; }
+
+/* products sold by several stores */
+li.group .group-head .meta .price { font-size: 13px; }
+ul.stores { list-style: none; margin: 0 0 6px; padding: 0 10px 0 58px; }
+.store-row { border-left: 3px solid transparent; border-radius: 4px; }
+.store-row.cheapest { border-left-color: var(--good); background: var(--good-bg); }
+.store-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; padding: 5px 8px; cursor: pointer; font-size: 12px; border-radius: 4px; }
+.store-line:hover { background: var(--surface-2); }
+.store-row.cheapest .store-line:hover { background: transparent; }
+.store-name { min-width: 92px; font-weight: 600; }
+.store-line .price { font-weight: 700; }
+.store-line .problem { flex-basis: 100%; }
+.badge.cheapest-badge { background: var(--good); color: var(--good-bg); }
+.store-row .details { padding: 2px 8px 10px; }
+.group-details { padding: 0 10px 8px 58px; }
+.full-label { display: grid; gap: 3px; font-size: 12px; color: var(--text-secondary); }
+.full-label input { width: 100%; box-sizing: border-box; }
+.details select { max-width: 100%; flex: 1; min-width: 0; }

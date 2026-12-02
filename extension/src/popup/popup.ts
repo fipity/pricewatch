@@ -5,7 +5,7 @@ import { h } from '../lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../lib/format.ts';
 import { readTab, type PageProduct } from '../lib/page.ts';
 import { sparkline } from '../lib/sparkline.ts';
-import type { Item } from '../lib/types.ts';
+import type { Group, Item, Suggestion } from '../lib/types.ts';
 
 const SPARK_DAYS = 60;
 
@@ -20,6 +20,8 @@ const app = document.getElementById('app')!;
 const params = new URLSearchParams(location.search);
 
 let items: Item[] = [];
+let groups: Group[] = [];
+let openGroupId: number | null = null;
 let defaultThreshold = 10;
 let openItemId: number | null = null;
 let tab: chrome.tabs.Tab | undefined;
@@ -27,7 +29,7 @@ let tab: chrome.tabs.Tab | undefined;
 const countEl = h('span.count');
 const trackBox = h('div.track');
 const banner = h('div', { role: 'status', 'aria-live': 'polite' });
-const list = h('ul.items', { 'aria-label': 'Tracked items' });
+const list = h('ul.items', { 'aria-label': 'Tracked products' });
 
 app.append(
   h('header', null,
@@ -58,8 +60,9 @@ function showError(e: unknown) {
 
 async function load() {
   try {
-    const [list_, status] = await Promise.all([api.items(SPARK_DAYS), api.status().catch(() => null)]);
+    const [list_, groups_, status] = await Promise.all([api.items(SPARK_DAYS), api.groups(), api.status().catch(() => null)]);
     items = list_;
+    groups = groups_;
     if (status && 'config' in (status as any)) defaultThreshold = (status as any).config.defaultDropThreshold ?? 10;
     banner.replaceChildren();
     renderList();
@@ -91,7 +94,9 @@ async function startTrack() {
   trackBox.replaceChildren(h('div.muted', null, 'Reading this page…'));
   const r = await readTab(tab.id);
   if (!r.ok) return trackProblem(r);
-  renderConfirm(r);
+  const p = r.product!;
+  const suggestions = await api.suggest({ title: p.title ?? '', gtin: p.gtin ?? null, mpn: p.mpn ?? null, url: r.url ?? null }).catch(() => [] as Suggestion[]);
+  renderConfirm(r, suggestions);
 }
 
 function trackProblem(r: PageProduct) {
@@ -104,7 +109,29 @@ function trackProblem(r: PageProduct) {
     h('div.actions', null, h('button', { onclick: () => renderTrack() }, 'OK'))));
 }
 
-function renderConfirm(r: PageProduct) {
+const REASON: Record<Suggestion['reason'], string> = { gtin: 'same barcode', mpn: 'same model number', title: 'similar name' };
+
+/** "Same product as…" choices. Barcode/model matches are preselected; name-only matches must be picked. */
+function groupChoice(suggestions: Suggestion[]) {
+  const name = `group-${Math.random().toString(36).slice(2)}`;
+  const strong = suggestions[0] && suggestions[0].reason !== 'title' ? suggestions[0].groupId : null;
+  const radio = (value: string, checked: boolean, ...label: (Node | string | null)[]) =>
+    h('label.choice', null, h('input', { type: 'radio', name, value, checked }), h('span', null, ...label));
+  const box = h('fieldset.group-choice', null,
+    h('legend', null, 'Same product as one you track?'),
+    ...suggestions.map((sg) => {
+      const cheapest = sg.group.items.find((i) => i.id === sg.group.cheapestItemId);
+      return radio(String(sg.groupId), sg.groupId === strong,
+        h('strong', null, sg.group.name), h('br'),
+        h('span.muted', null, `${sg.group.items.map((i) => i.store).join(', ')}${cheapest?.priceCents != null ? ` · ${money(cheapest.priceCents)}` : ''} · ${REASON[sg.reason]}`));
+    }),
+    radio('', strong === null, 'No, a new product'),
+  );
+  return { el: suggestions.length ? box : null, value: () => Number((box.querySelector('input:checked') as HTMLInputElement | null)?.value) || undefined };
+}
+
+function renderConfirm(r: PageProduct, suggestions: Suggestion[] = []) {
+  const choice = groupChoice(suggestions);
   const p = r.product!;
   const title = h('input', { type: 'text', value: p.title ?? '', 'aria-label': 'Name', required: true });
   const anyDrop = h('input', { type: 'checkbox', checked: true });
@@ -124,6 +151,7 @@ function renderConfirm(r: PageProduct) {
         url, title: title.value.trim(), store: r.store, priceCents: p.priceCents ?? null, wasPriceCents: p.wasPriceCents ?? null, stock: p.stock,
         currency: p.currency, imageUrl: p.imageUrl ?? null, gtin: p.gtin ?? null, mpn: p.mpn ?? null, sku: p.sku ?? null, brand: p.brand ?? null,
         settings: { alertAnyDrop: anyDrop.checked, dropThresholdPct: pct === defaultThreshold ? null : pct, alertBackInStock: backInStock.checked },
+        groupId: choice.value(),
       });
       await load();
       trackBox.replaceChildren(h('div', { class: 'notice ok' }, 'Tracking. The server will check it within a minute.'));
@@ -146,6 +174,7 @@ function renderConfirm(r: PageProduct) {
       h('label', null, 'Big-drop alert (high priority) at'), h('label', null, threshold, '%'),
       h('label', null, backInStock, 'Alert when back in stock'), h('span'),
     ),
+    choice.el ? h('div.full', null, choice.el) : null,
     h('div.full', null, err),
     h('div.full.buttons', null, h('button', { type: 'button', onclick: () => renderTrack() }, 'Cancel'), go),
   );
@@ -161,38 +190,126 @@ function renderList() {
     list.replaceChildren(h('li.empty', null, 'Nothing tracked yet. Open a product page and press “Track this page”.'));
     return;
   }
-  list.replaceChildren(...items.map(itemEl));
+  // Groups come from the server; items (with sparklines) are attached by groupId.
+  const byGroup = new Map<number, Item[]>();
+  for (const it of items) byGroup.set(it.groupId, [...(byGroup.get(it.groupId) ?? []), it]);
+  const known = new Set(groups.map((g) => g.id));
+  const orphan = items.filter((i) => !known.has(i.groupId)); // only if the two requests raced
+  list.replaceChildren(
+    ...groups.filter((g) => byGroup.has(g.id)).map((g) => {
+      const its = byGroup.get(g.id)!;
+      return its.length === 1 ? itemEl(its[0]!) : groupEl(g, its);
+    }),
+    ...orphan.map(itemEl),
+  );
 }
 
-function itemEl(it: Item): HTMLLIElement {
+const cheapestOf = (g: Group, its: Item[]) => its.find((i) => i.id === g.cheapestItemId);
+
+function stockBadge(it: Item) { return h('span', { class: `badge ${it.stock}` }, STOCK_LABEL[it.stock]); }
+function problemLine(it: Item) {
   const failing = it.lastStatus && it.lastStatus !== 'ok';
-  const open = openItemId === it.id;
-  const spark = h('button.spark-btn', { title: 'Price history', 'aria-label': `Price history for ${it.title}`, onclick: (e: Event) => { e.stopPropagation(); openHistory(it); } },
+  return failing ? h('div.problem', null, `⚠ ${STATUS_LABEL[it.lastStatus!] ?? it.lastStatus}${it.failStreak > 1 ? ` (${it.failStreak} checks in a row)` : ''}`) : null;
+}
+function sparkBtn(label: string, it: Item, groupId: number) {
+  return h('button.spark-btn', { title: 'Price history', 'aria-label': `Price history for ${label}`, onclick: (e: Event) => { e.stopPropagation(); openHistory(groupId, it.id); } },
     sparkline(it.spark ?? [], { days: SPARK_DAYS }));
-  const row = h('div.item-row', { role: 'button', tabindex: '0', 'aria-expanded': String(open), onclick: () => toggle(it.id), onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(it.id); } } },
+}
+const clickable = (expanded: boolean, onToggle: () => void) => ({
+  role: 'button', tabindex: '0', 'aria-expanded': String(expanded), onclick: onToggle,
+  onkeydown: (e: KeyboardEvent) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onToggle(); } },
+});
+
+function itemEl(it: Item): HTMLLIElement {
+  const open = openItemId === it.id;
+  const row = h('div.item-row', clickable(open, () => toggle(it.id)),
     productImg(it.imageUrl),
     h('div', null,
       h('div.title', null, it.title),
       h('div.meta', null,
         h('span.price', null, it.priceCents !== null ? money(it.priceCents, it.currency) : 'Checking…'),
         it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
-        h('span', { class: `badge ${it.stock}` }, STOCK_LABEL[it.stock]),
+        stockBadge(it),
         h('span.store', null, it.store),
       ),
-      failing ? h('div.problem', null, `⚠ ${STATUS_LABEL[it.lastStatus!] ?? it.lastStatus}${it.failStreak > 1 ? ` (${it.failStreak} checks in a row)` : ''}`) : null,
+      problemLine(it),
     ),
-    spark,
+    sparkBtn(it.title, it, it.groupId),
   );
-  return h('li.item', { dataset: { item: String(it.id) } }, row, open ? details(it) : null);
+  return h('li.item', { dataset: { item: String(it.id), group: String(it.groupId) } }, row, open ? details(it, 1) : null);
+}
+
+/** A product sold by several stores: one card, the cheapest store highlighted. */
+function groupEl(g: Group, its: Item[]): HTMLLIElement {
+  const cheapest = cheapestOf(g, its);
+  const open = openGroupId === g.id;
+  const image = its.find((i) => i.imageUrl)?.imageUrl;
+  const head = h('div.item-row.group-head', clickable(open, () => { openGroupId = open ? null : g.id; renderList(); }),
+    productImg(image),
+    h('div', null,
+      h('div.title', null, g.name),
+      h('div.meta', null,
+        cheapest?.priceCents != null ? h('span', null, 'from ', h('span.price', null, money(cheapest.priceCents, cheapest.currency)), ` at ${cheapest.store}`) : h('span.price', null, 'Checking…'),
+        h('span.store', null, `· ${its.length} stores`),
+      ),
+    ),
+    cheapest ? sparkBtn(g.name, cheapest, g.id) : h('span'),
+  );
+  // Cheapest first, then by price; unpriced last.
+  const sorted = [...its].sort((a, b) => (a.id === g.cheapestItemId ? -1 : b.id === g.cheapestItemId ? 1 : (a.priceCents ?? Infinity) - (b.priceCents ?? Infinity)));
+  const stores = h('ul.stores', { 'aria-label': `Stores for ${g.name}` }, ...sorted.map((it) => {
+    const isCheapest = it.id === g.cheapestItemId;
+    const sopen = openItemId === it.id;
+    return h('li', { class: isCheapest ? 'store-row cheapest' : 'store-row', dataset: { item: String(it.id) } },
+      h('div.store-line', clickable(sopen, () => toggle(it.id)),
+        h('span.store-name', null, it.store),
+        h('span.price', null, it.priceCents !== null ? money(it.priceCents, it.currency) : it.lastCheckedAt ? '–' : 'Checking…'),
+        it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
+        stockBadge(it),
+        isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
+        problemLine(it),
+      ),
+      sopen ? details(it, its.length) : null);
+  }));
+  return h('li.item.group', { dataset: { group: String(g.id) } }, head, open ? groupDetails(g) : null, stores);
+}
+
+/** Product-level actions: rename, merge another product into this one, history. */
+function groupDetails(g: Group): HTMLElement {
+  const msg = h('div', { role: 'status', 'aria-live': 'polite' });
+  const name = h('input', { type: 'text', value: g.name, 'aria-label': 'Product name' });
+  name.addEventListener('change', async () => {
+    const v = name.value.trim(); if (!v || v === g.name) return;
+    try { await api.renameGroup(g.id, v); await load(); } catch (e) { msg.replaceChildren(h('div', { class: 'notice error' }, (e as Error).message)); }
+  });
+  const merge = productPicker(g.id, 'Merge with another product…', async (otherId) => {
+    try { await api.mergeGroups(g.id, otherId); openGroupId = g.id; await load(); } catch (e) { msg.replaceChildren(h('div', { class: 'notice error' }, (e as Error).message)); }
+  });
+  return h('div.details.group-details', null,
+    h('label.full-label', null, 'Name', name),
+    h('div.actions', null, merge, h('button', { onclick: () => openHistory(g.id) }, 'History')),
+    msg);
+}
+
+/** A <select> of the other products; calls back with the chosen group id. */
+function productPicker(excludeGroupId: number, placeholder: string, onPick: (groupId: number) => void) {
+  const others = groups.filter((x) => x.id !== excludeGroupId && x.items.length);
+  if (!others.length) return null;
+  const sel = h('select', { 'aria-label': placeholder },
+    h('option', { value: '' }, placeholder),
+    ...others.map((x) => h('option', { value: String(x.id) }, `${x.name} (${x.items.map((i) => i.store).join(', ')})`)));
+  sel.addEventListener('change', () => { const v = Number(sel.value); if (v) onPick(v); });
+  return sel;
 }
 
 function toggle(id: number) { openItemId = openItemId === id ? null : id; renderList(); }
 
-function openHistory(it: Item) {
-  void chrome.tabs.create({ url: chrome.runtime.getURL(`history.html?group=${it.groupId}&item=${it.id}`) });
+function openHistory(groupId: number, itemId?: number) {
+  void chrome.tabs.create({ url: chrome.runtime.getURL(`history.html?group=${groupId}${itemId ? `&item=${itemId}` : ''}`) });
 }
 
-function details(it: Item): HTMLElement {
+/** Listing settings and actions. `groupSize` > 1: it shares a product with other stores. */
+function details(it: Item, groupSize: number): HTMLElement {
   const msg = h('div', { role: 'status', 'aria-live': 'polite' });
   const save = async (body: object) => {
     try { const u = await api.updateItem(it.id, body); items = items.map((x) => (x.id === u.id ? { ...u, spark: x.spark } : x)); }
@@ -228,6 +345,14 @@ function details(it: Item): HTMLElement {
     catch (e) { msg.replaceChildren(h('div', { class: 'notice error' }, (e as Error).message)); }
   });
 
+  const fail = (e: unknown) => msg.replaceChildren(h('div', { class: 'notice error' }, (e as Error).message));
+  const move = productPicker(it.groupId, groupSize > 1 ? 'Move to another product…' : 'Same product as…', async (gid) => {
+    try { await api.updateItem(it.id, { groupId: gid }); openItemId = null; openGroupId = null; await load(); } catch (e) { fail(e); }
+  });
+  const separate = groupSize > 1 ? h('button', { title: 'Make this listing its own product', onclick: async () => {
+    try { await api.splitItem(it.id); openItemId = it.id; await load(); } catch (e) { fail(e); }
+  } }, 'Separate') : null;
+
   return h('div.details', null,
     h('div.settings', null,
       h('label', null, anyDrop, 'Alert on any price drop'), h('span'),
@@ -237,11 +362,12 @@ function details(it: Item): HTMLElement {
     h('div.when', null, `Checked ${ago(it.lastCheckedAt)}${it.lastError ? ` · ${it.lastError}` : ''} · next check ${new Date(it.nextCheckAt).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`),
     h('div.actions', null,
       checkBtn,
-      h('button', { onclick: () => openHistory(it) }, 'History'),
+      h('button', { onclick: () => openHistory(it.groupId, it.id) }, 'History'),
       h('button', { onclick: () => void chrome.tabs.create({ url: it.url }) }, 'Open page'),
       h('span.spacer'),
       del,
     ),
+    move || separate ? h('div.actions.grouping', null, move, separate) : null,
     msg,
   );
 }

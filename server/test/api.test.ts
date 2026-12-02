@@ -163,3 +163,21 @@ describe('alerts API', () => {
     expect((await off.inject({ method: 'POST', url: '/api/debug/simulate', headers: auth, payload: {} })).statusCode).toBe(404);
   });
 });
+
+describe('group suggestions', () => {
+  test('suggest by GTIN, then title; joining a group fills its identifiers', async () => {
+    const a = (await add({ ...jb, gtin: undefined, mpn: 'GA05662-AU' })).json().item;
+    const r1 = await app.inject({ method: 'POST', url: '/api/groups/suggest', headers: auth, payload: { title: 'Google TV Streamer 4K (Porcelain)', url: 'https://www.thegoodguys.com.au/gts' } });
+    expect(r1.json().suggestions).toMatchObject([{ groupId: a.groupId, reason: 'title', group: { name: 'Google TV Streamer 4K', items: [{ id: a.id }] } }]);
+    const b = (await add({ url: 'https://www.thegoodguys.com.au/gts', title: 'Google TV Streamer 4K (Porcelain)', gtin: '0810037291247', groupId: a.groupId })).json().item;
+    expect(b.groupId).toBe(a.groupId);
+    const g = (await app.inject({ url: `/api/groups/${a.groupId}`, headers: auth })).json().group;
+    expect(g).toMatchObject({ gtin: '0810037291247', mpn: 'GA05662-AU' });
+    const r2 = await app.inject({ method: 'POST', url: '/api/groups/suggest', headers: auth, payload: { title: 'Something else entirely', gtin: '810037291247' } });
+    expect(r2.json().suggestions[0]).toMatchObject({ groupId: a.groupId, reason: 'gtin' });
+    // The listing's own URL is ignored, so re-checking an existing listing doesn't suggest its own group.
+    const r3 = await app.inject({ method: 'POST', url: '/api/groups/suggest', headers: auth, payload: { title: 'Google TV Streamer 4K', url: jb.url } });
+    expect(r3.json().suggestions.map((s: any) => s.groupId)).toEqual([a.groupId]); // b still matches
+  });
+});
+

@@ -72,6 +72,7 @@ export class Repo {
   createItem(n: NewItem, now = new Date()): ItemRow {
     return tx(this.db, () => {
       const groupId = n.groupId ?? this.createGroup(n.title, n.gtin, n.mpn);
+      if (n.groupId) this.db.prepare('UPDATE groups SET gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?) WHERE id = ?').run(n.gtin ?? null, n.mpn ?? null, n.groupId);
       const r = this.db.prepare(`INSERT INTO items
         (group_id, url, store, domain, title, image_url, currency, gtin, mpn, sku, brand,
          alert_any_drop, drop_threshold_pct, alert_back_in_stock, next_check_at)

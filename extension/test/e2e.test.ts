@@ -154,6 +154,51 @@ describe('popup', () => {
   });
 });
 
+describe('product groups', () => {
+  test('suggested on track, cheapest highlighted, separate, regroup, rename', async () => {
+    // Another store already tracks the same product (same barcode as the JB page).
+    const gg = repo.createItem({ url: 'https://www.thegoodguys.com.au/google-tv-streamer-4k', store: 'The Good Guys', domain: 'thegoodguys.com.au', title: 'Google TV Streamer 4K - Porcelain', gtin: '810037291247' });
+    recordCheck(repo, cfg, gg.id, { status: 'ok', durationMs: 1, result: { ok: true, extractor: 'x', store: 'x', version: '1', sources: {}, product: { priceCents: 13900, stock: 'in_stock' } } }, 'schedule', new Date(), new Date());
+
+    const popup = await popupFor('https://www.jbhifi.com.au/products/google-tv-streamer-4k');
+    await popup.click('#track');
+    await popup.waitForSelector('fieldset.group-choice');
+    expect(await popup.textContent('fieldset.group-choice')).toMatch(/Google TV Streamer 4K - Porcelain.*The Good Guys · \$139 · same barcode/);
+    expect(await popup.isChecked(`fieldset.group-choice input[value="${gg.group_id}"]`)).toBe(true);
+    await popup.screenshot({ path: `${SHOTS}/popup-suggest.png` });
+    await popup.click('form.confirm button[type=submit]');
+    await popup.waitForSelector('li.item.group');
+    const jb = repo.itemByUrl('https://www.jbhifi.com.au/products/google-tv-streamer-4k')!;
+    expect(jb.group_id).toBe(gg.group_id);
+    expect(await popup.locator('li.group .store-row').count()).toBe(2);
+    expect(await popup.textContent('li.group .group-head')).toMatch(/from \s*\$139 at The Good Guys\s*· 2 stores/);
+    expect(await popup.textContent('.store-row.cheapest')).toMatch(/The Good Guys\$139.*Cheapest/);
+    await popup.screenshot({ path: `${SHOTS}/popup-group.png` });
+
+    // Separate the JB listing into its own product.
+    await popup.click(`.store-row[data-item="${jb.id}"] .store-line`);
+    await popup.click('text=Separate');
+    await expect.poll(() => repo.item(jb.id)!.group_id).not.toBe(gg.group_id);
+    await popup.waitForSelector('li.item.group', { state: 'detached' });
+
+    // Put it back with "Same product as…".
+    // (Separate leaves the listing open.)
+    await popup.selectOption(`li.item[data-item="${jb.id}"] select`, String(gg.group_id));
+    await expect.poll(() => repo.item(jb.id)!.group_id).toBe(gg.group_id);
+    await popup.waitForSelector('li.item.group');
+
+    // Rename the product.
+    await popup.click('li.group .group-head');
+    await popup.fill('.group-details input[type=text]', 'Google TV Streamer');
+    await popup.press('.group-details input[type=text]', 'Tab');
+    await expect.poll(() => repo.group(gg.group_id)!.name).toBe('Google TV Streamer');
+    await popup.waitForSelector('li.group .group-head .title >> text=Google TV Streamer');
+    await popup.emulateMedia({ colorScheme: 'dark' }); await popup.screenshot({ path: `${SHOTS}/popup-group-dark.png` });
+    repo.deleteItem(jb.id); repo.deleteItem(gg.id);
+    await popup.close();
+  });
+});
+
 describe('history chart', () => {
   test('three stores, gaps, legend toggle, tooltip and summary; light and dark', async () => {
     const day = (n: number) => new Date(Date.now() - n * 86_400_000);

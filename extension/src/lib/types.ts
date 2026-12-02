@@ -16,6 +16,8 @@ export interface Item {
 
 export interface Group { id: number; name: string; gtin: string | null; mpn: string | null; items: Item[]; cheapestItemId: number | null }
 
+export interface Suggestion { groupId: number; reason: 'gtin' | 'mpn' | 'title'; score: number; group: Group }
+
 export interface HistoryPoint { t: string; priceCents: number | null; wasPriceCents: number | null; stock: Stock; source: string }
 export interface Series { itemId: number; store: string; title: string; url: string; points: HistoryPoint[] }
 export interface GroupHistory { groupId: number; name: string; days: number | 'all'; series: Series[] }

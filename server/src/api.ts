@@ -8,6 +8,7 @@ import type { Scheduler } from './scheduler.ts';
 import { testAlert, type Alerter } from './alerts.ts';
 import { recordCheck } from './record.ts';
 import type { CheckOutcome } from './checker/types.ts';
+import { suggestGroups } from './match.ts';
 
 export const VERSION = '0.1.0';
 
@@ -152,7 +153,10 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
       ...(b.settings?.dropThresholdPct !== undefined && { drop_threshold_pct: b.settings.dropThresholdPct }),
       ...(b.settings?.alertBackInStock !== undefined && { alert_back_in_stock: b.settings.alertBackInStock ? 1 : 0 }),
     });
-    if (b.groupId && b.groupId !== before.group_id) repo.deleteGroupIfEmpty(before.group_id);
+    if (b.groupId && b.groupId !== before.group_id) {
+      repo.db.prepare('UPDATE groups SET gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?) WHERE id = ?').run(before.gtin, before.mpn, b.groupId);
+      repo.deleteGroupIfEmpty(before.group_id);
+    }
     return { item: pub(repo.item(id)!) };
   });
 
@@ -200,6 +204,21 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
 
   // ---- groups ----
   app.get('/api/groups', async () => ({ groups: repo.groups().map(groupOut) }));
+
+  /** Which existing products might this listing be? GTIN, then model number, then similar title. */
+  app.post('/api/groups/suggest', async (req) => {
+    const b = z.object({
+      title: z.string().trim().min(1).max(500), gtin: z.string().max(20).nullable().optional(),
+      mpn: z.string().max(100).nullable().optional(), url: z.string().max(2000).nullable().optional(),
+    }).parse(req.body);
+    const groups = repo.groups();
+    const byGroup = new Map<number, ItemRow[]>();
+    for (const i of repo.items()) byGroup.set(i.group_id, [...(byGroup.get(i.group_id) ?? []), i]);
+    const url = b.url ? (() => { try { return normaliseUrl(b.url!); } catch { return b.url; } })() : null;
+    return {
+      suggestions: suggestGroups({ ...b, url }, groups, byGroup).map((s) => ({ ...s, group: groupOut(groups.find((g) => g.id === s.groupId)!) })),
+    };
+  });
 
   app.get('/api/groups/:id', async (req) => ({ group: groupOut(mustGroup(idParam.parse(req.params).id)) }));
 

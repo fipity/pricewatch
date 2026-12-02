@@ -1,5 +1,5 @@
 import { getSettings, originPattern } from './settings.ts';
-import type { Group, GroupHistory, Item, Range } from './types.ts';
+import type { Group, GroupHistory, Item, Range, Suggestion } from './types.ts';
 
 export type ApiErrorKind = 'not_configured' | 'no_permission' | 'unreachable' | 'unauthorized' | 'exists' | 'http';
 
@@ -49,5 +49,9 @@ export const api = {
   deleteItem: (id: number) => call<void>('DELETE', `/api/items/${id}`),
   checkNow: (id: number) => call<{ item: Item; check: { status: string; error: string | null } | null }>('POST', `/api/items/${id}/check`, undefined, { timeoutMs: 180_000 }),
   groupHistory: (groupId: number, days: Range) => call<GroupHistory>('GET', `/api/groups/${groupId}/history?days=${days}`),
+  suggest: (body: { title: string; gtin?: string | null; mpn?: string | null; url?: string | null }) => call<{ suggestions: Suggestion[] }>('POST', '/api/groups/suggest', body).then((r) => r.suggestions),
+  renameGroup: (id: number, name: string) => call<{ group: Group }>('PATCH', `/api/groups/${id}`, { name }).then((r) => r.group),
+  mergeGroups: (intoId: number, fromGroupId: number) => call<{ group: Group }>('POST', `/api/groups/${intoId}/merge`, { fromGroupId }).then((r) => r.group),
+  splitItem: (itemId: number) => call<{ group: Group }>('POST', `/api/items/${itemId}/split`).then((r) => r.group),
   testAlert: () => call<{ ok: boolean; topic: string }>('POST', '/api/alerts/test'),
 };

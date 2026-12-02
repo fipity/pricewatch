@@ -147,4 +147,28 @@ now / delete, unreachable and not-configured, history chart (summary, legend,
 tooltip contents and order, out-of-stock gap, range, dark mode). Screenshots in
 `extension/test/.shots/` (gitignored).
 
-## Next: phase 5 (product groups)
+## Phase 5: product groups (done 2026-12-02)
+
+**Matching** (`server/src/match.ts`, `POST /api/groups/suggest`): for a listing
+being added, suggest existing products by
+1. GTIN/EAN (leading zeros ignored, so UPC-A = EAN-13),
+2. model number (case/punctuation ignored; also found inside another
+   listing's title, either way round),
+3. title similarity: token Dice score, digit-bearing tokens count double,
+   threshold 0.55. Conflicting sizes or capacities (55" vs 65", 2Ah vs 4Ah)
+   score 0, and different barcodes on both sides veto a title match.
+A listing never matches via its own URL. Joining a group fills the group's
+missing GTIN/model number.
+
+**Popup.** Track this page shows "Same product as one you track?" with the
+suggestions; a barcode or model-number match is preselected, a name-only match
+must be picked, "No, a new product" skips. Products with several stores show
+as one card: "from $X at <store> · N stores", store rows cheapest first with
+the cheapest highlighted (green bar + badge), each opening the listing's
+settings. Product card: rename, merge with another product, history. Listing:
+"Same product as…" / "Move to another product…" and "Separate".
+
+**Tests.** `server/test/match.test.ts` (normalising, similarity, suggestions),
+suggest API test, extension e2e for the whole grouping flow.
+
+## Next: phase 6 (Compose and README)
