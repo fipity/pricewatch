@@ -1,0 +1,226 @@
+import { timingSafeEqual, createHash } from 'node:crypto';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { storeNameFor } from '@pricewatch/shared';
+import type { Config } from './config.ts';
+import { itemPublic, type ItemRow, type Repo } from './repo.ts';
+import type { Scheduler } from './scheduler.ts';
+
+export const VERSION = '0.1.0';
+
+const stock = z.enum(['in_stock', 'out_of_stock', 'unknown']);
+const cents = z.number().int().min(0).max(1e9);
+const settings = z.object({
+  alertAnyDrop: z.boolean().optional(),
+  dropThresholdPct: z.number().min(1).max(90).nullable().optional(),
+  alertBackInStock: z.boolean().optional(),
+});
+const newItem = z.object({
+  url: z.string().url().refine((u) => /^https?:/.test(u), 'http(s) URL only'),
+  title: z.string().trim().min(1).max(500),
+  store: z.string().trim().max(100).optional(),
+  priceCents: cents.nullable().optional(),
+  wasPriceCents: cents.nullable().optional(),
+  stock: stock.optional(),
+  currency: z.string().length(3).optional(),
+  imageUrl: z.string().url().max(2000).nullable().optional(),
+  gtin: z.string().max(20).nullable().optional(),
+  mpn: z.string().max(100).nullable().optional(),
+  sku: z.string().max(100).nullable().optional(),
+  brand: z.string().max(100).nullable().optional(),
+  groupId: z.number().int().positive().nullable().optional(),
+  settings: settings.optional(),
+});
+const itemPatch = z.object({
+  title: z.string().trim().min(1).max(500).optional(),
+  groupId: z.number().int().positive().optional(),
+  paused: z.boolean().optional(),
+  settings: settings.optional(),
+});
+const idParam = z.object({ id: z.coerce.number().int().positive() });
+const rangeQuery = z.object({ days: z.union([z.coerce.number().int().min(1).max(3650), z.literal('all')]).default(30) });
+
+const TRACKING = /^(utm_|gclid$|fbclid$|msclkid$|ref$|ref_$|tag$|psc$|th$|_encoding$|spm$|srsltid$|dib|qid$|sr$|keywords$|crid$|sprefix$)/i;
+
+/** Drop the hash and tracking parameters; keep the rest (e.g. Shopify ?variant=). */
+export function normaliseUrl(href: string): string {
+  const u = new URL(href);
+  u.hash = '';
+  for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
+  if (/(^|\.)amazon\./.test(u.hostname)) {
+    const asin = u.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/)?.[1];
+    if (asin) { u.pathname = `/dp/${asin}`; u.search = ''; }
+  }
+  return u.href;
+}
+
+class HttpError extends Error {
+  readonly statusCode: number;
+  constructor(statusCode: number, message: string) { super(message); this.statusCode = statusCode; }
+}
+
+/** `scheduler` is a getter so the scheduler can be built with the app's logger. */
+export interface Deps { cfg: Config; repo: Repo; scheduler: () => Scheduler; logger?: boolean | object }
+
+export function buildApp({ cfg, repo, scheduler: getScheduler, logger = false }: Deps): FastifyInstance {
+  const app = Fastify({ logger: logger as boolean, bodyLimit: 256 * 1024 });
+  const keyHash = createHash('sha256').update(cfg.API_KEY).digest();
+  const pub = (r: ItemRow) => itemPublic(r, cfg.DEFAULT_DROP_THRESHOLD);
+  const mustItem = (id: number) => { const i = repo.item(id); if (!i) throw new HttpError(404, 'item not found'); return i; };
+  const mustGroup = (id: number) => { const g = repo.group(id); if (!g) throw new HttpError(404, 'group not found'); return g; };
+
+  app.addHook('onRequest', async (req: FastifyRequest, reply) => {
+    if (!req.url.startsWith('/api/') || req.url === '/api/health') return;
+    const header = req.headers.authorization ?? '';
+    const given = header.startsWith('Bearer ') ? header.slice(7) : (req.headers['x-api-key'] as string | undefined) ?? '';
+    const ok = timingSafeEqual(createHash('sha256').update(given).digest(), keyHash);
+    if (!ok) return reply.code(401).send({ error: 'unauthorized', message: 'Missing or wrong API key' });
+  });
+
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof z.ZodError) return reply.code(400).send({ error: 'bad_request', message: err.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
+    if (err instanceof HttpError) return reply.code(err.statusCode).send({ error: err.statusCode === 404 ? 'not_found' : 'error', message: err.message });
+    const status = (err as { statusCode?: number }).statusCode ?? 500;
+    if (status >= 500) app.log.error(err);
+    return reply.code(status).send({ error: 'error', message: status >= 500 ? 'internal error' : (err as Error).message });
+  });
+
+  const rangeFrom = (days: number | 'all') => (days === 'all' ? undefined : new Date(Date.now() - days * 86_400_000).toISOString());
+  const historyOut = (itemId: number, from?: string) => repo.history(itemId, from).map((h) => ({
+    t: h.observed_at, priceCents: h.price_cents, wasPriceCents: h.was_price_cents, stock: h.stock, source: h.source,
+  }));
+  const groupOut = (g: { id: number; name: string; gtin: string | null; mpn: string | null }) => {
+    const items = repo.itemsInGroup(g.id).map(pub);
+    const priced = items.filter((i) => i.priceCents !== null);
+    const pool = priced.filter((i) => i.stock !== 'out_of_stock');
+    const cheapest = (pool.length ? pool : priced).sort((a, b) => a.priceCents! - b.priceCents!)[0];
+    return { id: g.id, name: g.name, gtin: g.gtin, mpn: g.mpn, items, cheapestItemId: cheapest?.id ?? null };
+  };
+
+  app.get('/api/health', { logLevel: 'warn' }, async () => ({ ok: true, version: VERSION }));
+
+  app.get('/api/status', async () => ({
+    ok: true, version: VERSION, items: repo.items().length, scheduler: getScheduler().stats,
+    config: { checkIntervalHours: cfg.CHECK_INTERVAL_HOURS, defaultDropThreshold: cfg.DEFAULT_DROP_THRESHOLD, postcodeSet: !!cfg.POSTCODE },
+  }));
+
+  // ---- items ----
+  app.get('/api/items', async () => ({ items: repo.items().map(pub) }));
+
+  app.post('/api/items', async (req, reply) => {
+    const b = newItem.parse(req.body);
+    const url = normaliseUrl(b.url);
+    const dup = repo.itemByUrl(url);
+    if (dup) return reply.code(409).send({ error: 'exists', message: 'Already tracking this page', item: pub(dup) });
+    if (b.groupId) mustGroup(b.groupId);
+    const u = new URL(url);
+    const row = repo.createItem({
+      url, title: b.title, store: b.store || storeNameFor(u), domain: u.hostname.replace(/^www\./, ''),
+      imageUrl: b.imageUrl, currency: b.currency?.toUpperCase(), gtin: b.gtin, mpn: b.mpn, sku: b.sku, brand: b.brand,
+      groupId: b.groupId, alertAnyDrop: b.settings?.alertAnyDrop, dropThresholdPct: b.settings?.dropThresholdPct,
+      alertBackInStock: b.settings?.alertBackInStock,
+      seen: { priceCents: b.priceCents, wasPriceCents: b.wasPriceCents, stock: b.stock },
+    });
+    return reply.code(201).send({ item: pub(row) });
+  });
+
+  app.get('/api/items/:id', async (req) => ({ item: pub(mustItem(idParam.parse(req.params).id)) }));
+
+  app.patch('/api/items/:id', async (req) => {
+    const { id } = idParam.parse(req.params);
+    const before = mustItem(id);
+    const b = itemPatch.parse(req.body);
+    if (b.groupId) mustGroup(b.groupId);
+    repo.updateItem(id, {
+      ...(b.title !== undefined && { title: b.title }),
+      ...(b.groupId !== undefined && { group_id: b.groupId }),
+      ...(b.paused !== undefined && { paused: b.paused ? 1 : 0 }),
+      ...(b.settings?.alertAnyDrop !== undefined && { alert_any_drop: b.settings.alertAnyDrop ? 1 : 0 }),
+      ...(b.settings?.dropThresholdPct !== undefined && { drop_threshold_pct: b.settings.dropThresholdPct }),
+      ...(b.settings?.alertBackInStock !== undefined && { alert_back_in_stock: b.settings.alertBackInStock ? 1 : 0 }),
+    });
+    if (b.groupId && b.groupId !== before.group_id) repo.deleteGroupIfEmpty(before.group_id);
+    return { item: pub(repo.item(id)!) };
+  });
+
+  app.delete('/api/items/:id', async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    mustItem(id);
+    repo.deleteItem(id);
+    return reply.code(204).send();
+  });
+
+  app.get('/api/items/:id/history', async (req) => {
+    const { id } = idParam.parse(req.params);
+    const item = mustItem(id);
+    const { days } = rangeQuery.parse(req.query);
+    return { itemId: id, store: item.store, days, points: historyOut(id, rangeFrom(days)) };
+  });
+
+  app.get('/api/items/:id/checks', async (req) => {
+    const { id } = idParam.parse(req.params);
+    mustItem(id);
+    const { limit } = z.object({ limit: z.coerce.number().int().min(1).max(500).default(50) }).parse(req.query);
+    return { checks: repo.checks(id, limit) };
+  });
+
+  app.post('/api/items/:id/check', async (req) => {
+    const { id } = idParam.parse(req.params);
+    mustItem(id);
+    const ev = await getScheduler().checkNow(id);
+    const item = repo.item(id);
+    if (!item) throw new HttpError(404, 'item was deleted during the check');
+    return {
+      item: pub(item),
+      check: ev ? { status: ev.outcome.status, httpStatus: ev.outcome.httpStatus ?? null, durationMs: ev.outcome.durationMs, error: ev.outcome.error ?? ev.outcome.result?.error ?? null } : null,
+    };
+  });
+
+  app.post('/api/items/:id/split', async (req) => {
+    const { id } = idParam.parse(req.params);
+    const item = mustItem(id);
+    const groupId = repo.createGroup(item.title, item.gtin, item.mpn);
+    repo.updateItem(id, { group_id: groupId });
+    repo.deleteGroupIfEmpty(item.group_id);
+    return { group: groupOut(repo.group(groupId)!) };
+  });
+
+  // ---- groups ----
+  app.get('/api/groups', async () => ({ groups: repo.groups().map(groupOut) }));
+
+  app.get('/api/groups/:id', async (req) => ({ group: groupOut(mustGroup(idParam.parse(req.params).id)) }));
+
+  app.patch('/api/groups/:id', async (req) => {
+    const { id } = idParam.parse(req.params);
+    mustGroup(id);
+    const b = z.object({ name: z.string().trim().min(1).max(500) }).parse(req.body);
+    repo.db.prepare('UPDATE groups SET name = ? WHERE id = ?').run(b.name, id);
+    return { group: groupOut(repo.group(id)!) };
+  });
+
+  /** Move every item of `fromGroupId` into this group, then delete the empty group. */
+  app.post('/api/groups/:id/merge', async (req) => {
+    const { id } = idParam.parse(req.params);
+    const target = mustGroup(id);
+    const { fromGroupId } = z.object({ fromGroupId: z.number().int().positive() }).parse(req.body);
+    if (fromGroupId === id) throw new HttpError(400, 'cannot merge a group into itself');
+    const from = mustGroup(fromGroupId);
+    repo.db.prepare('UPDATE items SET group_id = ? WHERE group_id = ?').run(id, fromGroupId);
+    repo.db.prepare('UPDATE groups SET gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?) WHERE id = ?').run(from.gtin, from.mpn, target.id);
+    repo.deleteGroupIfEmpty(fromGroupId);
+    return { group: groupOut(repo.group(id)!) };
+  });
+
+  app.get('/api/groups/:id/history', async (req) => {
+    const { id } = idParam.parse(req.params);
+    const g = mustGroup(id);
+    const { days } = rangeQuery.parse(req.query);
+    const from = rangeFrom(days);
+    return {
+      groupId: id, name: g.name, days,
+      series: repo.itemsInGroup(id).map((i) => ({ itemId: i.id, store: i.store, title: i.title, url: i.url, points: historyOut(i.id, from) })),
+    };
+  });
+
+  return app;
+}

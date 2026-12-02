@@ -1,0 +1,22 @@
+# pricewatch: price-checking server (+ ntfy in phase 3).
+# Ports bind to 127.0.0.1 unless BIND_ADDR says otherwise; see README "Network access".
+# Docker-published ports bypass UFW, so binding is what keeps this off the internet.
+services:
+  pricewatch:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    image: pricewatch-server:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_PATH: /data/pricewatch.db
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${PRICEWATCH_PORT:-8096}:8096"
+    volumes:
+      - pricewatch-data:/data
+    init: true
+    shm_size: 1gb   # Chromium needs more than Docker's 64 MB default
+
+volumes:
+  pricewatch-data:

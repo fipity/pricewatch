@@ -1,0 +1,139 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+export type DB = DatabaseSync;
+
+/** Schema changes, applied in order once each. Never edit a shipped migration; add a new one. */
+const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE groups (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,
+    gtin        TEXT,
+    mpn         TEXT,
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+
+  CREATE TABLE items (
+    id                    INTEGER PRIMARY KEY,
+    group_id              INTEGER NOT NULL REFERENCES groups(id),
+    url                   TEXT NOT NULL UNIQUE,
+    store                 TEXT NOT NULL,
+    domain                TEXT NOT NULL,
+    title                 TEXT NOT NULL,
+    image_url             TEXT,
+    currency              TEXT NOT NULL DEFAULT 'AUD',
+    gtin                  TEXT,
+    mpn                   TEXT,
+    sku                   TEXT,
+    brand                 TEXT,
+    -- alert settings
+    alert_any_drop        INTEGER NOT NULL DEFAULT 1,
+    drop_threshold_pct    REAL,              -- NULL = server default
+    alert_back_in_stock   INTEGER NOT NULL DEFAULT 1,
+    -- latest state from server checks
+    price_cents           INTEGER,
+    was_price_cents       INTEGER,
+    stock                 TEXT NOT NULL DEFAULT 'unknown',
+    last_status           TEXT,             -- ok | price_not_found | blocked | timeout | nav_error | not_product
+    last_error            TEXT,
+    last_checked_at       TEXT,
+    last_ok_at            TEXT,
+    baseline_at           TEXT,             -- first successful server check; no alerts before it
+    alert_ref_cents       INTEGER,          -- price drops are measured from here (phase 3)
+    -- scheduling
+    next_check_at         TEXT NOT NULL,
+    retry_attempt         INTEGER NOT NULL DEFAULT 0,
+    fail_streak           INTEGER NOT NULL DEFAULT 0,
+    broken_alerted        INTEGER NOT NULL DEFAULT 0,
+    paused                INTEGER NOT NULL DEFAULT 0,
+    created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE INDEX items_due ON items(next_check_at) WHERE paused = 0;
+  CREATE INDEX items_group ON items(group_id);
+
+  -- One row per change in price or stock (not per check).
+  CREATE TABLE price_history (
+    id               INTEGER PRIMARY KEY,
+    item_id          INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    observed_at      TEXT NOT NULL,
+    price_cents      INTEGER,
+    was_price_cents  INTEGER,
+    stock            TEXT NOT NULL,
+    source           TEXT NOT NULL DEFAULT 'server'   -- server | extension
+  );
+  CREATE INDEX price_history_item ON price_history(item_id, observed_at);
+
+  -- Every check attempt.
+  CREATE TABLE checks (
+    id           INTEGER PRIMARY KEY,
+    item_id      INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    started_at   TEXT NOT NULL,
+    duration_ms  INTEGER NOT NULL,
+    status       TEXT NOT NULL,
+    http_status  INTEGER,
+    price_cents  INTEGER,
+    stock        TEXT,
+    attempt      INTEGER NOT NULL,
+    trigger      TEXT NOT NULL,   -- schedule | retry | manual | added
+    extractor    TEXT,
+    error        TEXT
+  );
+  CREATE INDEX checks_item ON checks(item_id, started_at);
+
+  CREATE TABLE alert_log (
+    id          INTEGER PRIMARY KEY,
+    item_id     INTEGER REFERENCES items(id) ON DELETE SET NULL,
+    kind        TEXT NOT NULL,        -- drop | big_drop | back_in_stock | broken | test
+    dedupe_key  TEXT NOT NULL UNIQUE,
+    priority    TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    message     TEXT NOT NULL,
+    url         TEXT,
+    sent_at     TEXT NOT NULL,
+    delivered   INTEGER NOT NULL DEFAULT 0,
+    error       TEXT
+  );
+
+  CREATE TABLE settings (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+  );
+  `,
+];
+
+export function openDb(path: string): DB {
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  migrate(db);
+  return db;
+}
+
+function migrate(db: DB) {
+  db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)');
+  const row = db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as { v: number | null };
+  const current = row.v ?? 0;
+  MIGRATIONS.forEach((sql, i) => {
+    const version = i + 1;
+    if (version <= current) return;
+    db.exec('BEGIN');
+    try {
+      db.exec(sql);
+      db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(version, new Date().toISOString());
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  });
+}
+
+/** Run fn in a transaction. */
+export function tx<T>(db: DB, fn: () => T): T {
+  db.exec('BEGIN');
+  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+export const nowIso = (d: Date = new Date()): string => d.toISOString();

@@ -1,0 +1,131 @@
+import { beforeEach, describe, expect, test } from 'vitest';
+import { buildApp, normaliseUrl } from '../src/api.ts';
+import { Scheduler } from '../src/scheduler.ts';
+import { recordCheck } from '../src/record.ts';
+import { API_KEY, ok, silentLog, testConfig, testRepo } from './helpers.ts';
+import type { Repo } from '../src/repo.ts';
+
+const cfg = testConfig();
+let repo: Repo;
+let app: ReturnType<typeof buildApp>;
+const auth = { authorization: `Bearer ${API_KEY}` };
+
+beforeEach(() => {
+  repo = testRepo();
+  const scheduler = new Scheduler(repo, cfg, async () => ok({ priceCents: 12300 }), silentLog);
+  app = buildApp({ cfg, repo, scheduler: () => scheduler });
+});
+
+const add = (body: object) => app.inject({ method: 'POST', url: '/api/items', headers: auth, payload: body });
+const jb = { url: 'https://www.jbhifi.com.au/products/google-tv-streamer-4k?utm_source=x#reviews', title: 'Google TV Streamer 4K', priceCents: 15900, stock: 'in_stock', gtin: '810037291247' };
+
+describe('auth', () => {
+  test('health is open, everything else needs the key', async () => {
+    expect((await app.inject('/api/health')).statusCode).toBe(200);
+    expect((await app.inject('/api/items')).statusCode).toBe(401);
+    expect((await app.inject({ url: '/api/items', headers: { authorization: 'Bearer wrong' } })).statusCode).toBe(401);
+    expect((await app.inject({ url: '/api/items', headers: auth })).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/items', headers: { 'x-api-key': API_KEY } })).statusCode).toBe(200);
+  });
+});
+
+describe('items', () => {
+  test('add, list, get, update, delete', async () => {
+    const res = await add(jb);
+    expect(res.statusCode).toBe(201);
+    const item = res.json().item;
+    expect(item).toMatchObject({
+      url: 'https://www.jbhifi.com.au/products/google-tv-streamer-4k', store: 'JB Hi-Fi', domain: 'jbhifi.com.au',
+      title: 'Google TV Streamer 4K', gtin: '810037291247', priceCents: null, stock: 'unknown',
+      settings: { alertAnyDrop: true, dropThresholdPct: 10, customThreshold: false, alertBackInStock: true },
+    });
+    expect((await app.inject({ url: '/api/items', headers: auth })).json().items).toHaveLength(1);
+
+    const patched = await app.inject({ method: 'PATCH', url: `/api/items/${item.id}`, headers: auth, payload: { settings: { dropThresholdPct: 25, alertAnyDrop: false } } });
+    expect(patched.json().item.settings).toEqual({ alertAnyDrop: false, dropThresholdPct: 25, customThreshold: true, alertBackInStock: true });
+    const reset = await app.inject({ method: 'PATCH', url: `/api/items/${item.id}`, headers: auth, payload: { settings: { dropThresholdPct: null } } });
+    expect(reset.json().item.settings).toMatchObject({ dropThresholdPct: 10, customThreshold: false });
+
+    expect((await app.inject({ method: 'DELETE', url: `/api/items/${item.id}`, headers: auth })).statusCode).toBe(204);
+    expect((await app.inject({ url: `/api/items/${item.id}`, headers: auth })).statusCode).toBe(404);
+    expect(repo.groups()).toHaveLength(0); // its group went with it
+  });
+
+  test('adding the same page twice is a 409 with the existing item', async () => {
+    await add(jb);
+    const again = await add({ ...jb, url: 'https://www.jbhifi.com.au/products/google-tv-streamer-4k' });
+    expect(again.statusCode).toBe(409);
+    expect(again.json().item.title).toBe('Google TV Streamer 4K');
+  });
+
+  test('validation errors are 400 with a readable message', async () => {
+    const r = await add({ url: 'not a url', title: '' });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().message).toMatch(/url/);
+    expect((await add({ ...jb, url: 'ftp://x.com/a' })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PATCH', url: '/api/items/1', headers: auth, payload: {} })).statusCode).toBe(404);
+  });
+
+  test('check now runs the checker and returns the updated item', async () => {
+    const { item } = (await add(jb)).json();
+    const r = await app.inject({ method: 'POST', url: `/api/items/${item.id}/check`, headers: auth });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ item: { priceCents: 12300, stock: 'in_stock', lastStatus: 'ok' }, check: { status: 'ok', httpStatus: 200 } });
+    const checks = (await app.inject({ url: `/api/items/${item.id}/checks`, headers: auth })).json().checks;
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toMatchObject({ status: 'ok', trigger: 'manual', price_cents: 12300 });
+  });
+
+  test('history with a range includes the last point before it', async () => {
+    const { item } = (await add(jb)).json();
+    const d = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000);
+    recordCheck(repo, cfg, item.id, ok({ priceCents: 20000 }), 'added', d(90), d(90));
+    recordCheck(repo, cfg, item.id, ok({ priceCents: 18000 }), 'schedule', d(40), d(40));
+    recordCheck(repo, cfg, item.id, ok({ priceCents: 15000 }), 'schedule', d(5), d(5));
+    const h30 = (await app.inject({ url: `/api/items/${item.id}/history?days=30`, headers: auth })).json();
+    // (the extension's observation is timestamped now, after the backdated server checks)
+    expect(h30.points.map((p: any) => p.priceCents)).toEqual([18000, 15000, 15900]);
+    const all = (await app.inject({ url: `/api/items/${item.id}/history?days=all`, headers: auth })).json();
+    expect(all.points.map((p: any) => [p.source, p.priceCents])).toEqual([['server', 20000], ['server', 18000], ['server', 15000], ['extension', 15900]]);
+    expect((await app.inject({ url: `/api/items/${item.id}/history?days=abc`, headers: auth })).statusCode).toBe(400);
+  });
+});
+
+describe('groups', () => {
+  test('every item gets a group; merge and split; cheapest prefers in-stock listings', async () => {
+    const a = (await add(jb)).json().item;
+    const b = (await add({ url: 'https://www.thegoodguys.com.au/google-tv-streamer-4k-ga05', title: 'Google TV Streamer' })).json().item;
+    expect(a.groupId).not.toBe(b.groupId);
+    recordCheck(repo, cfg, a.id, ok({ priceCents: 15900 }), 'added', new Date(), new Date());
+    recordCheck(repo, cfg, b.id, ok({ priceCents: 14900, stock: 'out_of_stock' }), 'added', new Date(), new Date());
+
+    const merged = await app.inject({ method: 'POST', url: `/api/groups/${a.groupId}/merge`, headers: auth, payload: { fromGroupId: b.groupId } });
+    expect(merged.statusCode).toBe(200);
+    expect(merged.json().group.items.map((i: any) => i.store)).toEqual(['JB Hi-Fi', 'The Good Guys']);
+    expect(merged.json().group.cheapestItemId).toBe(a.id); // the cheaper one is out of stock
+    expect(merged.json().group.gtin).toBe('810037291247');
+    expect((await app.inject({ url: `/api/groups/${b.groupId}`, headers: auth })).statusCode).toBe(404);
+
+    const hist = (await app.inject({ url: `/api/groups/${a.groupId}/history?days=all`, headers: auth })).json();
+    expect(hist.series.map((s: any) => s.store)).toEqual(['JB Hi-Fi', 'The Good Guys']);
+
+    const split = await app.inject({ method: 'POST', url: `/api/items/${b.id}/split`, headers: auth });
+    expect(split.json().group.items.map((i: any) => i.id)).toEqual([b.id]);
+    expect((await app.inject({ url: '/api/groups', headers: auth })).json().groups).toHaveLength(2);
+
+    const renamed = await app.inject({ method: 'PATCH', url: `/api/groups/${a.groupId}`, headers: auth, payload: { name: 'Streamer' } });
+    expect(renamed.json().group.name).toBe('Streamer');
+  });
+
+  test('moving an item into another group removes the emptied group', async () => {
+    const a = (await add(jb)).json().item;
+    const b = (await add({ url: 'https://www.officeworks.com.au/shop/officeworks/p/x', title: 'X' })).json().item;
+    await app.inject({ method: 'PATCH', url: `/api/items/${b.id}`, headers: auth, payload: { groupId: a.groupId } });
+    expect(repo.groups().map((g) => g.id)).toEqual([a.groupId]);
+  });
+});
+
+test('normaliseUrl drops tracking parameters and shortens Amazon URLs', () => {
+  expect(normaliseUrl('https://www.amazon.com.au/LISEN-Charging/dp/B0DPKLYCLK/ref=sr_1_5?dib=abc&keywords=usb&qid=1')).toBe('https://www.amazon.com.au/dp/B0DPKLYCLK');
+  expect(normaliseUrl('https://www.jbhifi.com.au/products/x?variant=123&utm_source=a#top')).toBe('https://www.jbhifi.com.au/products/x?variant=123');
+});

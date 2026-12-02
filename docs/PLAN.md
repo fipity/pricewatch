@@ -12,7 +12,7 @@ sends alerts to a self-hosted ntfy. Reached over Tailscale and the LAN only.
 | Extractors | `shared/` builds one self-contained IIFE (`dist/extractor.js`, `globalThis.Pricewatch`). The extension injects it with `chrome.scripting.executeScript`; the server injects it into Playwright pages with `page.evaluate` (not subject to page CSP). Same code, real DOM, both sides. |
 | DOM rules | Layout-free APIs only (`textContent`, `getAttribute`, `querySelector`); `scripts/lint-dom.mjs` bans `innerText` & co. so happy-dom tests match live pages. A Chromium parity test runs the built bundle on every fixture. |
 | Extension | MV3, plain Vite multi-page (popup, options, history), Chart.js bundled locally, inline-SVG sparklines in the popup |
-| Server | Node 24 on `mcr.microsoft.com/playwright:v1.64.0-noble`, Fastify + zod, better-sqlite3 with plain SQL migrations. npm `playwright` pinned to 1.64.0 to match the image. |
+| Server | Node 24 on `mcr.microsoft.com/playwright:v1.64.0-noble`, Fastify + zod, Node's built-in `node:sqlite` with plain SQL migrations (changed from better-sqlite3 in phase 2: no native module to compile, and the image has no compiler). TypeScript runs directly with Node's type stripping, so no server build step. npm `playwright` pinned to 1.64.0 to match the image. |
 | Browser profile | Real Chrome UA, en-AU, Australia/Sydney, 1366×768; images/fonts/media blocked. No stealth plugins or captcha solving. |
 | Scheduler | `next_check_at` per item (6 h ± 30 min jitter), per-domain queue (≥ 60 s + jitter between hits), concurrency 1 (max 2), Chromium launched per batch and closed when idle, 2 retries with backoff (30 s, 2 min) |
 | Check status | `ok`, `price_not_found`, `blocked`, `timeout`, `nav_error`, `not_product` |
@@ -23,6 +23,7 @@ sends alerts to a self-hosted ntfy. Reached over Tailscale and the LAN only.
 | ntfy | In the same Compose file, auth off (tailnet/LAN only). Server publishes over the internal Compose network. Android app needs "instant delivery" (no Firebase) and the phone on Tailscale. |
 | Extension permissions | `activeTab`, `scripting`, `storage`; server origin via `optional_host_permissions` when options are saved. No CORS opened on the server. Fixed `key` in the manifest so the extension ID (and saved settings) survive moving the folder. |
 | Getting the extension to Brave | Brave runs on a Linux laptop on the tailnet. `scripts/copy-extension.sh` rsyncs `extension/dist` over Tailscale; a GitHub release zip is the fallback. |
+| Location | `POSTCODE` in `.env` only (never in the repo). See PROGRESS phase 2 for what stores allow. |
 | Repo | Public, MIT. Commit and push after each phase. No tailnet names, IPs or emails in the repo. |
 
 ## Phases

@@ -1,0 +1,115 @@
+import type { FastifyBaseLogger } from 'fastify';
+import { nowIso } from './db.ts';
+import type { Config } from './config.ts';
+import type { ItemRow, Repo } from './repo.ts';
+import { recordCheck, type CheckEvent } from './record.ts';
+import type { CheckFn, Trigger } from './checker/types.ts';
+
+export type EventHandler = (ev: CheckEvent) => Promise<void> | void;
+
+/**
+ * Runs due checks politely: at most CHECK_CONCURRENCY at once, one at a time per
+ * domain, and at least DOMAIN_GAP_SECONDS (plus up to 50% jitter) between hits
+ * on the same domain. Due times live in the database, so restarts don't cause
+ * a burst of checks.
+ */
+export class Scheduler {
+  private timer?: NodeJS.Timeout;
+  private running = 0;
+  private busyDomains = new Set<string>();
+  /** Earliest time each domain may be hit again. */
+  private domainReadyAt = new Map<string, number>();
+  private inflight = new Map<number, Promise<CheckEvent | undefined>>();
+  private stopped = true;
+
+  private readonly repo: Repo;
+  private readonly cfg: Config;
+  private readonly check: CheckFn;
+  private readonly log: FastifyBaseLogger;
+  private readonly onEvent: EventHandler;
+  private readonly tickMs: number;
+  private readonly rand: () => number;
+
+  constructor(repo: Repo, cfg: Config, check: CheckFn, log: FastifyBaseLogger,
+    onEvent: EventHandler = () => {}, tickMs = 10_000, rand: () => number = Math.random) {
+    this.repo = repo; this.cfg = cfg; this.check = check; this.log = log;
+    this.onEvent = onEvent; this.tickMs = tickMs; this.rand = rand;
+  }
+
+  start() {
+    this.stopped = false;
+    const loop = () => {
+      if (this.stopped) return;
+      this.tick();
+      this.timer = setTimeout(loop, this.tickMs);
+    };
+    loop();
+  }
+
+  async stop() {
+    this.stopped = true;
+    clearTimeout(this.timer);
+    await Promise.allSettled(this.inflight.values());
+  }
+
+  /** Start as many due checks as the limits allow. Returns the item ids started. */
+  tick(now = new Date()): number[] {
+    const started: number[] = [];
+    if (this.running >= this.cfg.CHECK_CONCURRENCY) return started;
+    for (const item of this.repo.dueItems(nowIso(now))) {
+      if (this.running >= this.cfg.CHECK_CONCURRENCY) break;
+      if (this.inflight.has(item.id) || !this.domainFree(item.domain, now.getTime())) continue;
+      void this.run(item, item.retry_attempt > 0 ? 'retry' : item.last_checked_at ? 'schedule' : 'added');
+      started.push(item.id);
+    }
+    return started;
+  }
+
+  /**
+   * Check one item now (the "check now" button). Waits for any check already
+   * running on the same domain, but skips the usual gap: it's one request on demand.
+   */
+  async checkNow(itemId: number): Promise<CheckEvent | undefined> {
+    const existing = this.inflight.get(itemId);
+    if (existing) return existing;
+    const item = this.repo.item(itemId);
+    if (!item) return undefined;
+    for (let i = 0; i < 180 && this.busyDomains.has(item.domain); i++) await new Promise((r) => setTimeout(r, 1000));
+    return this.run(item, 'manual');
+  }
+
+  private domainFree(domain: string, now: number) {
+    return !this.busyDomains.has(domain) && (this.domainReadyAt.get(domain) ?? 0) <= now;
+  }
+
+  private run(item: ItemRow, trigger: Trigger): Promise<CheckEvent | undefined> {
+    this.running++;
+    this.busyDomains.add(item.domain);
+    const startedAt = new Date();
+    const p = (async () => {
+      try {
+        const outcome = await this.check(item.url);
+        const ev = recordCheck(this.repo, this.cfg, item.id, outcome, trigger, startedAt);
+        const r = outcome.result?.product;
+        this.log.info({ item: item.id, store: item.store, trigger, status: ev?.outcome.status ?? outcome.status, price: r?.priceCents, stock: r?.stock,
+          http: outcome.httpStatus, ms: outcome.durationMs, error: outcome.error, retry: ev?.retrying || undefined }, 'check');
+        if (ev) await Promise.resolve(this.onEvent(ev)).catch((e) => this.log.error({ err: e, item: item.id }, 'event handler failed'));
+        return ev;
+      } catch (e) {
+        this.log.error({ err: e, item: item.id }, 'check crashed');
+        return undefined;
+      } finally {
+        this.running--;
+        this.busyDomains.delete(item.domain);
+        this.domainReadyAt.set(item.domain, Date.now() + this.cfg.DOMAIN_GAP_SECONDS * 1000 * (1 + this.rand() * 0.5));
+        this.inflight.delete(item.id);
+      }
+    })();
+    this.inflight.set(item.id, p);
+    return p;
+  }
+
+  get stats() {
+    return { running: this.running, busyDomains: [...this.busyDomains] };
+  }
+}

@@ -1,0 +1,134 @@
+import type { Stock } from '@pricewatch/shared';
+import { nowIso, tx, type DB } from './db.ts';
+
+export interface ItemRow {
+  id: number; group_id: number; url: string; store: string; domain: string; title: string; image_url: string | null;
+  currency: string; gtin: string | null; mpn: string | null; sku: string | null; brand: string | null;
+  alert_any_drop: number; drop_threshold_pct: number | null; alert_back_in_stock: number;
+  price_cents: number | null; was_price_cents: number | null; stock: Stock;
+  last_status: string | null; last_error: string | null; last_checked_at: string | null; last_ok_at: string | null;
+  baseline_at: string | null; alert_ref_cents: number | null;
+  next_check_at: string; retry_attempt: number; fail_streak: number; broken_alerted: number; paused: number; created_at: string;
+}
+export interface GroupRow { id: number; name: string; gtin: string | null; mpn: string | null; created_at: string }
+export interface HistoryRow { id: number; item_id: number; observed_at: string; price_cents: number | null; was_price_cents: number | null; stock: Stock; source: string }
+
+export interface NewItem {
+  url: string; store: string; domain: string; title: string; imageUrl?: string | null; currency?: string;
+  gtin?: string | null; mpn?: string | null; sku?: string | null; brand?: string | null;
+  groupId?: number | null; alertAnyDrop?: boolean; dropThresholdPct?: number | null; alertBackInStock?: boolean;
+  /** What the extension saw when the item was added; stored as history, never alerted on. */
+  seen?: { priceCents?: number | null; wasPriceCents?: number | null; stock?: Stock };
+}
+
+export const itemPublic = (r: ItemRow, defaultThreshold: number) => ({
+  id: r.id, groupId: r.group_id, url: r.url, store: r.store, domain: r.domain, title: r.title, imageUrl: r.image_url,
+  currency: r.currency, gtin: r.gtin, mpn: r.mpn, sku: r.sku, brand: r.brand,
+  settings: {
+    alertAnyDrop: !!r.alert_any_drop,
+    dropThresholdPct: r.drop_threshold_pct ?? defaultThreshold,
+    customThreshold: r.drop_threshold_pct !== null,
+    alertBackInStock: !!r.alert_back_in_stock,
+  },
+  priceCents: r.price_cents, wasPriceCents: r.was_price_cents, stock: r.stock,
+  lastStatus: r.last_status, lastError: r.last_error, lastCheckedAt: r.last_checked_at, lastOkAt: r.last_ok_at,
+  nextCheckAt: r.next_check_at, failStreak: r.fail_streak, paused: !!r.paused, createdAt: r.created_at,
+});
+export type ItemPublic = ReturnType<typeof itemPublic>;
+
+export class Repo {
+  readonly db: DB;
+  constructor(db: DB) { this.db = db; }
+
+  item(id: number): ItemRow | undefined {
+    return this.db.prepare('SELECT * FROM items WHERE id = ?').get(id) as unknown as ItemRow | undefined;
+  }
+  itemByUrl(url: string): ItemRow | undefined {
+    return this.db.prepare('SELECT * FROM items WHERE url = ?').get(url) as unknown as ItemRow | undefined;
+  }
+  items(): ItemRow[] {
+    return this.db.prepare('SELECT * FROM items ORDER BY group_id, id').all() as unknown as ItemRow[];
+  }
+  itemsInGroup(groupId: number): ItemRow[] {
+    return this.db.prepare('SELECT * FROM items WHERE group_id = ? ORDER BY id').all(groupId) as unknown as ItemRow[];
+  }
+  dueItems(now: string, limit = 50): ItemRow[] {
+    return this.db.prepare('SELECT * FROM items WHERE paused = 0 AND next_check_at <= ? ORDER BY next_check_at LIMIT ?').all(now, limit) as unknown as ItemRow[];
+  }
+
+  group(id: number): GroupRow | undefined {
+    return this.db.prepare('SELECT * FROM groups WHERE id = ?').get(id) as unknown as GroupRow | undefined;
+  }
+  groups(): GroupRow[] {
+    return this.db.prepare('SELECT * FROM groups ORDER BY id').all() as unknown as GroupRow[];
+  }
+
+  createGroup(name: string, gtin?: string | null, mpn?: string | null): number {
+    const r = this.db.prepare('INSERT INTO groups (name, gtin, mpn) VALUES (?, ?, ?)').run(name, gtin ?? null, mpn ?? null);
+    return Number(r.lastInsertRowid);
+  }
+
+  /** Create an item (and a new group unless groupId is given). Due for its first check right away. */
+  createItem(n: NewItem, now = new Date()): ItemRow {
+    return tx(this.db, () => {
+      const groupId = n.groupId ?? this.createGroup(n.title, n.gtin, n.mpn);
+      const r = this.db.prepare(`INSERT INTO items
+        (group_id, url, store, domain, title, image_url, currency, gtin, mpn, sku, brand,
+         alert_any_drop, drop_threshold_pct, alert_back_in_stock, next_check_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        groupId, n.url, n.store, n.domain, n.title, n.imageUrl ?? null, n.currency ?? 'AUD', n.gtin ?? null, n.mpn ?? null,
+        n.sku ?? null, n.brand ?? null, n.alertAnyDrop === false ? 0 : 1, n.dropThresholdPct ?? null,
+        n.alertBackInStock === false ? 0 : 1, nowIso(now));
+      const id = Number(r.lastInsertRowid);
+      if (n.seen && (n.seen.priceCents != null || n.seen.stock)) {
+        this.addHistory(id, nowIso(now), n.seen.priceCents ?? null, n.seen.wasPriceCents ?? null, n.seen.stock ?? 'unknown', 'extension');
+      }
+      return this.item(id)!;
+    });
+  }
+
+  updateItem(id: number, patch: Partial<Pick<ItemRow, 'title' | 'alert_any_drop' | 'drop_threshold_pct' | 'alert_back_in_stock' | 'group_id' | 'paused' | 'next_check_at'>>) {
+    const keys = Object.keys(patch) as (keyof typeof patch)[];
+    if (!keys.length) return;
+    this.db.prepare(`UPDATE items SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => patch[k] ?? null), id);
+  }
+
+  /** Delete an item; removes its group too if that leaves the group empty. */
+  deleteItem(id: number) {
+    tx(this.db, () => {
+      const item = this.item(id);
+      if (!item) return;
+      this.db.prepare('DELETE FROM items WHERE id = ?').run(id);
+      this.deleteGroupIfEmpty(item.group_id);
+    });
+  }
+
+  deleteGroupIfEmpty(groupId: number) {
+    const n = this.db.prepare('SELECT COUNT(*) AS n FROM items WHERE group_id = ?').get(groupId) as { n: number };
+    if (n.n === 0) this.db.prepare('DELETE FROM groups WHERE id = ?').run(groupId);
+  }
+
+  addHistory(itemId: number, at: string, price: number | null, was: number | null, stock: Stock, source = 'server') {
+    this.db.prepare('INSERT INTO price_history (item_id, observed_at, price_cents, was_price_cents, stock, source) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(itemId, at, price, was, stock, source);
+  }
+
+  lastHistory(itemId: number, source?: string): HistoryRow | undefined {
+    const sql = source
+      ? 'SELECT * FROM price_history WHERE item_id = ? AND source = ? ORDER BY observed_at DESC, id DESC LIMIT 1'
+      : 'SELECT * FROM price_history WHERE item_id = ? ORDER BY observed_at DESC, id DESC LIMIT 1';
+    return (source ? this.db.prepare(sql).get(itemId, source) : this.db.prepare(sql).get(itemId)) as unknown as HistoryRow | undefined;
+  }
+
+  /** History since `from` plus the last point before it, so a chart line starts at the range edge. */
+  history(itemId: number, from?: string): HistoryRow[] {
+    if (!from) return this.db.prepare('SELECT * FROM price_history WHERE item_id = ? ORDER BY observed_at, id').all(itemId) as unknown as HistoryRow[];
+    const before = this.db.prepare('SELECT * FROM price_history WHERE item_id = ? AND observed_at < ? ORDER BY observed_at DESC, id DESC LIMIT 1').get(itemId, from) as unknown as HistoryRow | undefined;
+    const rows = this.db.prepare('SELECT * FROM price_history WHERE item_id = ? AND observed_at >= ? ORDER BY observed_at, id').all(itemId, from) as unknown as HistoryRow[];
+    return before ? [before, ...rows] : rows;
+  }
+
+  checks(itemId: number, limit = 50) {
+    return this.db.prepare('SELECT * FROM checks WHERE item_id = ? ORDER BY started_at DESC, id DESC LIMIT ?').all(itemId, limit);
+  }
+}
