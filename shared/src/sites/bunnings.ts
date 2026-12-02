@@ -13,8 +13,23 @@ export const bunnings: Extractor = {
   matches: (url) => hostIs(url, 'bunnings.com.au'),
   extract(doc, url) {
     if (!/_p\d+/.test(url.pathname)) return null;
-    const buttons = [...doc.querySelectorAll('button')].map((b) => clean(b.textContent));
-    const button = buttons.find((t) => /add to cart|add to trolley|unavailable|out of stock|sold out/i.test(t));
+    // Carousels ("people also bought") have their own Add to Cart buttons, so only
+    // count buttons that aren't inside a card linking to a different product.
+    const self = url.pathname.match(/_p(\d+)/)?.[1];
+    // The first ancestor that contains product links decides: a card links to a single
+    // (other) product; the main buy area's first such ancestor is a page-level block
+    // that links to many products.
+    const inOtherCard = (b: Element): boolean => {
+      let el: Element | null = b;
+      for (let i = 0; i < 12 && el; i++, el = el.parentElement) {
+        const ids = new Set([...el.querySelectorAll('a[href*="_p"]')].map((a) => a.getAttribute('href')?.match(/_p(\d+)/)?.[1]).filter(Boolean));
+        if (ids.size) return ids.size === 1 && !ids.has(self);
+      }
+      return false;
+    };
+    const button = [...doc.querySelectorAll('button')]
+      .filter((b) => /add to cart|add to trolley|unavailable|out of stock|sold out/i.test(clean(b.textContent)) && !inOtherCard(b))
+      .map((b) => clean(b.textContent))[0];
     return { isProduct: true, stock: stockFromText(button) };
   },
 };

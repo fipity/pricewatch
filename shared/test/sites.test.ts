@@ -41,3 +41,25 @@ describe.each(cases)('$fixture', (c) => {
     expect(r.product.canonicalUrl).not.toContain('?');
   });
 });
+
+describe('stock comes from the main product, not carousels', () => {
+  test('Bunnings: stock is read from the main buy button', () => {
+    const r = extractFixture('bunnings-drill');
+    expect(r.sources.stock).toBe('site');
+  });
+  test('Bunnings: without the main button, carousel Add to Cart buttons do not count', async () => {
+    const { loadFixture } = await import('./helpers.ts');
+    const { extract } = await import('../src/index.ts');
+    const { doc, url } = loadFixture('bunnings-drill');
+    const buttons = [...doc.querySelectorAll('button')].filter((b) => /add to cart/i.test(b.textContent ?? ''));
+    expect(buttons.length).toBeGreaterThan(2); // the main one plus carousel ones
+    buttons[0]!.textContent = 'Currently unavailable';
+    expect(extract(doc, url).product.stock).toBe('out_of_stock');
+    buttons[0]!.remove();
+    expect(extract(doc, url).product.stock).toBe('unknown');
+  });
+  test('The Good Guys: uses the add-to-cart-button test id', () => {
+    const r = extractFixture('goodguys-sale');
+    expect(r.product.stock).toBe('in_stock');
+  });
+});

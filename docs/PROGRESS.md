@@ -17,7 +17,7 @@
 `dist/extractor.js` IIFE bundle. Tools: `./dev.sh extract <url>`,
 `./dev.sh capture <name> <url> [keep-selector]`, `tools/scrub-fixtures.mjs`.
 
-**Tests.** 88 passing: 11 real-page fixtures (33 tests), 7 handmade generic
+**Tests.** 91 passing: 11 real-page fixtures (33 tests), carousel-button regression tests, 7 handmade generic
 fixtures, unit tests for money/stock/URL matching, and a parity test that runs the
 built bundle in Chromium on all 18 fixtures and compares it with happy-dom.
 
@@ -25,8 +25,16 @@ built bundle in Chromium on all 18 fixtures and compares it with happy-dom.
 footer, hidden inputs, query strings and tracking attributes. The scrubber replaces
 the IP-guessed delivery suburb Amazon shows and removes chat-widget session ids.
 
+**Stock from the main product only.** Bunnings and The Good Guys pages carry
+"Add to Cart" buttons in carousels; the site extractors only read the main buy
+button, and generic heuristics never decide stock on a page that has a site
+extractor.
+
 **Known limits.** Amazon prices are whoever holds the buy box (may be a
 third-party seller). Variant pages report the default variant. Store/postcode
-stock at JB Hi-Fi and Bunnings isn't visible to the server.
+stock at JB Hi-Fi and Bunnings isn't visible to the server. Only Officeworks has a
+real out-of-stock fixture; Amazon ("Currently unavailable"), JB Hi-Fi, The Good
+Guys and Bunnings out-of-stock handling is written from their markup but untested
+on a real out-of-stock page. Capture one with `./dev.sh capture` when you see one.
 
 ## Next: phase 2 (server API, database, scheduler)

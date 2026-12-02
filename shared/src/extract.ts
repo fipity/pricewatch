@@ -38,6 +38,9 @@ export function extract(doc: Document, href: string): ExtractResult {
       const v = part[f];
       if (v === undefined || v === null || v === '') continue;
       if (f === 'stock' ? product.stock !== 'unknown' : product[f] !== undefined) continue;
+      // A site extractor knows where the real buy button is; heuristics would grab
+      // any "Add to cart" on the page (carousels), so they don't decide stock there.
+      if (f === 'stock' && name === 'heuristic' && site) continue;
       (product as unknown as Record<string, unknown>)[f] = v;
       sources[f] = name;
     }

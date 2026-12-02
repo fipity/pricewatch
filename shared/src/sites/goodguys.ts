@@ -14,7 +14,8 @@ export const goodGuys: Extractor = {
   extract(doc) {
     const priceEl = doc.querySelector('[data-testid="sticky-price-section"], [class*="priceWithBadgeWrapper"]');
     const ticket = text(doc, '[data-testid="ticket-slashed-price"]');
-    const button = [...doc.querySelectorAll('button')].map((b) => clean(b.textContent)).find((t) => /add to cart|sold out|out of stock|unavailable/i.test(t));
+    // The main buy button; carousels have their own add-to-cart buttons.
+    const button = clean(doc.querySelector('[data-testid="add-to-cart-button"]')?.textContent);
     return {
       priceCents: priceEl ? findDollarAmount(clean(priceEl.textContent)) : undefined,
       wasPriceCents: ticket ? findDollarAmount(ticket) : undefined,
