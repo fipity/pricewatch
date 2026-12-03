@@ -96,6 +96,18 @@ form.confirm label.full { display: grid; gap: 4px; }
 .choice { display: flex; gap: 8px; align-items: flex-start; }
 .choice input { margin-top: 3px; }
 
+/* compare */
+.compare { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+ul.compare-list { list-style: none; margin: 10px 0; padding: 0; }
+ul.compare-list li { border-top: 1px solid var(--border); }
+.compare-row { display: flex; gap: 10px; align-items: center; padding: 10px 2px; cursor: pointer; }
+.compare-row input { width: 18px; height: 18px; flex: none; }
+.compare-row input:disabled + .compare-name { opacity: .5; }
+.compare-name { flex: 1; min-width: 0; }
+.compare-go { position: sticky; bottom: 0; background: var(--surface-1); padding: 10px 0 2px; }
+a.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+a.button[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+
 /* alerts */
 .alerts { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
 ul.alert-list li { padding: 10px 0; border-top: 1px solid var(--border); display: grid; gap: 2px; }

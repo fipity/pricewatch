@@ -13,6 +13,12 @@ Chart.defaults.font.family = getComputedStyle(document.documentElement).fontFami
 
 const params = new URLSearchParams(location.search);
 const groupId = Number(params.get('group'));
+/** Compare mode: ?compare=1,5,7 puts several products on one chart (one line per store listing). */
+const compareIds = (params.get('compare') ?? '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 8);
+const comparing = compareIds.length > 0;
+/** 'pct': each line as % change from its first price in the range (products at very different prices). */
+let scale: 'price' | 'pct' = comparing && params.get('scale') === 'pct' ? 'pct' : 'price';
+const query = (r: Range) => (comparing ? `?compare=${compareIds.join(',')}&range=${r}${scale === 'pct' ? '&scale=pct' : ''}` : `?group=${groupId}&item=${params.get('item') ?? ''}&range=${r}`);
 const app = document.getElementById('app')!;
 let range: Range = (['30', '60', '120', 'all'].includes(params.get('range') ?? '') ? (params.get('range') === 'all' ? 'all' : Number(params.get('range'))) : 60) as Range;
 let data: GroupHistory | undefined;
@@ -45,7 +51,7 @@ const endLabels: Plugin<'line'> = {
   id: 'endLabels',
   afterDatasetsDraw(c) {
     const visible = c.data.datasets.map((_, i) => i).filter((i) => c.isDatasetVisible(i));
-    if (visible.length > 4) return;
+    if (visible.length > 4 || comparing) return; // compare labels are product names: the legend says them
     const ctx = c.ctx;
     const labels = visible.flatMap((i) => {
       const meta = c.getDatasetMeta(i);
@@ -69,12 +75,24 @@ const endLabels: Plugin<'line'> = {
 async function load() {
   app.replaceChildren(h('p.muted', null, 'Loading…'));
   try {
-    data = await api.groupHistory(groupId, range);
+    data = comparing ? await compareHistory() : await api.groupHistory(groupId, range);
     render();
   } catch (e) {
     app.replaceChildren(h('div', { class: 'notice error' }, h('strong', null, 'Couldn’t load the history'), h('div', null, e instanceof ApiError ? e.message : String(e))));
   }
 }
+
+/** Several products' histories as one: each line is labelled with its product (and store, if it has several). */
+async function compareHistory(): Promise<GroupHistory> {
+  const all = await Promise.all(compareIds.map((id) => api.groupHistory(id, range)));
+  const series = all.flatMap((g) => g.series.map((s) => ({ ...s, store: g.series.length > 1 ? `${g.name} · ${s.store}` : g.name })));
+  return { groupId: 0, name: `Comparing ${all.length} product${all.length === 1 ? '' : 's'}`, days: range === 'all' ? 'all' : range, series };
+}
+
+/** First price in range per line, for % change. */
+const bases = (grid: Grid) => grid.values.map((vals) => vals.find((v) => v !== null) ?? null);
+const pct = (v: number, base: number | null) => (base ? (v / base - 1) * 100 : 0);
+const pctText = (p: number) => `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(Math.abs(p) < 10 && p !== Math.round(p) ? 1 : 0)}%`;
 
 function lineSwatch(index: number) {
   const { colour, dash } = seriesStyle(index);
@@ -97,13 +115,16 @@ function render() {
   let low: { v: number; store: string; day: Date } | undefined;
   grid.values.forEach((vals, i) => vals.forEach((v, j) => { if (v !== null && (!low || v < low.v)) low = { v, store: d.series[i]!.store, day: grid.days[j]! }; }));
   const lowLabel = range === 'all' ? 'Lowest ever' : `Lowest in the last ${range} days`;
-  const summary = h('p.summary', null,
+  const summary = comparing ? h('p.summary.muted', null, scale === 'pct' ? '% change from each line’s first price in this range.' : 'Prices of each product, per store.') : h('p.summary', null,
     nowPriced.length ? h('span', null, 'Lowest now: ', h('strong', null, money(nowPriced[0]!.v)), ` at ${nowPriced[0]!.s.store}`) : h('span', null, 'No current price (out of stock or not checked yet)'),
     low ? h('span.muted', null, ` · ${lowLabel}: ${money(low.v)} at ${low.store} on ${dateLabel(low.day)}`) : null,
   );
 
   const rangeBox = h('div.range', { role: 'group', 'aria-label': 'Date range' },
-    ...([30, 60, 120, 'all'] as Range[]).map((r) => h('button', { 'aria-pressed': String(r === range), onclick: () => { range = r; history.replaceState(null, '', `?group=${groupId}&item=${params.get('item') ?? ''}&range=${r}`); void load(); } }, r === 'all' ? 'All' : `${r} days`)));
+    ...([30, 60, 120, 'all'] as Range[]).map((r) => h('button', { 'aria-pressed': String(r === range), onclick: () => { range = r; history.replaceState(null, '', query(r)); void load(); } }, r === 'all' ? 'All' : `${r} days`)));
+
+  const scaleBox = comparing ? h('div.range.scale', { role: 'group', 'aria-label': 'Scale' },
+    ...(['price', 'pct'] as const).map((sc) => h('button', { 'aria-pressed': String(sc === scale), onclick: () => { scale = sc; history.replaceState(null, '', query(range)); render(); } }, sc === 'price' ? 'Price' : '% change'))) : null;
 
   const legend = h('div.legend', { role: 'group', 'aria-label': 'Stores (click to show or hide)' },
     ...d.series.map((s, i) => h('button', { 'aria-pressed': String(!hidden.has(i)), title: `Show or hide ${s.store}`, onclick: (e: Event) => toggleSeries(i, e.currentTarget as HTMLButtonElement) },
@@ -127,10 +148,10 @@ function render() {
     h('div.head', null,
       h('div', null,
         h('h1', null, d.name),
-        h('div.sub', null, ...d.series.flatMap((s, i) => [i ? ' · ' : '', h('a', { href: s.url, target: '_blank', rel: 'noreferrer' }, s.store)])),
+        comparing ? null : h('div.sub', null, ...d.series.flatMap((s, i) => [i ? ' · ' : '', h('a', { href: s.url, target: '_blank', rel: 'noreferrer' }, s.store)])),
       )),
     summary,
-    h('div.controls', null, legend, rangeBox),
+    h('div.controls', null, legend, h('div.control-right', null, scaleBox, rangeBox)),
     box,
     ...(statsBox ? [statsBox] : []),
     table,
@@ -186,6 +207,8 @@ function drawChart(canvas: HTMLCanvasElement, grid: Grid) {
   const text2 = css('--text-secondary');
   const gridColour = isDark() ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
   const labels = grid.days.map(dateLabel);
+  const base = bases(grid);
+  const plot = (v: number | null, i: number) => (v === null ? null : scale === 'pct' ? pct(v, base[i]!) : v / 100);
   chart = new Chart(canvas, {
     type: 'line',
     data: {
@@ -193,7 +216,7 @@ function drawChart(canvas: HTMLCanvasElement, grid: Grid) {
       datasets: d.series.map((s, i) => {
         const { colour, dash } = seriesStyle(i); // colour follows the store, not its rank
         return {
-          label: s.store, data: grid.values[i]!.map((v) => (v === null ? null : v / 100)),
+          label: s.store, data: grid.values[i]!.map((v) => plot(v, i)),
           borderColor: colour, backgroundColor: colour, borderWidth: 2, borderDash: dash,
           stepped: 'before' as const, pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 8, spanGaps: false,
           hidden: hidden.has(i),
@@ -202,11 +225,11 @@ function drawChart(canvas: HTMLCanvasElement, grid: Grid) {
     },
     options: {
       responsive: true, maintainAspectRatio: false, animation: false,
-      layout: { padding: { right: d.series.length <= 4 ? 96 : 8 } },
+      layout: { padding: { right: d.series.length <= 4 && !comparing ? 96 : 8 } },
       interaction: { mode: 'index', intersect: false },
       scales: {
         x: { grid: { display: false }, border: { color: gridColour }, ticks: { color: text2, maxRotation: 0, autoSkipPadding: 18 } },
-        y: { grid: { color: gridColour }, border: { display: false }, ticks: { color: text2, callback: (v) => money(Math.round(Number(v) * 100)) }, grace: '8%' },
+        y: { grid: { color: gridColour }, border: { display: false }, ticks: { color: text2, callback: (v) => (scale === 'pct' ? pctText(Number(v)) : money(Math.round(Number(v) * 100))) }, grace: '8%' },
       },
       plugins: {
         legend: { display: false },
@@ -217,8 +240,12 @@ function drawChart(canvas: HTMLCanvasElement, grid: Grid) {
           itemSort: (a, b) => (a.raw as number) - (b.raw as number),
           callbacks: {
             title: (items) => (items[0] ? dateLong(grid.days[items[0].dataIndex]!) : ''),
-            label: (item: TooltipItem<'line'>) => ` ${item.dataset.label}: ${money(Math.round((item.raw as number) * 100))}`,
+            label: (item: TooltipItem<'line'>) => {
+              const cents = grid.values[item.datasetIndex]![item.dataIndex]!;
+              return ` ${item.dataset.label}: ${money(cents)}${scale === 'pct' ? ` (${pctText(item.raw as number)})` : ''}`;
+            },
             footer: (items) => {
+              if (comparing) return ''; // "cheapest" means nothing across different products
               const priced = items.filter((x) => x.raw !== null).sort((a, b) => (a.raw as number) - (b.raw as number));
               if (priced.length < 2) return '';
               const save = Math.round(((priced[priced.length - 1]!.raw as number) - (priced[0]!.raw as number)) * 100);
@@ -233,7 +260,7 @@ function drawChart(canvas: HTMLCanvasElement, grid: Grid) {
   (window as any).__pricewatchChart = chart; // read by the end-to-end tests
 }
 
-if (!groupId) app.replaceChildren(h('div', { class: 'notice error' }, 'No product selected. Open history from the pricewatch popup.'));
+if (!groupId && !comparing) app.replaceChildren(h('div', { class: 'notice error' }, 'No product selected. Open history from the pricewatch popup.'));
 else void load();
 // Light/dark switch: redraw with the other palette steps.
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (data) render(); });

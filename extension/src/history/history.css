@@ -7,11 +7,12 @@ h1 { font-size: 20px; margin: 0 0 2px; }
 .summary strong { font-size: 16px; }
 .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 8px 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px; }
-.legend button { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px 3px 6px; background: var(--surface-1); }
+.legend button { text-align: left; display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 10px 3px 6px; background: var(--surface-1); }
 .legend button[aria-pressed="false"] { opacity: .45; }
 .legend button[aria-pressed="false"] .name { text-decoration: line-through; }
 .legend svg { flex: none; }
 .legend .price { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.control-right { display: flex; gap: 8px; flex-wrap: wrap; }
 .range { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .range button { border: 0; border-radius: 0; background: var(--surface-1); padding: 4px 12px; }
 .range button + button { border-left: 1px solid var(--border); }

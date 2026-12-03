@@ -33,7 +33,7 @@ function shell(...content: (Node | null)[]) {
   app.replaceChildren(
     h('header.top', null,
       h('a.brand', { href: '#/' }, h('img', { src: '/icon.svg', alt: '', width: 22, height: 22 }), 'pricewatch'),
-      h('nav.tabs', { 'aria-label': 'Sections' }, tab('list', `Products${items.length ? ` (${new Set(items.map((i) => i.groupId)).size})` : ''}`), tab('add', 'Add'), tab('alerts', 'Alerts')),
+      h('nav.tabs', { 'aria-label': 'Sections' }, tab('list', `Products${items.length ? ` (${new Set(items.map((i) => i.groupId)).size})` : ''}`), tab('compare', 'Compare'), tab('add', 'Add'), tab('alerts', 'Alerts')),
       h('button.link.signout', { onclick: () => { clearKey(); void start(); } }, 'Sign out'),
     ),
     ...content.filter((c): c is Node => c !== null),
@@ -345,6 +345,44 @@ function confirmForm(r: ExtractResponse, suggestions: Suggestion[]) {
     h('div.actions', null, h('a.button', { href: '#/' }, 'Cancel'), h('span.spacer'), go));
 }
 
+// ---------- compare ----------
+
+const MAX_LINES = 8; // the chart palette's colours
+const COMPARE_KEY = 'pricewatch.compare';
+
+function renderCompare() {
+  const live = groups.filter((g) => g.items.length);
+  const saved = new Set((localStorage.getItem(COMPARE_KEY) ?? '').split(',').map(Number).filter((id) => live.some((g) => g.id === id)));
+  const lines = () => live.filter((g) => saved.has(g.id)).reduce((n, g) => n + g.items.length, 0);
+  const go = h('a.button.primary', { href: '#' }, '');
+  const count = h('span.muted');
+  const boxes: { g: Group; box: HTMLInputElement }[] = [];
+  const sync = () => {
+    localStorage.setItem(COMPARE_KEY, [...saved].join(','));
+    const n = lines();
+    for (const { g, box } of boxes) box.disabled = !box.checked && n + g.items.length > MAX_LINES;
+    go.textContent = saved.size ? `Show ${saved.size} on one chart` : 'Pick products to compare';
+    go.setAttribute('aria-disabled', String(!saved.size));
+    go.setAttribute('href', saved.size ? `/history.html?compare=${live.filter((g) => saved.has(g.id)).map((g) => g.id).join(',')}` : '#/compare');
+    count.textContent = `${n} of ${MAX_LINES} lines`;
+  };
+  const rows = live.sort((a, b) => a.name.localeCompare(b.name)).map((g) => {
+    const box = h('input', { type: 'checkbox', checked: saved.has(g.id), 'aria-label': g.name, onchange: () => { if (box.checked) saved.add(g.id); else saved.delete(g.id); sync(); } });
+    boxes.push({ g, box });
+    const cheapest = g.items.find((i) => i.id === g.cheapestItemId) ?? g.items[0]!;
+    return h('li', null, h('label.compare-row', null, box,
+      h('span.compare-name', null, h('strong', null, g.name), h('br'), h('span.muted', null, `${g.items.map((i) => i.store).join(', ')}${g.items.length > 1 ? ` · ${g.items.length} lines` : ''}`)),
+      h('span.price', null, cheapest.priceCents !== null ? money(cheapest.priceCents, cheapest.currency) : '–')));
+  });
+  sync();
+  shell(h('section.compare', null,
+    h('h1', null, 'Compare products'),
+    h('p.muted', null, 'Tick products to see them on one chart, one line per store. Prices far apart? Switch the chart to % change.'),
+    rows.length ? h('ul.compare-list', null, ...rows) : h('p.muted', null, 'Nothing tracked yet.'),
+    h('div.actions.compare-go', null, count, h('span.spacer'),
+      h('button', { onclick: () => { saved.clear(); for (const b of boxes) b.box.checked = false; sync(); } }, 'Clear'), go)));
+}
+
 // ---------- alerts ----------
 
 async function renderAlerts() {
@@ -377,6 +415,7 @@ function show() {
   const r = route();
   if (r === 'add') renderAdd(new URLSearchParams(location.hash.split('?')[1] ?? '').get('url') ?? '');
   else if (r === 'alerts') void renderAlerts();
+  else if (r === 'compare') renderCompare();
   else { renderList(); if (openItemId) document.querySelector(`li.listing[data-item="${openItemId}"]`)?.scrollIntoView({ block: 'center' }); }
 }
 

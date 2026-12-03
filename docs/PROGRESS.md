@@ -374,3 +374,13 @@ product into this one. Store details: "Same product as…" (lone store) /
 endpoints as the popup. Products tab count is now products, not listings;
 long product names no longer widen the details panel on a phone (e2e
 checks the page is no wider than 390 px). 4 web e2e tests.
+
+**Follow-up (2026-12-03): combined chart.** The history page has a compare
+mode, `/history.html?compare=1,5,7`: several products' listings on one
+chart (labelled "Product · Store" when a product has several stores), with
+the same legend, ranges, tooltip, table and price-pattern cards. A
+Price / % change switch (`&scale=pct`) plots each line relative to its first
+price in the range, for products at very different prices. End-of-line
+labels and the "cheapest" tooltip footer are off in compare mode. Dashboard
+Compare tab: tick products (capped at 8 lines, the palette size), selection
+kept in localStorage; the chart's back link returns to it. 5 web e2e tests.

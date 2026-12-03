@@ -231,4 +231,43 @@ describe('web dashboard', () => {
     noErrors(page);
     await ctx.close();
   });
+
+  test('phone: compare products on one chart, in prices or % change', async () => {
+    // After the grouping test: Google TV Streamer (JB Hi-Fi + The Good Guys) and the monitor (Centre Com).
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    await page.click('nav.tabs a:has-text("Compare")');
+    const go = page.locator('.compare-go a.button');
+    expect(await go.getAttribute('aria-disabled')).toBe('true');
+    await page.check('input[aria-label="Google TV Streamer 4K (Hazel)"]');
+    await page.getByRole('checkbox', { name: 'Samsung ViewFinity' }).check();
+    expect(await page.textContent('.compare-go .muted')).toBe('3 of 8 lines');
+    await page.screenshot({ path: `${SHOTS}/web-compare.png`, fullPage: true });
+    await go.click();
+
+    await page.waitForFunction(() => (window as any).__pricewatchChart);
+    const sets = (): Promise<{ label: string; last: number }[]> => page.evaluate(() => (window as any).__pricewatchChart.data.datasets.map((d: any) => ({ label: d.label, last: d.data[d.data.length - 1] })));
+    expect(await page.textContent('h1')).toBe('Comparing 2 products');
+    expect(await sets()).toEqual([
+      { label: 'Google TV Streamer 4K (Hazel) · JB Hi-Fi', last: 159 },
+      { label: 'Google TV Streamer 4K (Hazel) · The Good Guys', last: 169 },
+      { label: 'Samsung ViewFinity S7 S70H 27" 4K Monitor', last: 269 },
+    ]);
+    // % change from each line's first price in range: $219 → $159, $219 → $169, $349 → $269.
+    await page.click('.scale button:has-text("% change")');
+    await page.waitForFunction(() => (window as any).__pricewatchChart.options.scales.y.ticks.callback(-20) === '−20%');
+    const pcts = (await sets()).map((d) => Math.round(d.last * 10) / 10);
+    expect(pcts).toEqual([-27.4, -22.8, -22.9]);
+    expect(page.url()).toContain('scale=pct');
+    await page.screenshot({ path: `${SHOTS}/web-compare-chart.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+    // Back to the Compare tab, selection kept.
+    await page.click('a:has-text("← Compare")');
+    await page.waitForSelector('.compare-list');
+    expect(await page.isChecked('input[aria-label="Google TV Streamer 4K (Hazel)"]')).toBe(true);
+    noErrors(page);
+    await ctx.close();
+  });
 });
