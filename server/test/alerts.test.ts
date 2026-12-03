@@ -135,6 +135,86 @@ describe('stock alerts', () => {
   });
 });
 
+describe('target price alerts', () => {
+  const T = 'At your target price: Google TV Streamer 4K';
+
+  test('crossing to or under the target: one high-priority alert, not again while it stays under', async () => {
+    const t = tracked({ targetPriceCents: 15000, alertAnyDrop: false });
+    await t.price(20000);
+    const r = await t.price(15000); // exactly the target counts
+    expect(kinds(r)).toEqual(['target/high']);
+    expect(r[0]).toMatchObject({ title: T, tags: ['dart'], url: 'https://www.jbhifi.com.au/products/thing' });
+    expect(r[0]!.message).toBe('$150 at JB Hi-Fi (your target: $150)\nWas $200 → $150 (−25%)'); // big drops alert even with any-drop off
+    expect(await t.price(14000)).toEqual([]); // still under: no repeat
+    expect(t.repo.item(t.id)!.target_alerted).toBe(1);
+  });
+
+  test('re-arms when the price goes back above the target', async () => {
+    const t = tracked({ targetPriceCents: 15000, alertAnyDrop: false });
+    await t.price(20000);
+    await t.price(14000);
+    expect(await t.price(16000)).toEqual([]);
+    expect(t.repo.item(t.id)!.target_alerted).toBe(0);
+    expect(kinds(await t.price(14500))).toEqual(['target/high']);
+  });
+
+  test('the baseline check alerts if it is already under the target', async () => {
+    const t = tracked({ targetPriceCents: 15000 });
+    const r = await t.price(12000);
+    expect(kinds(r)).toEqual(['target/high']);
+    expect(await t.price(12000)).toEqual([]);
+  });
+
+  test('one notification when a check is both a drop and the target: the drop goes in its message', async () => {
+    const t = tracked({ targetPriceCents: 19000 });
+    await t.price(20000);
+    const r = await t.price(18000); // −10%: would be a big drop on its own
+    expect(kinds(r)).toEqual(['target/high']);
+    expect(r[0]!.message).toBe('$180 at JB Hi-Fi (your target: $190)\nWas $200 → $180 (−10%)');
+    expect(t.repo.item(t.id)!.alert_ref_cents).toBe(18000); // the big-drop reference still moves
+  });
+
+  test('out of stock under the target: no alert until it can be bought, then one (with "Back in stock")', async () => {
+    const t = tracked({ targetPriceCents: 15000, alertAnyDrop: false });
+    await t.price(15500);
+    expect(await t.price(14000, 'out_of_stock')).toEqual([]); // −9.7%: under the 10% big-drop threshold
+    expect(await t.price(null, 'out_of_stock')).toEqual([]); // hidden price changes nothing
+    const r = await t.price(14000, 'in_stock');
+    expect(kinds(r)).toEqual(['target/high']);
+    expect(r[0]!.message).toBe('$140 at JB Hi-Fi (your target: $150)\nBack in stock');
+  });
+
+  test('no target, no target alerts', async () => {
+    const t = tracked({ alertAnyDrop: false });
+    await t.price(20000);
+    expect(kinds(await t.price(100))).toEqual(['big_drop/high']);
+  });
+
+  test('setting a target already above the current price alerts at once (after the baseline only)', async () => {
+    const t = tracked();
+    expect(await t.alerter.onTargetSet(t.id)).toBeNull(); // no target
+    t.repo.updateItem(t.id, { target_price_cents: 30000 });
+    expect(await t.alerter.onTargetSet(t.id)).toBeNull(); // no server price yet: the baseline decides
+    await t.price(20000); // baseline under target → alerted by the check
+    expect(t.sent.map((a) => a.kind)).toEqual(['target']);
+    t.repo.updateItem(t.id, { target_price_cents: 25000, target_alerted: 0 }); // user changes it
+    const a = await t.alerter.onTargetSet(t.id);
+    expect(a).toMatchObject({ kind: 'target', priority: 'high', message: '$200 at JB Hi-Fi (your target: $250)' });
+    expect(t.sent.map((x) => x.kind)).toEqual(['target', 'target']);
+    expect(await t.alerter.onTargetSet(t.id)).toBeNull(); // already alerted
+    expect(await t.price(20000)).toEqual([]);
+  });
+
+  test('setting a target while out of stock waits for stock', async () => {
+    const t = tracked();
+    await t.price(20000);
+    await t.price(20000, 'out_of_stock');
+    t.repo.updateItem(t.id, { target_price_cents: 25000, target_alerted: 0 });
+    expect(await t.alerter.onTargetSet(t.id)).toBeNull();
+    expect(kinds(await t.price(20000, 'in_stock'))).toEqual(['target/high']);
+  });
+});
+
 describe('broken extractor alert', () => {
   test('one alert after 3 failed checks in a row, not again until it recovers and breaks again', async () => {
     const t = tracked();

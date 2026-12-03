@@ -18,6 +18,8 @@ const settings = z.object({
   alertAnyDrop: z.boolean().optional(),
   dropThresholdPct: z.number().min(1).max(90).nullable().optional(),
   alertBackInStock: z.boolean().optional(),
+  /** Alert when the price is at or below this; null turns it off. */
+  targetPriceCents: cents.min(1).nullable().optional(),
 });
 const newItem = z.object({
   url: z.string().url().refine((u) => /^https?:/.test(u), 'http(s) URL only'),
@@ -132,7 +134,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
       url, title: b.title, store: b.store || storeNameFor(u), domain: u.hostname.replace(/^www\./, ''),
       imageUrl: b.imageUrl, currency: b.currency?.toUpperCase(), gtin: b.gtin, mpn: b.mpn, sku: b.sku, brand: b.brand,
       groupId: b.groupId, alertAnyDrop: b.settings?.alertAnyDrop, dropThresholdPct: b.settings?.dropThresholdPct,
-      alertBackInStock: b.settings?.alertBackInStock,
+      alertBackInStock: b.settings?.alertBackInStock, targetPriceCents: b.settings?.targetPriceCents,
       seen: { priceCents: b.priceCents, wasPriceCents: b.wasPriceCents, stock: b.stock },
     });
     return reply.code(201).send({ item: pub(row) });
@@ -145,6 +147,8 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     const before = mustItem(id);
     const b = itemPatch.parse(req.body);
     if (b.groupId) mustGroup(b.groupId);
+    // Only a different target re-arms (and maybe alerts); re-saving the same value is a no-op.
+    const newTarget = b.settings?.targetPriceCents !== undefined && b.settings.targetPriceCents !== before.target_price_cents;
     repo.updateItem(id, {
       ...(b.title !== undefined && { title: b.title }),
       ...(b.groupId !== undefined && { group_id: b.groupId }),
@@ -152,7 +156,10 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
       ...(b.settings?.alertAnyDrop !== undefined && { alert_any_drop: b.settings.alertAnyDrop ? 1 : 0 }),
       ...(b.settings?.dropThresholdPct !== undefined && { drop_threshold_pct: b.settings.dropThresholdPct }),
       ...(b.settings?.alertBackInStock !== undefined && { alert_back_in_stock: b.settings.alertBackInStock ? 1 : 0 }),
+      // A new target starts unalerted, and is checked against the current price below.
+      ...(newTarget && { target_price_cents: b.settings!.targetPriceCents, target_alerted: 0 }),
     });
+    if (newTarget && b.settings!.targetPriceCents !== null) await getAlerter().onTargetSet(id);
     if (b.groupId && b.groupId !== before.group_id) {
       repo.db.prepare('UPDATE groups SET gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?) WHERE id = ?').run(before.gtin, before.mpn, b.groupId);
       repo.deleteGroupIfEmpty(before.group_id);

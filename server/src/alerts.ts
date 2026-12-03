@@ -1,10 +1,10 @@
 import { formatCents } from '@pricewatch/shared';
 import { nowIso, tx } from './db.ts';
 import type { Config } from './config.ts';
-import type { Repo } from './repo.ts';
+import type { ItemRow, Repo } from './repo.ts';
 import type { CheckEvent } from './record.ts';
 
-export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'broken' | 'test';
+export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'broken' | 'test';
 
 export interface Alert {
   kind: AlertKind;
@@ -34,12 +34,14 @@ const short = (t: string) => (t.length > 80 ? t.slice(0, 77) + '…' : t);
  *   of small drops still triggers once the total passes the threshold.
  * - out_of_stock → in_stock → back-in-stock alert.
  * - Third failed check in a row → one "extractor probably broken" alert.
- * Returns the alerts plus the new reference price to store.
+ * - Target price: see targetAlert (also on the baseline check).
+ * Returns the alerts plus the new reference price and target state to store.
  */
-export function decideAlerts(ev: CheckEvent, cfg: Config): { alerts: Alert[]; refCents: number | null } {
+export function decideAlerts(ev: CheckEvent, cfg: Config): { alerts: Alert[]; refCents: number | null; targetAlerted: number } {
   const { item, before } = ev;
   const alerts: Alert[] = [];
   let ref = before.alert_ref_cents;
+  let targetAlerted = before.target_alerted;
   const title = short(item.title);
 
   if (ev.becameBroken) {
@@ -51,10 +53,22 @@ export function decideAlerts(ev: CheckEvent, cfg: Config): { alerts: Alert[]; re
     });
   }
 
-  if (ev.outcome.status !== 'ok' || !ev.next) return { alerts, refCents: ref };
+  if (ev.outcome.status !== 'ok' || !ev.next) return { alerts, refCents: ref, targetAlerted };
   const newPrice = ev.next.priceCents;
 
-  if (ev.baseline) return { alerts, refCents: newPrice ?? ref };
+  // Target price. A hidden price (out-of-stock page) changes nothing; above the
+  // target re-arms; at or under it alerts once, but only while it can be bought.
+  const target = item.target_price_cents;
+  let hitTarget = false;
+  if (target !== null && newPrice !== null) {
+    if (newPrice > target) targetAlerted = 0;
+    else if (!targetAlerted && ev.next.stock !== 'out_of_stock') { hitTarget = true; targetAlerted = 1; }
+  }
+
+  if (ev.baseline) {
+    if (hitTarget) alerts.push(targetAlert(item, newPrice!, `${item.id}:target:${target}:${ev.historyId ?? item.last_ok_at}`, []));
+    return { alerts, refCents: newPrice ?? ref, targetAlerted };
+  }
 
   // The last price we knew, even if the previous check hid it (out of stock).
   const oldPrice = ev.prev?.priceCents ?? before.price_cents;
@@ -92,7 +106,25 @@ export function decideAlerts(ev: CheckEvent, cfg: Config): { alerts: Alert[]; re
       tags: ['package'], url: item.url,
     });
   }
-  return { alerts, refCents: ref };
+
+  // One notification per check: the target alert carries the drop / back-in-stock news.
+  // (A "broken" alert only comes from failed checks, so here alerts holds drops and stock only.)
+  if (hitTarget) {
+    const extra = alerts.map((a) => (a.kind === 'back_in_stock' ? 'Back in stock' : `Was ${a.message.split('\n')[0]!.replace(/ at .*$/, '')}`));
+    alerts.length = 0;
+    alerts.push(targetAlert(item, newPrice!, `${item.id}:target:${target}:${ev.historyId ?? item.last_ok_at}`, extra));
+  }
+  return { alerts, refCents: ref, targetAlerted };
+}
+
+/** "At your target" alert: price, target, plus any lines from the alerts it replaces. */
+export function targetAlert(item: ItemRow, price: number, dedupeKey: string, extra: string[]): Alert {
+  const lines = [`${money(price)} at ${item.store} (your target: ${money(item.target_price_cents!)})`, ...extra];
+  if (item.was_price_cents && item.was_price_cents > price) lines.push(`Store's "was" price: ${money(item.was_price_cents)}`);
+  return {
+    kind: 'target', itemId: item.id, dedupeKey, priority: 'high',
+    title: `At your target price: ${short(item.title)}`, message: lines.join('\n'), tags: ['dart'], url: item.url,
+  };
 }
 
 export type Sender = (a: Alert) => Promise<void>;
@@ -125,14 +157,29 @@ export class Alerter {
 
   /** Handle one check: store the new reference price, log alerts (deduped), then deliver. */
   async onCheck(ev: CheckEvent): Promise<Alert[]> {
-    const { alerts, refCents } = decideAlerts(ev, this.cfg);
+    const { alerts, refCents, targetAlerted } = decideAlerts(ev, this.cfg);
     const fresh = tx(this.repo.db, () => {
-      this.repo.db.prepare('UPDATE items SET alert_ref_cents = ? WHERE id = ?').run(refCents, ev.item.id);
+      this.repo.db.prepare('UPDATE items SET alert_ref_cents = ?, target_alerted = ? WHERE id = ?').run(refCents, targetAlerted, ev.item.id);
       if (alerts.some((a) => a.kind === 'broken')) this.repo.db.prepare('UPDATE items SET broken_alerted = 1 WHERE id = ?').run(ev.item.id);
       return alerts.filter((a) => this.insert(a));
     });
     for (const a of fresh) await this.deliver(a);
     return fresh;
+  }
+
+  /**
+   * A target was just set (or changed). If the last server-checked price is
+   * already at or under it, and the item can be bought, alert now rather than
+   * at the next check. Before the first server check, the baseline decides.
+   */
+  async onTargetSet(itemId: number): Promise<Alert | null> {
+    const item = this.repo.item(itemId);
+    if (!item || item.target_price_cents === null || !item.baseline_at || item.price_cents === null) return null;
+    if (item.price_cents > item.target_price_cents || item.stock === 'out_of_stock' || item.target_alerted) return null;
+    const a = targetAlert(item, item.price_cents, `${item.id}:target:${item.target_price_cents}:set:${nowIso()}`, []);
+    this.repo.db.prepare('UPDATE items SET target_alerted = 1 WHERE id = ?').run(itemId);
+    await this.sendNow(a); // logged even if ntfy is down; redeliver() retries it
+    return a;
   }
 
   /** Send an alert that isn't tied to a check (e.g. the test button). */

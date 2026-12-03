@@ -42,18 +42,41 @@ describe('items', () => {
     expect(item).toMatchObject({
       url: 'https://www.jbhifi.com.au/products/google-tv-streamer-4k', store: 'JB Hi-Fi', domain: 'jbhifi.com.au',
       title: 'Google TV Streamer 4K', gtin: '810037291247', priceCents: null, stock: 'unknown',
-      settings: { alertAnyDrop: true, dropThresholdPct: 10, customThreshold: false, alertBackInStock: true },
+      settings: { alertAnyDrop: true, dropThresholdPct: 10, customThreshold: false, alertBackInStock: true, targetPriceCents: null },
     });
     expect((await app.inject({ url: '/api/items', headers: auth })).json().items).toHaveLength(1);
 
     const patched = await app.inject({ method: 'PATCH', url: `/api/items/${item.id}`, headers: auth, payload: { settings: { dropThresholdPct: 25, alertAnyDrop: false } } });
-    expect(patched.json().item.settings).toEqual({ alertAnyDrop: false, dropThresholdPct: 25, customThreshold: true, alertBackInStock: true });
+    expect(patched.json().item.settings).toEqual({ alertAnyDrop: false, dropThresholdPct: 25, customThreshold: true, alertBackInStock: true, targetPriceCents: null });
     const reset = await app.inject({ method: 'PATCH', url: `/api/items/${item.id}`, headers: auth, payload: { settings: { dropThresholdPct: null } } });
     expect(reset.json().item.settings).toMatchObject({ dropThresholdPct: 10, customThreshold: false });
 
     expect((await app.inject({ method: 'DELETE', url: `/api/items/${item.id}`, headers: auth })).statusCode).toBe(204);
     expect((await app.inject({ url: `/api/items/${item.id}`, headers: auth })).statusCode).toBe(404);
     expect(repo.groups()).toHaveLength(0); // its group went with it
+  });
+
+  test('target price: set on add, change (alerts at once if already under), clear, validation', async () => {
+    const item = (await add({ ...jb, settings: { targetPriceCents: 12000 } })).json().item;
+    expect(item.settings.targetPriceCents).toBe(12000);
+    const patch = (settings: object) => app.inject({ method: 'PATCH', url: `/api/items/${item.id}`, headers: auth, payload: { settings } });
+    // Server checks it at $123: above the $120 target, no alert.
+    recordCheck(repo, cfg, item.id, ok({ priceCents: 12300 }), 'schedule', new Date());
+    expect(sent).toEqual([]);
+    // Raising the target to $130 puts the current price under it: alert now.
+    expect((await patch({ targetPriceCents: 13000 })).json().item.settings.targetPriceCents).toBe(13000);
+    expect(sent.map((a) => [a.kind, a.message])).toEqual([['target', '$123 at JB Hi-Fi (your target: $130)']]);
+    expect(repo.item(item.id)!.target_alerted).toBe(1);
+    // Changing another setting, or saving the same target again, doesn't re-send.
+    await patch({ alertAnyDrop: false });
+    await patch({ targetPriceCents: 13000, alertAnyDrop: true });
+    expect(sent).toHaveLength(1);
+    expect(repo.item(item.id)!.target_alerted).toBe(1);
+    // Clearing it.
+    expect((await patch({ targetPriceCents: null })).json().item.settings.targetPriceCents).toBeNull();
+    expect(repo.item(item.id)!.target_alerted).toBe(0);
+    expect((await patch({ targetPriceCents: 0 })).statusCode).toBe(400);
+    expect((await patch({ targetPriceCents: 12.5 })).statusCode).toBe(400);
   });
 
   test('adding the same page twice is a 409 with the existing item', async () => {

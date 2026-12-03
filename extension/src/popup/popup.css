@@ -62,6 +62,8 @@ ul.stores { list-style: none; margin: 0 0 6px; padding: 0 10px 0 58px; }
 .store-line .price { font-weight: 700; }
 .store-line .problem { flex-basis: 100%; }
 .badge.cheapest-badge { background: var(--good); color: var(--good-bg); }
+.badge.target { background: var(--surface-3); color: var(--text-secondary); }
+.badge.target.hit { background: var(--good); color: var(--good-bg); }
 .store-row .details { padding: 2px 8px 10px; }
 .group-details { padding: 0 10px 8px 58px; }
 .full-label { display: grid; gap: 3px; font-size: 12px; color: var(--text-secondary); }

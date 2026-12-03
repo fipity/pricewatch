@@ -130,6 +130,26 @@ function groupChoice(suggestions: Suggestion[]) {
   return { el: suggestions.length ? box : null, value: () => Number((box.querySelector('input:checked') as HTMLInputElement | null)?.value) || undefined };
 }
 
+/**
+ * Target price field, in dollars. Empty = no target. Calls back with cents (or
+ * null); an invalid entry is put back to `cents`.
+ */
+function targetInput(cents: number | null, onChange?: (c: number | null) => void) {
+  const el = h('input', { type: 'number', min: '0.01', step: '0.01', placeholder: 'none', value: cents === null ? '' : (cents / 100).toFixed(cents % 100 ? 2 : 0), 'aria-label': 'Target price ($)' });
+  const read = (): number | null | undefined => {
+    if (el.value.trim() === '') return null;
+    const v = Math.round(Number(el.value) * 100);
+    return Number.isFinite(v) && v >= 1 ? v : undefined;
+  };
+  el.addEventListener('change', () => {
+    const v = read();
+    if (v === undefined) { el.value = cents === null ? '' : String(cents / 100); return; }
+    cents = v;
+    onChange?.(v);
+  });
+  return { el, value: () => read() ?? null };
+}
+
 function renderConfirm(r: PageProduct, suggestions: Suggestion[] = []) {
   const choice = groupChoice(suggestions);
   const p = r.product!;
@@ -137,6 +157,7 @@ function renderConfirm(r: PageProduct, suggestions: Suggestion[] = []) {
   const anyDrop = h('input', { type: 'checkbox', checked: true });
   const threshold = h('input', { type: 'number', min: '1', max: '90', step: '1', value: String(defaultThreshold), 'aria-label': 'Big drop threshold (%)' });
   const backInStock = h('input', { type: 'checkbox', checked: true });
+  const target = targetInput(null);
   const err = h('div');
   const go = h('button', { class: 'primary', type: 'submit' }, 'Track it');
   // Keep Shopify-style variant URLs; otherwise the page's canonical URL.
@@ -150,7 +171,7 @@ function renderConfirm(r: PageProduct, suggestions: Suggestion[] = []) {
       await api.addItem({
         url, title: title.value.trim(), store: r.store, priceCents: p.priceCents ?? null, wasPriceCents: p.wasPriceCents ?? null, stock: p.stock,
         currency: p.currency, imageUrl: p.imageUrl ?? null, gtin: p.gtin ?? null, mpn: p.mpn ?? null, sku: p.sku ?? null, brand: p.brand ?? null,
-        settings: { alertAnyDrop: anyDrop.checked, dropThresholdPct: pct === defaultThreshold ? null : pct, alertBackInStock: backInStock.checked },
+        settings: { alertAnyDrop: anyDrop.checked, dropThresholdPct: pct === defaultThreshold ? null : pct, alertBackInStock: backInStock.checked, targetPriceCents: target.value() },
         groupId: choice.value(),
       });
       await load();
@@ -173,6 +194,7 @@ function renderConfirm(r: PageProduct, suggestions: Suggestion[] = []) {
       h('label', null, anyDrop, 'Alert on any price drop'), h('span'),
       h('label', null, 'Big-drop alert (high priority) at'), h('label', null, threshold, '%'),
       h('label', null, backInStock, 'Alert when back in stock'), h('span'),
+      h('label', null, 'Alert at or below (target)'), h('label', null, '$', target.el),
     ),
     choice.el ? h('div.full', null, choice.el) : null,
     h('div.full', null, err),
@@ -220,6 +242,13 @@ const clickable = (expanded: boolean, onToggle: () => void) => ({
   onkeydown: (e: KeyboardEvent) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onToggle(); } },
 });
 
+function targetBadge(it: Item) {
+  const t = it.settings.targetPriceCents;
+  if (t === null) return null;
+  const hit = it.priceCents !== null && it.priceCents <= t && it.stock !== 'out_of_stock';
+  return h(`span.badge.target${hit ? '.hit' : ''}`, { title: hit ? 'At or under your target price' : 'Your target price' }, `${hit ? 'At target' : 'Target'} ${money(t)}`);
+}
+
 function itemEl(it: Item): HTMLLIElement {
   const open = openItemId === it.id;
   const row = h('div.item-row', clickable(open, () => toggle(it.id)),
@@ -230,6 +259,7 @@ function itemEl(it: Item): HTMLLIElement {
         h('span.price', null, it.priceCents !== null ? money(it.priceCents, it.currency) : 'Checking…'),
         it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
         stockBadge(it),
+        targetBadge(it),
         h('span.store', null, it.store),
       ),
       problemLine(it),
@@ -323,6 +353,7 @@ function details(it: Item, groupSize: number): HTMLElement {
     void save({ settings: { dropThresholdPct: v } });
   });
   const back = h('input', { type: 'checkbox', checked: it.settings.alertBackInStock, onchange: () => void save({ settings: { alertBackInStock: back.checked } }) });
+  const target = targetInput(it.settings.targetPriceCents, (c) => void save({ settings: { targetPriceCents: c } }).then(renderList));
 
   const checkBtn = h('button', null, 'Check now');
   checkBtn.addEventListener('click', async () => {
@@ -358,6 +389,7 @@ function details(it: Item, groupSize: number): HTMLElement {
       h('label', null, anyDrop, 'Alert on any price drop'), h('span'),
       h('label', null, 'Big-drop alert (high priority) at'), h('label', null, threshold, '%'),
       h('label', null, back, 'Alert when back in stock'), h('span'),
+      h('label', null, 'Alert at or below (target)'), h('label', null, '$', target.el),
     ),
     h('div.when', null, `Checked ${ago(it.lastCheckedAt)}${it.lastError ? ` · ${it.lastError}` : ''} · next check ${new Date(it.nextCheckAt).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`),
     h('div.actions', null,

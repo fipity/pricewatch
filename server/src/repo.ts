@@ -5,6 +5,7 @@ export interface ItemRow {
   id: number; group_id: number; url: string; store: string; domain: string; title: string; image_url: string | null;
   currency: string; gtin: string | null; mpn: string | null; sku: string | null; brand: string | null;
   alert_any_drop: number; drop_threshold_pct: number | null; alert_back_in_stock: number;
+  target_price_cents: number | null; target_alerted: number;
   price_cents: number | null; was_price_cents: number | null; stock: Stock;
   last_status: string | null; last_error: string | null; last_checked_at: string | null; last_ok_at: string | null;
   baseline_at: string | null; alert_ref_cents: number | null;
@@ -17,6 +18,7 @@ export interface NewItem {
   url: string; store: string; domain: string; title: string; imageUrl?: string | null; currency?: string;
   gtin?: string | null; mpn?: string | null; sku?: string | null; brand?: string | null;
   groupId?: number | null; alertAnyDrop?: boolean; dropThresholdPct?: number | null; alertBackInStock?: boolean;
+  targetPriceCents?: number | null;
   /** What the extension saw when the item was added; stored as history, never alerted on. */
   seen?: { priceCents?: number | null; wasPriceCents?: number | null; stock?: Stock };
 }
@@ -29,6 +31,7 @@ export const itemPublic = (r: ItemRow, defaultThreshold: number) => ({
     dropThresholdPct: r.drop_threshold_pct ?? defaultThreshold,
     customThreshold: r.drop_threshold_pct !== null,
     alertBackInStock: !!r.alert_back_in_stock,
+    targetPriceCents: r.target_price_cents,
   },
   priceCents: r.price_cents, wasPriceCents: r.was_price_cents, stock: r.stock,
   lastStatus: r.last_status, lastError: r.last_error, lastCheckedAt: r.last_checked_at, lastOkAt: r.last_ok_at,
@@ -75,11 +78,11 @@ export class Repo {
       if (n.groupId) this.db.prepare('UPDATE groups SET gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?) WHERE id = ?').run(n.gtin ?? null, n.mpn ?? null, n.groupId);
       const r = this.db.prepare(`INSERT INTO items
         (group_id, url, store, domain, title, image_url, currency, gtin, mpn, sku, brand,
-         alert_any_drop, drop_threshold_pct, alert_back_in_stock, next_check_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+         alert_any_drop, drop_threshold_pct, alert_back_in_stock, target_price_cents, next_check_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         groupId, n.url, n.store, n.domain, n.title, n.imageUrl ?? null, n.currency ?? 'AUD', n.gtin ?? null, n.mpn ?? null,
         n.sku ?? null, n.brand ?? null, n.alertAnyDrop === false ? 0 : 1, n.dropThresholdPct ?? null,
-        n.alertBackInStock === false ? 0 : 1, nowIso(now));
+        n.alertBackInStock === false ? 0 : 1, n.targetPriceCents ?? null, nowIso(now));
       const id = Number(r.lastInsertRowid);
       if (n.seen && (n.seen.priceCents != null || n.seen.stock)) {
         this.addHistory(id, nowIso(now), n.seen.priceCents ?? null, n.seen.wasPriceCents ?? null, n.seen.stock ?? 'unknown', 'extension');
@@ -88,7 +91,7 @@ export class Repo {
     });
   }
 
-  updateItem(id: number, patch: Partial<Pick<ItemRow, 'title' | 'alert_any_drop' | 'drop_threshold_pct' | 'alert_back_in_stock' | 'group_id' | 'paused' | 'next_check_at'>>) {
+  updateItem(id: number, patch: Partial<Pick<ItemRow, 'title' | 'alert_any_drop' | 'drop_threshold_pct' | 'alert_back_in_stock' | 'target_price_cents' | 'target_alerted' | 'group_id' | 'paused' | 'next_check_at'>>) {
     const keys = Object.keys(patch) as (keyof typeof patch)[];
     if (!keys.length) return;
     this.db.prepare(`UPDATE items SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => patch[k] ?? null), id);

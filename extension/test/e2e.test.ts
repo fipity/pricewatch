@@ -96,11 +96,12 @@ describe('popup', () => {
     expect(facts).toContain('In stock');
     expect(facts).toContain('JB Hi-Fi');
     await popup.screenshot({ path: `${SHOTS}/popup-confirm.png` });
-    await popup.fill('form.confirm input[type=number]', '15');
+    await popup.fill('form.confirm input[aria-label="Big drop threshold (%)"]', '15');
+    await popup.fill('form.confirm input[aria-label="Target price ($)"]', '139.50');
     await popup.click('form.confirm button[type=submit]');
     await popup.waitForSelector('.notice.ok');
     const item = repo.items()[0]!;
-    expect(item).toMatchObject({ url: 'https://www.jbhifi.com.au/products/google-tv-streamer-4k', store: 'JB Hi-Fi', title: 'Google TV Streamer 4K', gtin: '810037291247', drop_threshold_pct: 15 });
+    expect(item).toMatchObject({ url: 'https://www.jbhifi.com.au/products/google-tv-streamer-4k', store: 'JB Hi-Fi', title: 'Google TV Streamer 4K', gtin: '810037291247', drop_threshold_pct: 15, target_price_cents: 13950 });
     expect(repo.history(item.id)).toMatchObject([{ source: 'extension', price_cents: 15900, was_price_cents: 21900, stock: 'in_stock' }]);
     await expect.poll(() => popup.locator('li.item').count()).toBe(1);
     // Reopen on the same page: it says it's tracked instead of offering the button.
@@ -127,12 +128,23 @@ describe('popup', () => {
     await popup.click('li.item .item-row');
     await popup.uncheck('.details input[type=checkbox] >> nth=0');
     await expect.poll(() => repo.items()[0]!.alert_any_drop).toBe(0);
-    await popup.fill('.details input[type=number]', '25');
-    await popup.press('.details input[type=number]', 'Tab');
+    await popup.fill('.details input[aria-label="Big drop threshold (%)"]', '25');
+    await popup.press('.details input[aria-label="Big drop threshold (%)"]', 'Tab');
     await expect.poll(() => repo.items()[0]!.drop_threshold_pct).toBe(25);
     await popup.click('text=Check now');
     await popup.waitForSelector('.details .notice.ok');
     expect(await popup.textContent('.details .notice.ok')).toContain('$149');
+    // Target price: $150 is above the checked $149, so the row says it's at target.
+    await popup.fill('.details input[aria-label="Target price ($)"]', '150');
+    await popup.press('.details input[aria-label="Target price ($)"]', 'Tab');
+    await expect.poll(() => repo.items()[0]!.target_price_cents).toBe(15000);
+    await popup.waitForSelector('.badge.target.hit');
+    expect(await popup.textContent('.badge.target')).toBe('At target $150');
+    await popup.screenshot({ path: `${SHOTS}/popup-target.png` });
+    await popup.fill('.details input[aria-label="Target price ($)"]', '');
+    await popup.press('.details input[aria-label="Target price ($)"]', 'Tab');
+    await expect.poll(() => repo.items()[0]!.target_price_cents).toBeNull();
+    await popup.waitForSelector('.badge.target', { state: 'detached' });
     await popup.screenshot({ path: `${SHOTS}/popup-list.png` });
     await popup.click('text=Delete');
     await popup.click('text=Really delete?');

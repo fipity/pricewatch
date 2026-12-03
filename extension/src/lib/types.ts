@@ -1,7 +1,7 @@
 // Shapes returned by the pricewatch server API.
 export type Stock = 'in_stock' | 'out_of_stock' | 'unknown';
 
-export interface ItemSettings { alertAnyDrop: boolean; dropThresholdPct: number; customThreshold: boolean; alertBackInStock: boolean }
+export interface ItemSettings { alertAnyDrop: boolean; dropThresholdPct: number; customThreshold: boolean; alertBackInStock: boolean; targetPriceCents: number | null }
 
 export interface Item {
   id: number; groupId: number; url: string; store: string; domain: string; title: string; imageUrl: string | null;

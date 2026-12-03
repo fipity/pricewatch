@@ -238,3 +238,40 @@ listing → `not_product`; Costco, Centre Com, Anaconda match the fixtures.
 - Myer: price is the default variant's (JSON-LD has one offer).
 - Umart's "have Umart build it" service page is a real buyable listing, so it
   is tracked like a product.
+
+## Phase 8: target price alerts (done 2026-12-03)
+
+**Built.** Migration 3: `items.target_price_cents` (NULL = off) and
+`items.target_alerted` (1 once the current under-target stretch has been
+alerted). API: `settings.targetPriceCents` on add and PATCH (integer cents ≥ 1,
+or null to clear); item responses include it. Alert kind `target`, high
+priority, tag 🎯 (`dart`), "At your target price: <title>" / "$X at <store>
+(your target: $Y)".
+
+Rules (`decideAlerts`, pure, plus `Alerter.onTargetSet`):
+- Price ≤ target and not out of stock, not yet alerted → alert, set the flag.
+- Price > target → clear the flag (re-arm). A hidden price (out-of-stock page)
+  changes nothing.
+- Out of stock under the target: nothing until it's in stock again; then one
+  target alert with a "Back in stock" line.
+- The baseline (first server) check alerts too if it's already under.
+- One check that is also a drop/big drop/back in stock sends only the target
+  alert, with "Was $200 → $180 (−10%)" / "Back in stock" lines in it; the
+  big-drop reference price still moves.
+- Setting a different target resets the flag (re-saving the same value
+  doesn't); if the last server-checked
+  price is already under it and the item is in stock, the alert goes out at
+  once (PATCH → `onTargetSet`). Before the first server check, the baseline
+  decides.
+
+Extension: "Alert at or below (target) $" field in the Track form and in each
+listing's settings (empty = none); list rows show "Target $X", or a green
+"At target $X" when the current price is at or under it and it's not out of
+stock. Not shown on store rows inside multi-store group cards yet.
+
+**Tests.** 8 new alert tests (crossing, exact target, re-arm, baseline, merge,
+out of stock, set-time alert, set while out of stock), 1 API test (add with
+target, PATCH alerts at once, no re-send on other settings or the same target,
+clear, 400s), e2e
+(target on the Track form and in settings, badge). 159 shared, 62 server,
+7 extension; typecheck clean. Live DB migrated to v3 after a backup.

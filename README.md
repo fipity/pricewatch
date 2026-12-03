@@ -29,6 +29,7 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
   - Any drop: normal priority.
   - A drop of your threshold or more: high priority 💸.
   - Back in stock.
+  - Target price 🎯 (optional, per listing): high priority when the price is at or under your target and it's in stock. Once per crossing: it fires again only after the price has gone back above the target. If it's already under when you set the target, you get the alert straight away. A check that is both a drop and the target sends one alert, with the drop in it.
   - A listing that has failed 3 checks in a row: one alert.
   - Each alert shows the old price, new price, % change and store. Tapping it opens the product, and the same change never alerts twice.
 - **Product groups:**

@@ -85,7 +85,7 @@ const MIGRATIONS: string[] = [
   CREATE TABLE alert_log (
     id          INTEGER PRIMARY KEY,
     item_id     INTEGER REFERENCES items(id) ON DELETE SET NULL,
-    kind        TEXT NOT NULL,        -- drop | big_drop | back_in_stock | broken | test
+    kind        TEXT NOT NULL,        -- drop | big_drop | back_in_stock | broken | test (| target, migration 3)
     dedupe_key  TEXT NOT NULL UNIQUE,
     priority    TEXT NOT NULL,
     title       TEXT NOT NULL,
@@ -105,6 +105,10 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE alert_log ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE alert_log ADD COLUMN priority_num INTEGER NOT NULL DEFAULT 3;
    ALTER TABLE alert_log ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';`,
+  // 3: target price alerts. target_alerted = 1 once the price at or under the
+  // target has been alerted; back to 0 when the price goes above it again.
+  `ALTER TABLE items ADD COLUMN target_price_cents INTEGER;
+   ALTER TABLE items ADD COLUMN target_alerted INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openDb(path: string): DB {
