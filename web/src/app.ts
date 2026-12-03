@@ -16,6 +16,7 @@ const app = document.getElementById('app')!;
 let items: Item[] = [];
 let groups: Group[] = [];
 let openItemId: number | null = null;
+let openGroupId: number | null = null;
 let filter = '';
 let defaultThreshold = 10;
 let version = '';
@@ -32,7 +33,7 @@ function shell(...content: (Node | null)[]) {
   app.replaceChildren(
     h('header.top', null,
       h('a.brand', { href: '#/' }, h('img', { src: '/icon.svg', alt: '', width: 22, height: 22 }), 'pricewatch'),
-      h('nav.tabs', { 'aria-label': 'Sections' }, tab('list', `Products${items.length ? ` (${items.length})` : ''}`), tab('add', 'Add'), tab('alerts', 'Alerts')),
+      h('nav.tabs', { 'aria-label': 'Sections' }, tab('list', `Products${items.length ? ` (${new Set(items.map((i) => i.groupId)).size})` : ''}`), tab('add', 'Add'), tab('alerts', 'Alerts')),
       h('button.link.signout', { onclick: () => { clearKey(); void start(); } }, 'Sign out'),
     ),
     ...content.filter((c): c is Node => c !== null),
@@ -102,15 +103,17 @@ function productCard(g: Group, its: Item[]) {
         h('h2', null, g.name),
         h('div.meta', null,
           cheapest.priceCents !== null ? h('span', null, its.length > 1 ? 'from ' : '', h('strong.price', null, money(cheapest.priceCents, cheapest.currency)), its.length > 1 ? ` at ${cheapest.store}` : '') : h('span', null, 'Checking…'),
-          its.length > 1 ? h('span.muted', null, `· ${its.length} stores`) : null),
+          its.length > 1 ? h('span.muted', null, `· ${its.length} stores`) : null,
+          h('button.link.edit-product', { 'aria-expanded': String(openGroupId === g.id), onclick: () => { openGroupId = openGroupId === g.id ? null : g.id; renderList(); } }, openGroupId === g.id ? 'Close' : 'Edit product')),
       ),
       h('a.spark-link', { href: historyHref(g.id, cheapest.id), title: 'Price history', 'aria-label': `Price history for ${g.name}` }, sparkline(cheapest.spark ?? [], { days: SPARK_DAYS, width: 120, height: 34 })),
     ),
-    h('ul.listings', { 'aria-label': `Stores for ${g.name}` }, ...sorted.map((it) => listing(it, g, its.length > 1 && it.id === g.cheapestItemId))),
+    openGroupId === g.id ? groupPanel(g) : null,
+    h('ul.listings', { 'aria-label': `Stores for ${g.name}` }, ...sorted.map((it) => listing(it, g, its.length, its.length > 1 && it.id === g.cheapestItemId))),
   );
 }
 
-function listing(it: Item, g: Group, isCheapest: boolean) {
+function listing(it: Item, g: Group, groupSize: number, isCheapest: boolean) {
   const open = openItemId === it.id;
   return h('li.listing', { dataset: { item: String(it.id) }, class: open ? 'open' : '' },
     h('div.listing-row', clickable(open, () => { openItemId = open ? null : it.id; renderList(); }),
@@ -123,10 +126,10 @@ function listing(it: Item, g: Group, isCheapest: boolean) {
       it.stats?.note ? h('span.note', null, it.stats.note) : null,
       problemLine(it),
     ),
-    open ? details(it, g) : null);
+    open ? details(it, g, groupSize) : null);
 }
 
-function details(it: Item, g: Group) {
+function details(it: Item, g: Group, groupSize: number) {
   const msg = h('div', { role: 'status', 'aria-live': 'polite' });
   const fail = (e: unknown) => msg.replaceChildren(notice('error', errText(e)));
   const save = async (body: object, rerender = false) => {
@@ -182,7 +185,65 @@ function details(it: Item, g: Group) {
       pause,
       h('span.spacer'),
       del),
+    grouping(it, groupSize, msg),
     msg);
+}
+
+/** Group label for pickers: "Name (Store, Store)". */
+const groupLabel = (x: Group) => `${x.name} (${x.items.map((i) => i.store).join(', ')})`;
+
+/**
+ * A product picker with its own confirm button, so a stray tap on a phone's
+ * select can't regroup anything. Null when there's no other product.
+ */
+function picker(exclude: number, label: string, button: string, onPick: (groupId: number) => Promise<void>) {
+  const others = groups.filter((x) => x.id !== exclude && x.items.length).sort((a, b) => a.name.localeCompare(b.name));
+  if (!others.length) return null;
+  const sel = h('select', { 'aria-label': label }, h('option', { value: '' }, `${label}…`), ...others.map((x) => h('option', { value: String(x.id) }, groupLabel(x))));
+  const go = h('button', { disabled: true }, button);
+  sel.addEventListener('change', () => { go.disabled = !sel.value; });
+  go.addEventListener('click', async () => { go.disabled = true; await onPick(Number(sel.value)); go.disabled = !sel.value; });
+  return h('div.picker', null, sel, go);
+}
+
+/** Listing → another product ("Same product as…" / "Move to…"), or out on its own ("Separate"). */
+function grouping(it: Item, groupSize: number, msg: HTMLElement) {
+  const fail = (e: unknown) => msg.replaceChildren(notice('error', errText(e)));
+  const move = picker(it.groupId, groupSize > 1 ? 'Move to another product' : 'Same product as', groupSize > 1 ? 'Move' : 'Combine', async (gid) => {
+    try { await api.updateItem(it.id, { groupId: gid }); openItemId = it.id; openGroupId = null; await load(); renderList(); scrollToOpen(); } catch (e) { fail(e); }
+  });
+  const separate = groupSize > 1 ? h('button', { title: 'Make this store its own product', onclick: async () => {
+    try { await api.splitItem(it.id); openItemId = it.id; await load(); renderList(); scrollToOpen(); } catch (e) { fail(e); }
+  } }, 'Separate') : null;
+  if (!move && !separate) return null;
+  return h('div.grouping', null,
+    h('div.muted', null, groupSize > 1 ? 'This store is one of several for this product.' : 'Sold at another store you track? Combine them to compare prices on one graph.'),
+    h('div.actions', null, move, separate));
+}
+
+/** Product-level: rename, and merge another product's stores into this one. */
+function groupPanel(g: Group) {
+  const msg = h('div', { role: 'status', 'aria-live': 'polite' });
+  const fail = (e: unknown) => msg.replaceChildren(notice('error', errText(e)));
+  const name = h('input', { type: 'text', value: g.name, 'aria-label': 'Product name' });
+  const rename = h('button', null, 'Rename');
+  rename.addEventListener('click', async () => {
+    const v = name.value.trim(); if (!v || v === g.name) return;
+    try { await api.renameGroup(g.id, v); await load(); renderList(); } catch (e) { fail(e); }
+  });
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') rename.click(); });
+  const merge = picker(g.id, 'Merge another product into this one', 'Merge', async (other) => {
+    try { await api.mergeGroups(g.id, other); openGroupId = g.id; await load(); renderList(); scrollToOpen(); } catch (e) { fail(e); }
+  });
+  return h('div.group-panel', null,
+    h('div.picker', null, name, rename),
+    merge,
+    merge ? h('div.muted', null, 'Merging moves its stores here, keeping this name. Undo with Separate on a store.') : null,
+    msg);
+}
+
+function scrollToOpen() {
+  document.querySelector(openItemId ? `li.listing[data-item="${openItemId}"]` : `li.product[data-group="${openGroupId}"]`)?.scrollIntoView({ block: 'center' });
 }
 
 // ---------- add by URL ----------

@@ -130,7 +130,7 @@ To update: replace the folder's contents and click ↻ on the extension card. Th
 
 Open the server's address in any browser: the Tailscale `https://…ts.net` address (best on a phone), or `http://<LAN IP>:8096`. Enter the `API_KEY` once. It's kept in that browser's local storage, and **Sign out** removes it.
 
-- **Products:** each product with its stores, cheapest first, the price, was price, stock, target, a sparkline and the "Lowest in 90 days" note. Search by name or store. Tap a store to change its alerts and target, see its price pattern, check it now, open its history chart, pause it or delete it.
+- **Products:** each product with its stores, cheapest first, the price, was price, stock, target, a sparkline and the "Lowest in 90 days" note. Search by name or store. Tap a store to change its alerts and target, see its price pattern, check it now, open its history chart, pause it or delete it. **Edit product** renames a product or merges another one into it. A store's **Same product as… / Move** puts it with another product, and **Separate** makes it its own product again. Stores of one product share one history graph.
 - **Add:** paste a product link. The server loads the page in its own browser and shows what it found (price, stock, store, and a matching product you already track). You confirm, as in the extension. Stores that block the server (see [Stores](#stores)) can't be added this way or any other.
 - **Alerts:** the last 100 alerts, and a test button.
 

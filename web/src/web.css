@@ -62,6 +62,9 @@ li.listing.open > .listing-row { background: var(--surface-2); }
 .empty { padding: 32px 16px; text-align: center; color: var(--text-secondary); background: var(--surface-1); border-radius: 12px; border: 1px solid var(--border); }
 
 .details { padding: 4px 12px 12px; display: grid; gap: 10px; background: var(--surface-2); }
+/* Long product names in a picker must not widen the panel. */
+.details, .group-panel, .grouping { grid-template-columns: minmax(0, 1fr); }
+select { max-width: 100%; text-overflow: ellipsis; }
 .settings { display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; align-items: center; max-width: 460px; }
 .settings label { display: flex; align-items: center; gap: 6px; }
 .settings input[type="number"] { width: 84px; }
@@ -69,6 +72,14 @@ li.listing.open > .listing-row { background: var(--surface-2); }
 .details .stats strong { color: var(--good); }
 .details .when { font-size: 12px; color: var(--text-secondary); }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+/* grouping */
+.edit-product { font-size: 13px; min-height: 0; padding: 0 2px; }
+.group-panel { padding: 10px 12px 12px; display: grid; gap: 8px; border-top: 1px solid var(--border); background: var(--surface-2); }
+.grouping { display: grid; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 13px; }
+.picker { display: flex; gap: 6px; flex: 1 1 260px; min-width: 0; }
+.picker select, .picker input { flex: 1; min-width: 0; min-height: 34px; }
+select { border: 1px solid var(--border); border-radius: 6px; background: var(--surface-1); color: inherit; font: inherit; padding: 4px 6px; }
 
 /* add */
 .add-view { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }

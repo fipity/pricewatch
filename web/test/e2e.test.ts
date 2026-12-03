@@ -162,7 +162,7 @@ describe('web dashboard', () => {
     await signIn(page);
     expect(await page.locator('li.product').count()).toBe(2);
     const gts = page.locator('li.product', { hasText: 'Google TV Streamer' });
-    expect(await gts.locator('.product-head .meta').textContent()).toBe('from $159 at JB Hi-Fi· 2 stores');
+    expect(await gts.locator('.product-head .meta').textContent()).toBe('from $159 at JB Hi-Fi· 2 storesEdit product');
     expect(await gts.locator('li.listing').first().textContent()).toMatch(/^JB Hi-Fi\$159In stockAt target \$160CheapestLowest since tracking began \(40 days\)/);
     await gts.locator('li.listing').first().locator('.listing-row').click();
     expect(await page.textContent('li.listing.open .stats')).toBe('Lowest since tracking began (40 days). Low (30 d) $159 · typical $189 · this price 2 days');
@@ -181,6 +181,53 @@ describe('web dashboard', () => {
     // Signed out, a history link goes to sign in.
     await page.goto(`${base}/history.html?group=${a.group_id}`);
     await page.waitForSelector('form.login');
+    noErrors(page);
+    await ctx.close();
+  });
+
+  test('phone: separate, combine, rename and merge products', async () => {
+    // Uses the desktop test's products: Google TV Streamer (JB Hi-Fi + The Good Guys) and a monitor (Centre Com).
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    const products = () => page.locator('li.product').count();
+    const storesOf = (name: string) => page.locator('li.product', { hasText: name }).locator('li.listing .store').allTextContents();
+    expect(await products()).toBe(2);
+    expect(await page.textContent('nav.tabs a[aria-current=page]')).toBe('Products (2)');
+
+    // Separate The Good Guys into its own product…
+    await page.click('li.listing:has-text("The Good Guys") .listing-row');
+    await page.click('li.listing.open button:has-text("Separate")');
+    await expect.poll(products).toBe(3);
+    expect(repo.groups().length).toBe(3);
+
+    // …and put it back: a lone store says "Same product as" and needs the confirm button.
+    const pick = page.locator('li.listing.open .grouping select');
+    expect(await page.locator('li.listing.open .grouping button:has-text("Combine")').isDisabled()).toBe(true);
+    await pick.selectOption({ label: 'Google TV Streamer 4K (JB Hi-Fi)' });
+    await page.click('li.listing.open .grouping button:has-text("Combine")');
+    await expect.poll(products).toBe(2);
+    expect(await storesOf('Google TV Streamer')).toEqual(['JB Hi-Fi', 'The Good Guys']);
+
+    // Rename the product.
+    const gts = page.locator('li.product', { hasText: 'Google TV Streamer' });
+    await gts.locator('button:has-text("Edit product")').click();
+    await page.fill('.group-panel input[aria-label="Product name"]', 'Google TV Streamer 4K (Hazel)');
+    await page.click('.group-panel button:has-text("Rename")');
+    await page.waitForSelector('li.product h2 >> text=Google TV Streamer 4K (Hazel)');
+
+    // Merge the monitor into it (not the same product, but that's the user's call), then separate it again.
+    await page.locator('.group-panel select').selectOption({ label: 'Samsung ViewFinity S7 S70H 27" 4K Monitor (Centre Com)' });
+    await page.screenshot({ path: `${SHOTS}/web-group-panel.png`, fullPage: true });
+    // Nothing on the page is wider than the phone.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.click('.group-panel button:has-text("Merge")');
+    await expect.poll(products).toBe(1);
+    expect(await storesOf('Hazel')).toHaveLength(3);
+    await page.click('li.listing:has-text("Centre Com") .listing-row');
+    await page.click('li.listing.open button:has-text("Separate")');
+    await expect.poll(products).toBe(2);
+    expect(await page.locator('li.product h2').allTextContents()).toContain('Samsung ViewFinity S7 S70H 27" 4K Monitor');
     noErrors(page);
     await ctx.close();
   });

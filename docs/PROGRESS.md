@@ -365,3 +365,12 @@ sign out; any console error (CSP included) fails. 163 shared, 85 server,
 CSP, `/api/items` 401 without the key; signed in on a phone-sized browser,
 all products listed with images, Add read a Umart page (price, was price,
 stock), no console errors.
+
+**Follow-up (2026-12-03): merge and move on the dashboard.** Asked for after
+the user noticed every graph had one store: all live products were tracked
+at a single store. Product card "Edit product": rename, merge another
+product into this one. Store details: "Same product as…" (lone store) /
+"Move to another product…" with a confirm button, and Separate. Same
+endpoints as the popup. Products tab count is now products, not listings;
+long product names no longer widen the details panel on a phone (e2e
+checks the page is no wider than 390 px). 4 web e2e tests.
