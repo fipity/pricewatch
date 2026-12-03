@@ -15,6 +15,21 @@ const cases = [
   { fixture: 'officeworks-oos', extractor: 'officeworks', store: 'Officeworks', title: /^Lenovo 27" QHD 180Hz/, price: 16900, was: undefined, stock: 'out_of_stock', mpn: '68F3GACBAU' },
   { fixture: 'bunnings-drill', extractor: 'bunnings', store: 'Bunnings', title: /^Ryobi 18V ONE\+ Drill Driver/, price: 9998, was: undefined, stock: 'in_stock', sku: '0715241' },
   { fixture: 'bunnings-bbq', extractor: 'bunnings', store: 'Bunnings', title: /^Jumbuck 4 Burner Delta Flat BBQ$/, price: 19900, was: undefined, stock: 'in_stock', sku: '0577640' },
+  // Round 2 stores (captured 2026-12-03).
+  { fixture: 'scorptec-switch', extractor: 'scorptec', store: 'Scorptec', title: /^TP-Link Omada ES205GP/, price: 7900, was: undefined, stock: 'in_stock', gtin: '8885020620931', sku: '113322' },
+  { fixture: 'centrecom-monitor', extractor: 'centrecom', store: 'Centre Com', title: /^Samsung ViewFinity S7 S70H/, price: 26900, was: 34900, stock: 'in_stock', gtin: '8806099171797', mpn: 'LS27H700EAEXXY' },
+  { fixture: 'mwave-surge', extractor: 'mwave', store: 'Mwave', title: /^Cambium Networks 600SS Surge Suppressor/, price: 6995, was: undefined, stock: 'in_stock', mpn: 'AB86097' },
+  { fixture: 'ple-chair', extractor: 'ple', store: 'PLE', title: /^BattleBull Crosshair XL\+ Gaming Chair/, price: 58900, was: undefined, stock: 'in_stock', mpn: 'BB-683148' },
+  { fixture: 'umart-hdd', extractor: 'umart', store: 'Umart', title: /^Western Digital 8TB Red Plus/, price: 53900, was: 59900, stock: 'in_stock', mpn: 'WD80EFPX' },
+  { fixture: 'appliancesonline-washer', extractor: 'appliancesonline', store: 'Appliances Online', title: /^Haier 300 Series 8kg Front Load/, price: 48500, was: 54900, stock: 'in_stock', gtin: '9415112626115', mpn: 'HWF80ECW1' },
+  { fixture: 'myer-perfume', extractor: 'myer', store: 'Myer', title: /^La Favorite$/, price: 26500, was: undefined, stock: 'in_stock', brand: 'Jean Paul Gaultier' },
+  { fixture: 'target-fizzer', extractor: 'target', store: 'Target', title: /^OXX Beauty 9 Pack Bath Fizzer/, price: 1000, was: undefined, stock: 'in_stock', sku: '72854143' },
+  { fixture: 'costco-tree', extractor: 'costco', store: 'Costco', title: /^Pre-Lit Micro LED Glitter Flocked Cashmere/, price: 39998, was: 59998, stock: 'in_stock' },
+  { fixture: 'bcf-combo', extractor: 'bcf', store: 'BCF', title: /^Shimano Sahara Spinning Combo/, price: 19999, was: 25999, stock: 'in_stock', gtin: '9315477506445' },
+  { fixture: 'anaconda-tent', extractor: 'anaconda', store: 'Anaconda', title: /^Coleman Northstar Instant Up Skylight/, price: 159900, was: undefined, stock: 'in_stock', gtin: '9313139346750' },
+  { fixture: 'rebel-archery', extractor: 'rebel', store: 'Rebel', title: /^Verao Archery Target Set$/, price: 9999, was: undefined, stock: 'in_stock', gtin: '9343762344151' },
+  { fixture: 'rebel-sale', extractor: 'rebel', store: 'Rebel', title: /^Garmin Forerunner 965/, price: 59900, was: 99900, stock: 'in_stock', gtin: '753759313890' },
+  { fixture: 'supercheap-oil', extractor: 'supercheap', store: 'Supercheap Auto', title: /^Castrol MAGNATEC 10W-40/, price: 5389, was: 7699, stock: 'in_stock', gtin: '9310084035937' },
 ] as const;
 
 describe.each(cases)('$fixture', (c) => {
@@ -61,5 +76,42 @@ describe('stock comes from the main product, not carousels', () => {
   test('The Good Guys: uses the add-to-cart-button test id', () => {
     const r = extractFixture('goodguys-sale');
     expect(r.product.stock).toBe('in_stock');
+  });
+});
+
+describe('not product pages', () => {
+  test('Scorptec category listing is not a product (grid "Add to cart" cards fooled the heuristics)', () => {
+    const r = extractFixture('scorptec-category');
+    expect(r.ok).toBe(false);
+    expect(r.error).toBe('not_product');
+    expect(r.store).toBe('Scorptec');
+    expect(r.product.priceCents).toBeUndefined();
+  });
+  test('URL gating: listing and bundle URLs are rejected, product URLs pass', async () => {
+    const { extractorFor } = await import('../src/index.ts');
+    const { Window } = await import('happy-dom');
+    const doc = new Window().document as unknown as Document;
+    const verdict = (href: string) => extractorFor(new URL(href))?.extract(doc, new URL(href))?.isProduct;
+    expect(verdict('https://www.scorptec.com.au/product/networking/switches')).toBe(false);
+    expect(verdict('https://www.scorptec.com.au/product/multi-bundle-deals')).toBe(false);
+    expect(verdict('https://www.scorptec.com.au/product/networking/switches/113322-es205gp')).toBe(true);
+    expect(verdict('https://www.bcf.com.au/c/fishing')).toBeUndefined(); // unsure → generic decides
+    expect(verdict('https://www.supercheapauto.com.au/p/castrol-oil/1733.html')).toBe(true);
+    expect(verdict('https://www.anacondastores.com/en-au/p/some-tent/BP123')).toBe(true);
+    expect(verdict('https://www.costco.com.au/Occasions/Christmas/p/1784931')).toBe(true);
+  });
+});
+
+describe('member and club prices are not the tracked price', () => {
+  test('Rebel: member price ($79.99) is ignored', () => expect(extractFixture('rebel-archery').product.priceCents).toBe(9999));
+  test('Anaconda: CLUB price ($899) is ignored', () => expect(extractFixture('anaconda-tent').product.priceCents).toBe(159900));
+});
+
+describe('stock stays with JSON-LD where the store publishes it', () => {
+  test.each(['centrecom-monitor', 'ple-chair', 'target-fizzer', 'myer-perfume'])('%s', (f) => {
+    expect(extractFixture(f).sources.stock).toBe('jsonld');
+  });
+  test.each(['costco-tree', 'anaconda-tent'])('%s reads the main buy button (no availability in markup)', (f) => {
+    expect(extractFixture(f).sources.stock).toBe('site');
   });
 });

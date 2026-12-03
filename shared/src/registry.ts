@@ -4,9 +4,25 @@ import { jbhifi } from './sites/jbhifi.ts';
 import { goodGuys } from './sites/goodguys.ts';
 import { officeworks } from './sites/officeworks.ts';
 import { bunnings } from './sites/bunnings.ts';
+import { scorptec } from './sites/scorptec.ts';
+import { centreCom } from './sites/centrecom.ts';
+import { mwave } from './sites/mwave.ts';
+import { ple } from './sites/ple.ts';
+import { umart } from './sites/umart.ts';
+import { appliancesOnline } from './sites/appliancesonline.ts';
+import { myer } from './sites/myer.ts';
+import { target } from './sites/target.ts';
+import { costco } from './sites/costco.ts';
+import { bcf, rebel, supercheap } from './sites/superretail.ts';
+import { anaconda } from './sites/anaconda.ts';
 
 /** Site-specific extractors. To add a site: write sites/<name>.ts and list it here. */
-export const extractors: Extractor[] = [amazonAu, jbhifi, goodGuys, officeworks, bunnings];
+export const extractors: Extractor[] = [
+  amazonAu, jbhifi, goodGuys, officeworks, bunnings,
+  scorptec, centreCom, mwave, ple, umart,
+  appliancesOnline, myer, target, costco,
+  bcf, rebel, supercheap, anaconda,
+];
 
 export const extractorFor = (url: URL): Extractor | undefined => extractors.find((e) => e.matches(url));
 

@@ -19,7 +19,7 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
 
 - **Track this page.** The extension reads the title, price, "was" price, stock, image and canonical URL, and you confirm before anything is saved.
 - **Stores:**
-  - Site-specific extractors for Amazon AU, JB Hi-Fi, The Good Guys, Officeworks and Bunnings.
+  - Site-specific extractors for 18 Australian stores (table below).
   - Any other shop works through schema.org JSON-LD, then microdata, OpenGraph tags and heuristics.
 - **Checks:**
   - Every 6 h ± 30 min, in headless Chromium.
@@ -150,6 +150,19 @@ Settings live in `.env`; see [`.env.example`](.env.example) for every option. Af
   3. Check that the phone can open the ntfy address in its browser.
 - **A listing keeps failing.** The popup shows the reason, and the server sends one "broken" alert after 3 failures in a row. Stores change their pages; see the next section.
 
+## Stores
+
+| Kind | Stores with their own extractor |
+|---|---|
+| General | Amazon AU, JB Hi-Fi, The Good Guys, Officeworks, Bunnings |
+| PC and tech | Scorptec, Centre Com, Mwave, PLE, Umart |
+| Home and department | Appliances Online, Myer, Target, Costco |
+| Outdoor, auto and sport | BCF, Anaconda, Rebel, Supercheap Auto |
+
+A store's own extractor gives its proper name, the "was" price or RRP where the page shows one, and rejects category, listing and bundle pages that the generic heuristics would otherwise read as a product. The price tracked is the one everyone pays: member and club prices (Rebel, Anaconda) are ignored. Costco prices are shown without logging in; the discounted "Your Price" is tracked, with the "Online Price" as the was-price. Myer pages with sizes report the default size's price.
+
+**Blocked.** These stores refuse the server's ordinary headless Chrome, and pricewatch doesn't work around bot protection (see [Be polite](#be-polite)), so they can't be tracked: Harvey Norman, Kogan, Dick Smith, eBay AU, Catch, Big W, Bing Lee and Kmart (checked 2026-12-03).
+
 ## Adding a store
 
 Most shops already work through the generic extractors: JSON-LD, microdata, OpenGraph tags and heuristics. Add a site-specific extractor only when a store gets something wrong.
@@ -162,7 +175,7 @@ Most shops already work through the generic extractors: JSON-LD, microdata, Open
    ```sh
    ./dev.sh capture example-instock 'https://www.example.com.au/p/some-product' ['#product-main']
    ```
-   Fixtures pass through `tools/scrub.mjs`, which removes delivery locations, session IDs and greetings. **Open the file and check it** before committing.
+   Fixtures pass through `tools/scrub.mjs`, which removes delivery locations, the "your store" the site picked from your IP, session IDs and greetings. **Search the file for your suburb, postcode and nearby store names** before committing; a new store may show your location in a way the scrubber doesn't know yet.
 3. Write `shared/src/sites/example.ts`, modelled on the existing ones:
    ```ts
    export const example: Extractor = {
@@ -170,7 +183,8 @@ Most shops already work through the generic extractors: JSON-LD, microdata, Open
      store: 'Example',
      matches: (url) => hostIs(url, 'example.com.au'),
      extract(doc, url) {
-       if (!url.pathname.startsWith('/p/')) return null;           // not a product page
+       if (!url.pathname.startsWith('/p/')) return null;           // unsure: let the generic chain decide
+       if (url.pathname.startsWith('/p/all')) return { isProduct: false }; // a listing: definitely not a product
        const price = parsePriceCents(text(doc, '[data-price]'));
        return { isProduct: true, priceCents: price, stock: stockFromText(text(doc, '.add-to-cart')) };
      },

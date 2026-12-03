@@ -18,7 +18,7 @@ const html = await page.evaluate((keep) => {
     if (kept.length) prune(document.body);
   }
   const drop = 'script:not([type="application/ld+json"]), style, link:not([rel="canonical"]), noscript, svg, iframe, template, video, audio, canvas, object, embed, input[type="hidden"], nav, header, footer, [role="navigation"], [role="banner"], [role="contentinfo"]';
-  document.querySelectorAll(drop).forEach((e) => e.remove());
+  document.querySelectorAll(drop).forEach((e) => { try { e.remove(); } catch {} }); // some pages mutate mid-capture
   document.querySelectorAll('meta').forEach((m) => {
     const k = m.getAttribute('property') || m.getAttribute('name') || m.getAttribute('itemprop') || m.getAttribute('charset') && 'charset';
     if (!k || !/^(og:|product:|description$|charset$|price|availability|priceCurrency)/i.test(k)) m.remove();

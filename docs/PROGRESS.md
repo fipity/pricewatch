@@ -183,3 +183,58 @@ store extractor, the politeness note. Screenshots from the e2e tests in
 DB with `node:sqlite`'s backup API (tested; integrity_check ok).
 
 All six phases are done.
+
+# Round 2
+
+## Phase 7: more stores (done 2026-12-03)
+
+**Feasibility.** Probed 22 Australian stores from the server with the normal
+profile. Blocked: Harvey Norman (Incapsula page), Kogan and Dick Smith (403),
+eBay AU (403), Catch (captcha), Big W (HTTP/2 reset), Bing Lee (403 on product
+pages), Kmart (429 bot page even on one cold request). These are listed in the
+README; no workaround, per the politeness rules.
+
+**Built.** 13 site extractors the user picked (`shared/src/sites/`): Scorptec,
+Centre Com, Mwave, PLE, Umart, Appliances Online, Myer, Target, Costco, Anaconda,
+and BCF / Rebel / Supercheap Auto (one Super Retail Group factory,
+`superretail.ts`). Small shared helpers in `sites/_helpers.ts`. 16 new fixtures.
+
+- A site extractor can now return `{ isProduct: false }` to say "definitely not
+  a product page"; `extract()` then returns `not_product` without running the
+  generic chain. Scorptec uses it for `/product/<cat>/<sub>` listings and bundle
+  pages, which the heuristics read as a $79 "product" (the listing's "Add to
+  cart" grid). Extractor VERSION is now 2.
+- Was-price / RRP from the page: Centre Com ("Don't Pay $349"), Umart ("Was:
+  $599.0"), Appliances Online ("off RRP of $549"), Costco (Online Price vs Your
+  Price). BCF, Rebel and Supercheap Auto carry it in JSON-LD.
+- Stock: JSON-LD wherever the store publishes availability; only Costco (no
+  JSON-LD) and Anaconda (microdata without availability) read the main buy
+  button. A button-text override on JSON-LD stores would call a disabled
+  "Add to cart" in stock.
+- Member/club prices (Rebel member, Anaconda CLUB) are ignored: the price tracked
+  is the one everyone pays.
+- Image URLs are upgraded to https on https pages (Costco's og:image is http).
+
+**Scrubbing.** These stores show a location picked from the server's IP: a
+"your store" (BCF, Rebel, Supercheap: `my-store-name`), Target's header location
+buttons, Appliances Online's delivery suburb/postcode. `tools/scrub.mjs` now
+collects those place names and replaces every occurrence (and the store-page
+slug) with Sydney placeholders. All fixtures were grepped for the real suburb,
+postcode and nearby store names before committing.
+
+`tools/capture-fixture.mjs`: removing elements tolerates pages that mutate
+mid-capture (Supercheap Auto threw `NotFoundError`).
+
+**Tests.** 159 shared (each new fixture also runs in Chromium for parity),
+53 server, 7 extension; typecheck clean. Live check after the build: Scorptec
+listing → `not_product`; Costco, Centre Com, Anaconda match the fixtures.
+
+**Known limits.**
+- Was-price markup not yet seen on a real sale page for Scorptec, Mwave, PLE,
+  Myer, Target and Anaconda (no discounted product found on 2026-12-03). Mwave
+  reads the standard Shopify `.price--on-sale .price-item--regular`; the others
+  rely on JSON-LD. Capture a sale page when you see one.
+- Out-of-stock pages for the new stores are untested, like round 1's.
+- Myer: price is the default variant's (JSON-LD has one offer).
+- Umart's "have Umart build it" service page is a real buyable listing, so it
+  is tracked like a product.

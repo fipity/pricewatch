@@ -6,7 +6,7 @@ import { absUrl, attr, stripUrl } from './dom.ts';
 import { extractorFor, storeNameFor } from './registry.ts';
 import type { ExtractResult, Field, Partial_, ProductData } from './types.ts';
 
-export const VERSION = '1';
+export const VERSION = '2';
 
 const FIELDS: Field[] = ['title', 'priceCents', 'wasPriceCents', 'currency', 'stock', 'imageUrl', 'canonicalUrl', 'gtin', 'mpn', 'brand', 'sku'];
 
@@ -33,6 +33,9 @@ export function extract(doc: Document, href: string): ExtractResult {
     let part: Partial_ | null = null;
     try { part = run(); } catch (e) { console.warn(`[pricewatch] ${name} extractor failed`, e); }
     if (!part) continue;
+    if (name === 'site' && part.isProduct === false) {
+      return { ok: false, error: 'not_product', extractor: site!.id, store: site!.store, product, sources, version: VERSION };
+    }
     if (part.isProduct) isProduct = true;
     for (const f of FIELDS) {
       const v = part[f];
@@ -53,6 +56,8 @@ export function extract(doc: Document, href: string): ExtractResult {
   }
   product.currency ??= 'AUD';
   product.imageUrl = absUrl(product.imageUrl, url);
+  // Some stores (Costco) give an http:// og:image on an https page; https pages show it fine over https.
+  if (url.protocol === 'https:' && product.imageUrl?.startsWith('http://')) product.imageUrl = 'https://' + product.imageUrl.slice(7);
   product.canonicalUrl = absUrl(attr(doc, 'link[rel="canonical"]', 'href'), url) ?? product.canonicalUrl ?? stripUrl(url.href);
   if (!product.imageUrl) delete product.imageUrl;
 

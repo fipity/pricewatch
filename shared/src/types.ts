@@ -18,7 +18,11 @@ export interface ProductData {
 
 export type Field = Exclude<keyof ProductData, 'stock'> | 'stock';
 
-/** Partial result from one strategy; `stock` may be missing when it saw nothing. */
+/**
+ * Partial result from one strategy; `stock` may be missing when it saw nothing.
+ * `isProduct: false` (site extractors only) means "this URL is definitely not a
+ * product page", e.g. a category listing, so no other strategy gets to guess.
+ */
 export type Partial_ = Partial<ProductData> & { isProduct?: boolean };
 
 export interface Extractor {
@@ -27,7 +31,11 @@ export interface Extractor {
   /** Store name shown in the UI and alerts, e.g. "JB Hi-Fi". */
   store: string;
   matches(url: URL): boolean;
-  /** Read what you can from the page. Return null when this isn't a product page. */
+  /**
+   * Read what you can from the page. Return null when unsure (the generic
+   * strategies then decide), or `{ isProduct: false }` when the URL is known not
+   * to be a product page.
+   */
   extract(doc: Document, url: URL): Partial_ | null;
 }
 
