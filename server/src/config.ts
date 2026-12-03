@@ -19,6 +19,8 @@ const schema = z.object({
   NTFY_TOPIC: z.string().default('pricewatch'),
   SCHEDULER: z.enum(['on', 'off']).default('on'),
   DEBUG: z.enum(['0', '1']).default('0'),
+  /** The built web dashboard (web/dist), served at /. Missing directory = no dashboard. */
+  WEB_DIR: z.string().default(new URL('../../web/dist', import.meta.url).pathname),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
 

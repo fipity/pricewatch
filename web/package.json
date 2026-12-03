@@ -1,0 +1,21 @@
+{
+  "name": "@pricewatch/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "test": "vite build --logLevel warn && vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "chart.js": "^4.6.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "playwright": "1.64.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

@@ -3,7 +3,7 @@ import { nowIso } from './db.ts';
 import type { Config } from './config.ts';
 import type { ItemRow, Repo } from './repo.ts';
 import { recordCheck, type CheckEvent } from './record.ts';
-import type { CheckFn, Trigger } from './checker/types.ts';
+import type { CheckFn, CheckOutcome, Trigger } from './checker/types.ts';
 
 export type EventHandler = (ev: CheckEvent) => Promise<void> | void;
 
@@ -76,6 +76,28 @@ export class Scheduler {
     if (!item) return undefined;
     for (let i = 0; i < 180 && this.busyDomains.has(item.domain); i++) await new Promise((r) => setTimeout(r, 1000));
     return this.run(item, 'manual');
+  }
+
+  /**
+   * Read a page that isn't tracked yet (the dashboard's "add by URL"). Same
+   * politeness as checkNow: waits for a check already running on that store,
+   * then one request, and the store's usual gap starts after it. Nothing is
+   * recorded.
+   */
+  async extract(url: string): Promise<CheckOutcome> {
+    const domain = new URL(url).hostname.replace(/^www\./, '');
+    for (let i = 0; i < 180 && this.busyDomains.has(domain); i++) await new Promise((r) => setTimeout(r, 1000));
+    this.running++;
+    this.busyDomains.add(domain);
+    try {
+      const outcome = await this.check(url);
+      this.log.info({ url, status: outcome.status, http: outcome.httpStatus, ms: outcome.durationMs }, 'extract');
+      return outcome;
+    } finally {
+      this.running--;
+      this.busyDomains.delete(domain);
+      this.domainReadyAt.set(domain, Date.now() + this.cfg.DOMAIN_GAP_SECONDS * 1000 * (1 + this.rand() * 0.5));
+    }
   }
 
   private domainFree(domain: string, now: number) {

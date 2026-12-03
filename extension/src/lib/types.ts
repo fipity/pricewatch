@@ -34,3 +34,20 @@ export interface Series { itemId: number; store: string; title: string; url: str
 export interface GroupHistory { groupId: number; name: string; days: number | 'all'; series: Series[] }
 
 export type Range = 30 | 60 | 120 | 'all';
+
+export interface AlertEntry { id: number; itemId: number | null; kind: string; priority: string; title: string; message: string; url: string | null; sentAt: string; delivered: boolean; error: string | null }
+
+/** POST /api/extract: what the server read from a page. */
+export interface ExtractResponse {
+  url: string;
+  status: 'ok' | 'price_not_found' | 'blocked' | 'timeout' | 'nav_error' | 'not_product';
+  httpStatus: number | null;
+  error: string | null;
+  /** Already tracked at this URL. */
+  existing: Item | null;
+  store: string | null;
+  product: {
+    title?: string; priceCents?: number; wasPriceCents?: number; currency?: string; stock: Stock;
+    imageUrl?: string; canonicalUrl?: string; gtin?: string; mpn?: string; brand?: string; sku?: string;
+  } | null;
+}

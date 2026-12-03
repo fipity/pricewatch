@@ -1,5 +1,7 @@
 import { timingSafeEqual, createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
 import { storeNameFor } from '@pricewatch/shared';
 import type { Config } from './config.ts';
@@ -84,6 +86,19 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     if (!ok) return reply.code(401).send({ error: 'unauthorized', message: 'Missing or wrong API key' });
   });
 
+  // The web dashboard: static files, open like a login page (the data behind it
+  // needs the API key). Strict CSP: only this origin's scripts and API; product
+  // images come from the stores' CDNs.
+  if (existsSync(`${cfg.WEB_DIR}/index.html`)) {
+    void app.register(fastifyStatic, { root: cfg.WEB_DIR, prefix: '/', index: 'index.html', wildcard: false });
+  }
+  app.addHook('onSend', async (req, reply) => {
+    if (req.url.startsWith('/api/')) return;
+    reply.header('Content-Security-Policy', "default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'no-referrer');
+  });
+
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof z.ZodError) return reply.code(400).send({ error: 'bad_request', message: err.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
     if (err instanceof HttpError) return reply.code(err.statusCode).send({ error: err.statusCode === 404 ? 'not_found' : 'error', message: err.message });
@@ -141,6 +156,27 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
       seen: { priceCents: b.priceCents, wasPriceCents: b.wasPriceCents, stock: b.stock },
     });
     return reply.code(201).send({ item: pub(row) });
+  });
+
+  // Read a page on the server, for adding an item without the extension. One at
+  // a time: each is a real browser load.
+  let extracting: Promise<unknown> = Promise.resolve();
+  app.post('/api/extract', async (req) => {
+    const { url: raw } = z.object({ url: z.string().trim().url().max(2000).refine((u) => /^https?:/i.test(u), 'http(s) URL only') }).parse(req.body);
+    const url = normaliseUrl(raw);
+    const existing = repo.itemByUrl(url);
+    if (existing) return { url, status: 'ok', httpStatus: null, error: null, existing: pub(existing), store: existing.store, product: null };
+    const run = extracting.then(() => getScheduler().extract(url));
+    extracting = run.catch(() => {});
+    const o = await run;
+    const r = o.result;
+    // The page's canonical URL may already be tracked (e.g. a link with extra path or parameters).
+    const canonical = r?.product.canonicalUrl ? (() => { try { return normaliseUrl(r.product.canonicalUrl!); } catch { return null; } })() : null;
+    const dup = canonical ? repo.itemByUrl(canonical) : undefined;
+    return {
+      url, status: o.status, httpStatus: o.httpStatus ?? null, error: o.error ?? null,
+      existing: dup ? pub(dup) : null, store: r?.store ?? null, product: r ? r.product : null,
+    };
   });
 
   app.get('/api/items/:id', async (req) => ({ item: pub(mustItem(idParam.parse(req.params).id)) }));

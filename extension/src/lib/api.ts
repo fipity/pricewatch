@@ -1,5 +1,5 @@
 import { getSettings, originPattern } from './settings.ts';
-import type { Group, GroupHistory, Item, Range, Suggestion } from './types.ts';
+import type { AlertEntry, ExtractResponse, Group, GroupHistory, Item, Range, Suggestion } from './types.ts';
 
 export type ApiErrorKind = 'not_configured' | 'no_permission' | 'unreachable' | 'unauthorized' | 'exists' | 'http';
 
@@ -13,13 +13,37 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Where the server address and key come from. The extension keeps them in
+ * chrome.storage and needs host permission; the web dashboard is served by the
+ * server itself (same origin, serverUrl '') and keeps the key in localStorage.
+ */
+export interface ApiSource {
+  settings(): Promise<{ serverUrl: string; apiKey: string }>;
+  /** Throw an ApiError if the server can't be reached for a reason we can explain. */
+  check?(serverUrl: string): Promise<void>;
+  notConfigured: string;
+  badKey: string;
+}
+
+const extensionSource: ApiSource = {
+  settings: getSettings,
+  async check(serverUrl) {
+    if (!(await chrome.permissions.contains({ origins: [originPattern(serverUrl)] }))) {
+      throw new ApiError('no_permission', 'The extension needs permission to reach your server. Open Options and press Save.');
+    }
+  },
+  notConfigured: 'Set the server address and API key in Options.',
+  badKey: 'The server rejected the API key. Check it in Options.',
+};
+let source: ApiSource = extensionSource;
+export const useApiSource = (s: ApiSource) => { source = s; };
+
 /** Low-level call. `server` lets the options page test values before saving them. */
 export async function call<T>(method: string, path: string, body?: unknown, opts: { timeoutMs?: number; server?: { serverUrl: string; apiKey: string } } = {}): Promise<T> {
-  const s = opts.server ?? (await getSettings());
-  if (!s.serverUrl || !s.apiKey) throw new ApiError('not_configured', 'Set the server address and API key in Options.');
-  if (!(await chrome.permissions.contains({ origins: [originPattern(s.serverUrl)] }))) {
-    throw new ApiError('no_permission', 'The extension needs permission to reach your server. Open Options and press Save.');
-  }
+  const s = opts.server ?? (await source.settings());
+  if (!s.apiKey || (!s.serverUrl && source === extensionSource)) throw new ApiError('not_configured', source.notConfigured);
+  await source.check?.(s.serverUrl);
   let res: Response;
   try {
     res = await fetch(s.serverUrl + path, {
@@ -30,11 +54,12 @@ export async function call<T>(method: string, path: string, body?: unknown, opts
     });
   } catch (e) {
     const timedOut = (e as Error).name === 'TimeoutError';
-    throw new ApiError('unreachable', timedOut ? `No answer from ${s.serverUrl} (timed out).` : `Can't reach ${s.serverUrl}. Is the server running, and is this device on your LAN or Tailscale?`);
+    const where = s.serverUrl || 'the server';
+    throw new ApiError('unreachable', timedOut ? `No answer from ${where} (timed out).` : `Can't reach ${where}. Is the server running, and is this device on your LAN or Tailscale?`);
   }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) throw new ApiError('unauthorized', 'The server rejected the API key. Check it in Options.', 401, data);
+  if (res.status === 401) throw new ApiError('unauthorized', source.badKey, 401, data);
   if (res.status === 409) throw new ApiError('exists', data.message ?? 'Already tracked', 409, data);
   if (!res.ok) throw new ApiError('http', data.message ?? `Server error (HTTP ${res.status})`, res.status, data);
   return data as T;
@@ -54,4 +79,7 @@ export const api = {
   mergeGroups: (intoId: number, fromGroupId: number) => call<{ group: Group }>('POST', `/api/groups/${intoId}/merge`, { fromGroupId }).then((r) => r.group),
   splitItem: (itemId: number) => call<{ group: Group }>('POST', `/api/items/${itemId}/split`).then((r) => r.group),
   testAlert: () => call<{ ok: boolean; topic: string }>('POST', '/api/alerts/test'),
+  alerts: (limit = 50) => call<{ alerts: AlertEntry[] }>('GET', `/api/alerts?limit=${limit}`).then((r) => r.alerts),
+  /** Have the server load a page and read it (dashboard "add by URL"). Can take a minute. */
+  extract: (url: string) => call<ExtractResponse>('POST', '/api/extract', { url }, { timeoutMs: 240_000 }),
 };

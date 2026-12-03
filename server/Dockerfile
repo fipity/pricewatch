@@ -6,10 +6,17 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/
-RUN npm ci --workspace shared --workspace server --include-workspace-root
+COPY extension/package.json extension/
+COPY web/package.json web/
+RUN npm ci --workspace shared --workspace server --workspace web --include-workspace-root
 COPY tsconfig.base.json ./
 COPY shared/ shared/
 RUN npm run build -w shared
+# The web dashboard reuses the extension's UI library and history page.
+COPY extension/src extension/src
+COPY extension/icon.svg extension/
+COPY web/ web/
+RUN npm run build -w web
 
 FROM mcr.microsoft.com/playwright:v1.64.0-noble
 ENV NODE_ENV=production DB_PATH=/data/pricewatch.db
@@ -17,8 +24,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/
+COPY extension/package.json extension/
+COPY web/package.json web/
 RUN npm ci --omit=dev --workspace server --include-workspace-root && npm cache clean --force
 COPY --from=build /app/shared/dist shared/dist
+COPY --from=build /app/web/dist web/dist
 COPY shared/src shared/src
 COPY server/src server/src
 RUN mkdir -p /data && chown pwuser:pwuser /data

@@ -5,17 +5,11 @@ import { h } from '../lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../lib/format.ts';
 import { readTab, type PageProduct } from '../lib/page.ts';
 import { sparkline } from '../lib/sparkline.ts';
+import { clickable, problemLine, productImg, stockBadge, targetBadge, targetInput } from '../lib/bits.ts';
 import type { Group, Item, Suggestion } from '../lib/types.ts';
 
 const SPARK_DAYS = 60;
 
-/** Product image, or a plain placeholder if there's none or it fails to load. */
-const productImg = (src: string | null | undefined) => {
-  if (!src) return h('div.noimg', { 'aria-hidden': 'true' });
-  const img = h('img', { src, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
-  img.addEventListener('error', () => img.replaceWith(h('div.noimg', { 'aria-hidden': 'true' })), { once: true });
-  return img;
-};
 const app = document.getElementById('app')!;
 const params = new URLSearchParams(location.search);
 
@@ -130,26 +124,6 @@ function groupChoice(suggestions: Suggestion[]) {
   return { el: suggestions.length ? box : null, value: () => Number((box.querySelector('input:checked') as HTMLInputElement | null)?.value) || undefined };
 }
 
-/**
- * Target price field, in dollars. Empty = no target. Calls back with cents (or
- * null); an invalid entry is put back to `cents`.
- */
-function targetInput(cents: number | null, onChange?: (c: number | null) => void) {
-  const el = h('input', { type: 'number', min: '0.01', step: '0.01', placeholder: 'none', value: cents === null ? '' : (cents / 100).toFixed(cents % 100 ? 2 : 0), 'aria-label': 'Target price ($)' });
-  const read = (): number | null | undefined => {
-    if (el.value.trim() === '') return null;
-    const v = Math.round(Number(el.value) * 100);
-    return Number.isFinite(v) && v >= 1 ? v : undefined;
-  };
-  el.addEventListener('change', () => {
-    const v = read();
-    if (v === undefined) { el.value = cents === null ? '' : String(cents / 100); return; }
-    cents = v;
-    onChange?.(v);
-  });
-  return { el, value: () => read() ?? null };
-}
-
 function renderConfirm(r: PageProduct, suggestions: Suggestion[] = []) {
   const choice = groupChoice(suggestions);
   const p = r.product!;
@@ -228,25 +202,9 @@ function renderList() {
 
 const cheapestOf = (g: Group, its: Item[]) => its.find((i) => i.id === g.cheapestItemId);
 
-function stockBadge(it: Item) { return h('span', { class: `badge ${it.stock}` }, STOCK_LABEL[it.stock]); }
-function problemLine(it: Item) {
-  const failing = it.lastStatus && it.lastStatus !== 'ok';
-  return failing ? h('div.problem', null, `⚠ ${STATUS_LABEL[it.lastStatus!] ?? it.lastStatus}${it.failStreak > 1 ? ` (${it.failStreak} checks in a row)` : ''}`) : null;
-}
 function sparkBtn(label: string, it: Item, groupId: number) {
   return h('button.spark-btn', { title: 'Price history', 'aria-label': `Price history for ${label}`, onclick: (e: Event) => { e.stopPropagation(); openHistory(groupId, it.id); } },
     sparkline(it.spark ?? [], { days: SPARK_DAYS }));
-}
-const clickable = (expanded: boolean, onToggle: () => void) => ({
-  role: 'button', tabindex: '0', 'aria-expanded': String(expanded), onclick: onToggle,
-  onkeydown: (e: KeyboardEvent) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onToggle(); } },
-});
-
-function targetBadge(it: Item) {
-  const t = it.settings.targetPriceCents;
-  if (t === null) return null;
-  const hit = it.priceCents !== null && it.priceCents <= t && it.stock !== 'out_of_stock';
-  return h(`span.badge.target${hit ? '.hit' : ''}`, { title: hit ? 'At or under your target price' : 'Your target price' }, `${hit ? 'At target' : 'Target'} ${money(t)}`);
 }
 
 function itemEl(it: Item): HTMLLIElement {

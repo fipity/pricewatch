@@ -47,6 +47,8 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
   - Drop and target alerts say "Lowest in 90 days" or "Lowest since tracking began (12 days)". A period is only claimed once that much has been tracked, so a new listing never says "lowest in a year".
   - Shown on the history page and in each listing's details in the popup. `GET /api/items/:id/stats` returns them.
 
+- **Web dashboard:** everything the popup does, in any browser on your LAN or tailnet, phone included (see [Web dashboard](#5-web-dashboard)). It can also add a product from a pasted link.
+
 ## Setup
 
 You need a Linux server with Docker and the Compose plugin. Your phone and the computer running Brave must be able to reach it over the LAN, Tailscale, or both.
@@ -123,6 +125,18 @@ The extension isn't in a web store. You load it unpacked:
 To update: replace the folder's contents and click ↻ on the extension card. The extension ID is fixed (`ploodebgkbdjiallbcdflmimehohfbdj`), so your settings stay.
 
 **Permissions.** `activeTab` and `scripting` read the current page, only when you click *Track this page*. `storage` keeps the server address and key in this browser profile. Host access covers only the server address you enter.
+
+### 5. Web dashboard
+
+Open the server's address in any browser: the Tailscale `https://…ts.net` address (best on a phone), or `http://<LAN IP>:8096`. Enter the `API_KEY` once. It's kept in that browser's local storage, and **Sign out** removes it.
+
+- **Products:** each product with its stores, cheapest first, the price, was price, stock, target, a sparkline and the "Lowest in 90 days" note. Search by name or store. Tap a store to change its alerts and target, see its price pattern, check it now, open its history chart, pause it or delete it.
+- **Add:** paste a product link. The server loads the page in its own browser and shows what it found (price, stock, store, and a matching product you already track). You confirm, as in the extension. Stores that block the server (see [Stores](#stores)) can't be added this way or any other.
+- **Alerts:** the last 100 alerts, and a test button.
+
+On a phone, the browser's *Add to home screen* gives you a shortcut to it.
+
+The pages are served by the pricewatch server itself, with a strict Content-Security-Policy (scripts and styles from the server only). The data still needs the API key, exactly like the extension. Don't expose port 8096 to the internet; keep it on the LAN and tailnet.
 
 ## Day to day
 
@@ -205,14 +219,15 @@ The host only needs Docker. `./dev.sh` runs Node tooling inside the Playwright i
 
 ```sh
 ./dev.sh npm ci          # install
-./dev.sh npm test        # lint, build and every test: extractors, server, extension e2e in Chromium
+./dev.sh npm test        # lint, build and every test: extractors, server, extension and dashboard e2e in Chromium
 ./dev.sh npm run typecheck
 ```
 
 Layout:
 - `shared/`: extractors, bundled as `extractor.js` for both sides.
 - `server/`: Fastify, `node:sqlite`, the scheduler and alerts.
-- `extension/`: MV3, Vite and Chart.js.
+- `extension/`: MV3, Vite and Chart.js. `extension/src/lib` is the UI library shared with the dashboard.
+- `web/`: the web dashboard (Vite). It reuses the extension's UI library and history page, and is served by the server from `web/dist`.
 - `docs/PLAN.md`: decisions.
 - `docs/PROGRESS.md`: what was built, phase by phase.
 

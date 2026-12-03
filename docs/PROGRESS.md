@@ -320,3 +320,48 @@ alert note test, store-name repair test, popup stats e2e, history stats e2e.
 
 **Note.** Live listings have ~1.5 days of history, so notes and 30-day
 windows will start appearing over the coming days and weeks.
+
+## Phase 10: web dashboard (done 2026-12-03)
+
+**Built.**
+- `web/`: a Vite dashboard served by the server at `/` (from `web/dist`, via
+  `@fastify/static`, only when it has been built). Hash-routed: Products,
+  Add, Alerts, plus a sign-in screen. The API key is entered once and kept
+  in localStorage (`pricewatch.apiKey`); Sign out clears it, and a 401 sends
+  you back to sign in.
+- Reuse: `extension/src/lib` is now the shared UI library. `api.ts` takes an
+  `ApiSource` (the extension's chrome storage, or the dashboard's
+  localStorage with a same-origin base URL); the popup's display helpers
+  moved to `lib/bits.ts`; `/history.html` is the extension's history page
+  with a "← All products" link.
+- Products: group cards with stores cheapest first, price, was price, stock,
+  target and cheapest badges, the stats note, sparkline → history. A store's
+  details: any-drop / threshold / back-in-stock / target settings, the
+  stats summary, last and next check, Check now, History, Open page,
+  Pause/Resume, Delete (tap twice).
+- Add by URL: `POST /api/extract {url}` normalises the URL, returns the
+  tracked item if it (or the page's canonical URL) is already tracked,
+  otherwise loads the page in the server's browser, queued behind and
+  spaced like scheduled checks for that store, and returns what the
+  extractor found. Nothing is saved until the user confirms (same form as
+  the popup: name, alerts, target, group suggestion).
+- Alerts: the last 100 with delivery status; test button.
+- Headers on dashboard pages: CSP `default-src 'self'` with no inline
+  scripts or styles, `frame-ancestors 'none'`, `no-referrer`, `nosniff`.
+  `/api` is unchanged (key required).
+- Docker: the build stage builds `web/` (with `extension/src`), the image
+  carries `web/dist`; `.dockerignore` lets `extension/src` through.
+
+**Tests.** Server: extract (normalising, nothing saved, already tracked by
+URL and canonical URL, blocked → status, bad URL, no key), static serving
+and headers, no dashboard → 404. Web e2e (Chromium, real server, fake
+store pages) at 390×844 and 1200×900: wrong key, sign in, blocked store,
+add with target, check now, raise target → hit badge and alert, pause,
+history and back, search, delete, multi-store stats, alerts, dark mode,
+sign out; any console error (CSP included) fails. 163 shared, 85 server,
+8 extension, 3 web; typecheck clean.
+
+**Checked live.** LAN and tailnet: `/` and `/history.html` 200 with the
+CSP, `/api/items` 401 without the key; signed in on a phone-sized browser,
+all products listed with images, Add read a Umart page (price, was price,
+stock), no console errors.

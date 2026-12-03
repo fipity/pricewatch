@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fastify/static": "^11.0.0",
     "@pricewatch/shared": "0.1.0",
     "fastify": "^5.12.8",
     "playwright": "1.64.0",

@@ -1,0 +1,187 @@
+import { mkdirSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { buildApp } from '../../server/src/api.ts';
+import { loadConfig } from '../../server/src/config.ts';
+import { openDb } from '../../server/src/db.ts';
+import { Repo } from '../../server/src/repo.ts';
+import { Scheduler } from '../../server/src/scheduler.ts';
+import { Alerter, type Alert } from '../../server/src/alerts.ts';
+import { recordCheck } from '../../server/src/record.ts';
+import type { CheckOutcome } from '../../server/src/checker/types.ts';
+
+// The built dashboard (web/dist) served by a real pricewatch server on an
+// in-memory database, in Chromium at phone and desktop sizes. Store pages are
+// faked at the checker: the server's own extraction is tested elsewhere.
+const KEY = 'web-e2e-key-0123456789abcdef';
+const SHOTS = `${import.meta.dirname}/.shots`;
+const silent = { info() {}, warn() {}, error() {}, debug() {}, child() { return silent; } } as any;
+const cfg = loadConfig({ API_KEY: KEY, DB_PATH: ':memory:', CHECK_JITTER_MINUTES: '0', WEB_DIR: `${import.meta.dirname}/../dist` });
+
+const ok = (priceCents: number, extra: object = {}, stock: 'in_stock' | 'out_of_stock' = 'in_stock'): CheckOutcome =>
+  ({ status: 'ok', httpStatus: 200, durationMs: 5, result: { ok: true, extractor: 'test', store: 'Scorptec', version: '2', sources: {}, product: { priceCents, stock, ...extra } } });
+const PAGES: Record<string, () => CheckOutcome> = {
+  'https://www.scorptec.com.au/product/networking/switches/114545-usw-flex-2.5g-5': () => ok(9700, {
+    title: 'Ubiquiti UniFi Flex Mini 5 Port 2.5Gbe Switch', wasPriceCents: 10900, canonicalUrl: 'https://www.scorptec.com.au/product/networking/switches/114545-usw-flex-2.5g-5', mpn: 'USW-Flex-2.5G-5',
+  }),
+  'https://www.harveynorman.com.au/some-tv.html': () => ({ status: 'blocked', httpStatus: 403, durationMs: 5, error: 'blocked (HTTP 403: )' }),
+};
+
+let repo: Repo;
+let server: ReturnType<typeof buildApp>;
+let base: string;
+let browser: Browser;
+const sent: Alert[] = [];
+
+beforeAll(async () => {
+  mkdirSync(SHOTS, { recursive: true });
+  repo = new Repo(openDb(':memory:'));
+  const check = async (url: string) => (PAGES[url] ?? (() => ok(9500)))();
+  const alerter = new Alerter(repo, cfg, async (a) => { sent.push(a); }, silent);
+  const scheduler = new Scheduler(repo, cfg, check, silent, (ev) => alerter.onCheck(ev).then(() => {}));
+  server = buildApp({ cfg, repo, scheduler: () => scheduler, alerter: () => alerter });
+  await server.listen({ port: 0, host: '127.0.0.1' });
+  base = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`;
+  browser = await chromium.launch();
+});
+afterAll(async () => { await browser?.close(); await server?.close(); });
+
+/** A page that fails the test on any console error (CSP violations included). */
+async function open(ctx: BrowserContext, path = '/'): Promise<Page> {
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error' && !/401|Unauthorized/.test(m.text())) errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(String(e)));
+  (page as any).errors = errors;
+  await page.goto(base + path);
+  return page;
+}
+const noErrors = (p: Page) => expect((p as any).errors).toEqual([]);
+const phone = () => browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+const desktop = () => browser.newContext({ viewport: { width: 1200, height: 900 } });
+async function signIn(page: Page) {
+  await page.fill('input[type=password]', KEY);
+  await page.click('button:has-text("Sign in")');
+  await page.waitForSelector('header.top');
+}
+
+describe('web dashboard', () => {
+  test('security headers on the page', async () => {
+    const res = await fetch(base + '/');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-security-policy')).toMatch(/script-src 'self'.*connect-src 'self'/);
+  });
+
+  test('phone: sign in, add by URL (with a target), check now, pause, history, search, delete', async () => {
+    const ctx = await phone();
+    const page = await open(ctx);
+    // Wrong key first.
+    await page.fill('input[type=password]', 'nope-nope-nope-nope');
+    await page.click('button:has-text("Sign in")');
+    await page.waitForSelector('.notice.error');
+    expect(await page.textContent('.notice.error')).toContain('That key isn’t right');
+    await page.screenshot({ path: `${SHOTS}/web-login.png` });
+    await signIn(page);
+    expect(await page.textContent('li.empty')).toContain('Nothing tracked yet');
+
+    // A store that blocks the server: explained, nothing to confirm.
+    await page.click('nav.tabs a:has-text("Add")');
+    await page.fill('input[type=url]', 'https://www.harveynorman.com.au/some-tv.html');
+    await page.click('button:has-text("Read page")');
+    await page.waitForSelector('.add-result .notice.error');
+    expect(await page.textContent('.add-result')).toContain('refuses the server’s browser');
+
+    // A real product: confirm form with price, was price, store.
+    await page.fill('input[type=url]', 'https://www.scorptec.com.au/product/networking/switches/114545-usw-flex-2.5g-5?utm_source=share');
+    await page.click('button:has-text("Read page")');
+    await page.waitForSelector('form.confirm');
+    expect(await page.textContent('.confirm-head')).toMatch(/\$97.*\$109.*In stock.*Scorptec/);
+    expect(await page.inputValue('form.confirm input[aria-label="Name"]')).toBe('Ubiquiti UniFi Flex Mini 5 Port 2.5Gbe Switch');
+    await page.fill('form.confirm input[aria-label="Target price ($)"]', '90');
+    await page.screenshot({ path: `${SHOTS}/web-add.png`, fullPage: true });
+    await page.click('button:has-text("Track it")');
+    await page.waitForSelector('li.listing.open');
+    const item = repo.items()[0]!;
+    expect(item).toMatchObject({ url: 'https://www.scorptec.com.au/product/networking/switches/114545-usw-flex-2.5g-5', store: 'Scorptec', target_price_cents: 9000, mpn: 'USW-Flex-2.5G-5' });
+
+    // Check now → $97; the $90 target isn't reached. Then raise the target over it.
+    await page.click('li.listing.open button:has-text("Check now")');
+    await page.waitForSelector('li.listing.open .notice.ok >> text=Checked: $97');
+    expect(await page.textContent('li.listing.open .badge.target')).toBe('Target $90');
+    await page.fill('li.listing.open input[aria-label="Target price ($)"]', '98');
+    await page.press('li.listing.open input[aria-label="Target price ($)"]', 'Tab');
+    await page.waitForSelector('li.listing.open .badge.target.hit');
+    await expect.poll(() => sent.map((a) => a.kind)).toContain('target');
+
+    // Pause and resume.
+    await page.click('li.listing.open button:has-text("Pause checks")');
+    await page.waitForSelector('li.listing.open .badge >> text=Paused');
+    expect(repo.item(item.id)!.paused).toBe(1);
+    await page.click('li.listing.open button:has-text("Resume checks")');
+    await expect.poll(() => repo.item(item.id)!.paused).toBe(0);
+    await page.screenshot({ path: `${SHOTS}/web-phone-list.png`, fullPage: true });
+
+    // History page (the extension's, same origin) and back.
+    await page.click('li.listing.open a:has-text("History")');
+    await page.waitForSelector('h1');
+    expect(await page.textContent('h1')).toBe('Ubiquiti UniFi Flex Mini 5 Port 2.5Gbe Switch');
+    await page.click('a:has-text("All products")');
+    await page.waitForSelector('ul.products');
+
+    // Search.
+    await page.fill('input[type=search]', 'nothing like this');
+    await page.waitForSelector('li.empty >> text=Nothing matches');
+    await page.fill('input[type=search]', 'unifi');
+    await page.waitForSelector('li.product');
+
+    // Delete.
+    await page.click('li.listing .listing-row');
+    await page.click('li.listing.open button:has-text("Delete")');
+    await page.click('li.listing.open button:has-text("Really delete?")');
+    await expect.poll(() => repo.items().length).toBe(0);
+    noErrors(page);
+    await ctx.close();
+  });
+
+  test('desktop: products from several stores, stats, alerts tab, sign out', async () => {
+    const day = (n: number) => new Date(Date.now() - n * 86_400_000);
+    const mk = (url: string, store: string, title: string, groupId?: number) => repo.createItem({ url, store, domain: new URL(url).hostname.replace(/^www\./, ''), title, groupId }, day(40));
+    const a = mk('https://www.jbhifi.com.au/products/gts', 'JB Hi-Fi', 'Google TV Streamer 4K');
+    const b = mk('https://www.thegoodguys.com.au/gts', 'The Good Guys', 'Google TV Streamer 4K', a.group_id);
+    const c = mk('https://www.centrecom.com.au/samsung-s70h', 'Centre Com', 'Samsung ViewFinity S7 S70H 27" 4K Monitor');
+    const at = (id: number, n: number, o: CheckOutcome) => recordCheck(repo, cfg, id, o, 'schedule', day(n), day(n));
+    at(a.id, 40, ok(21900)); at(a.id, 20, ok(18900)); at(a.id, 2, ok(15900)); at(a.id, 0, ok(15900));
+    at(b.id, 38, ok(21900)); at(b.id, 10, ok(16900)); at(b.id, 0, ok(16900));
+    at(c.id, 39, ok(34900)); at(c.id, 15, ok(26900, {}, 'out_of_stock')); at(c.id, 5, ok(26900)); at(c.id, 0, ok(26900));
+    repo.updateItem(a.id, { target_price_cents: 16000 });
+    await server.inject({ method: 'POST', url: '/api/alerts/test', headers: { authorization: `Bearer ${KEY}` } });
+
+    const ctx = await desktop();
+    const page = await open(ctx);
+    await signIn(page);
+    expect(await page.locator('li.product').count()).toBe(2);
+    const gts = page.locator('li.product', { hasText: 'Google TV Streamer' });
+    expect(await gts.locator('.product-head .meta').textContent()).toBe('from $159 at JB Hi-Fi· 2 stores');
+    expect(await gts.locator('li.listing').first().textContent()).toMatch(/^JB Hi-Fi\$159In stockAt target \$160CheapestLowest since tracking began \(40 days\)/);
+    await gts.locator('li.listing').first().locator('.listing-row').click();
+    expect(await page.textContent('li.listing.open .stats')).toBe('Lowest since tracking began (40 days). Low (30 d) $159 · typical $189 · this price 2 days');
+    await page.screenshot({ path: `${SHOTS}/web-desktop.png`, fullPage: true });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.screenshot({ path: `${SHOTS}/web-desktop-dark.png`, fullPage: true });
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    await page.click('nav.tabs a:has-text("Alerts")');
+    await page.waitForSelector('ul.alert-list li');
+    expect(await page.textContent('ul.alert-list li')).toContain('pricewatch test');
+
+    await page.click('button:has-text("Sign out")');
+    await page.waitForSelector('form.login');
+    expect(await page.evaluate(() => localStorage.getItem('pricewatch.apiKey'))).toBeNull();
+    // Signed out, a history link goes to sign in.
+    await page.goto(`${base}/history.html?group=${a.group_id}`);
+    await page.waitForSelector('form.login');
+    noErrors(page);
+    await ctx.close();
+  });
+});

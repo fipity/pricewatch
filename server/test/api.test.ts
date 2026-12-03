@@ -1,4 +1,7 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { beforeEach, describe, expect, test } from 'vitest';
+import type { CheckOutcome } from '../src/checker/types.ts';
 import { buildApp, normaliseUrl } from '../src/api.ts';
 import { Scheduler } from '../src/scheduler.ts';
 import { recordCheck } from '../src/record.ts';
@@ -214,3 +217,61 @@ describe('group suggestions', () => {
   });
 });
 
+
+describe('POST /api/extract (dashboard "add by URL")', () => {
+  const pages: Record<string, CheckOutcome> = {
+    'https://www.jbhifi.com.au/products/new-thing': { status: 'ok', httpStatus: 200, durationMs: 5, result: { ok: true, extractor: 'jbhifi', store: 'JB Hi-Fi', version: '2', sources: {}, product: { title: 'New Thing', priceCents: 9900, stock: 'in_stock', canonicalUrl: 'https://www.jbhifi.com.au/products/new-thing', gtin: '123' } } },
+    'https://www.jbhifi.com.au/products/alias': { status: 'ok', httpStatus: 200, durationMs: 5, result: { ok: true, extractor: 'jbhifi', store: 'JB Hi-Fi', version: '2', sources: {}, product: { title: 'Thing', priceCents: 9900, stock: 'in_stock', canonicalUrl: 'https://www.jbhifi.com.au/products/google-tv-streamer-4k' } } },
+    'https://www.harveynorman.com.au/x.html': { status: 'blocked', httpStatus: 403, durationMs: 5, error: 'blocked (HTTP 403: )' },
+  };
+  let seen: string[];
+  const build = () => {
+    seen = [];
+    const s = new Scheduler(repo, cfg, async (u) => { seen.push(u); return pages[u] ?? { status: 'nav_error', durationMs: 1, error: 'no such page' }; }, silentLog);
+    return buildApp({ cfg, repo, scheduler: () => s, alerter: () => new Alerter(repo, cfg, async () => {}, silentLog) });
+  };
+  const extract = (a: ReturnType<typeof buildApp>, url: string) => a.inject({ method: 'POST', url: '/api/extract', headers: auth, payload: { url } });
+
+  test('reads a page on the server and returns what it found; nothing is saved', async () => {
+    const a = build();
+    const r = (await extract(a, 'https://www.jbhifi.com.au/products/new-thing?utm_source=x')).json();
+    expect(seen).toEqual(['https://www.jbhifi.com.au/products/new-thing']); // tracking params dropped first
+    expect(r).toMatchObject({ url: 'https://www.jbhifi.com.au/products/new-thing', status: 'ok', existing: null, store: 'JB Hi-Fi', product: { title: 'New Thing', priceCents: 9900, gtin: '123' } });
+    expect(repo.items()).toHaveLength(0);
+  });
+
+  test('already tracked: by URL without loading the page, or by the page\'s canonical URL', async () => {
+    await add(jb);
+    const a = build();
+    const same = (await extract(a, 'https://www.jbhifi.com.au/products/google-tv-streamer-4k#x')).json();
+    expect(same.existing.title).toBe('Google TV Streamer 4K');
+    expect(seen).toEqual([]);
+    expect((await extract(a, 'https://www.jbhifi.com.au/products/alias')).json().existing.title).toBe('Google TV Streamer 4K');
+  });
+
+  test('failures come back as a status, not an HTTP error', async () => {
+    const a = build();
+    expect((await extract(a, 'https://www.harveynorman.com.au/x.html')).json()).toMatchObject({ status: 'blocked', httpStatus: 403, product: null });
+    expect((await extract(a, 'ftp://example.com/x')).statusCode).toBe(400);
+    expect((await a.inject({ method: 'POST', url: '/api/extract', payload: { url: 'https://x.com' } })).statusCode).toBe(401);
+  });
+});
+
+describe('web dashboard files', () => {
+  test('served at / with a strict CSP when web/dist exists; the API still needs the key', async () => {
+    const dir = mkdtempSync(`${tmpdir()}/pw-web-`);
+    writeFileSync(`${dir}/index.html`, '<!doctype html><title>pricewatch</title>');
+    const a = buildApp({ cfg: testConfig({ WEB_DIR: dir }), repo, scheduler: () => ({}) as Scheduler, alerter: () => ({}) as Alerter });
+    const page = await a.inject('/');
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain('<title>pricewatch</title>');
+    expect(page.headers['content-security-policy']).toContain("script-src 'self'");
+    expect(page.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(page.headers['referrer-policy']).toBe('no-referrer');
+    expect((await a.inject('/../package.json')).statusCode).toBe(404);
+    expect((await a.inject('/api/items')).statusCode).toBe(401);
+    // No dashboard built: / is simply not found.
+    const none = buildApp({ cfg: testConfig({ WEB_DIR: `${dir}/nope` }), repo, scheduler: () => ({}) as Scheduler, alerter: () => ({}) as Alerter });
+    expect((await none.inject('/')).statusCode).toBe(404);
+  });
+});

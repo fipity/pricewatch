@@ -3,7 +3,12 @@
 .git
 .env
 data
-extension
+# The dashboard build (web/) reuses extension/src; nothing else of the extension.
+extension/dist-e2e
+extension/test
+extension/public
+extension/*.html
+web/test
 docs
 shared/test
 server/test
