@@ -41,6 +41,11 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
   - Hover to see every store's price that day, cheapest first.
   - Legend toggles, 30/60/120-day/all ranges and a table view.
   - Colourblind-safe colours with dash patterns, in light and dark mode.
+- **Price patterns:**
+  - Per store: low, typical and high price over the last 30 days, 90 days, year and since tracking began. "Typical" is the price it sat at for most of the period, weighted by time. Out-of-stock periods don't count.
+  - How long it has been at today's price, and when it was last this low.
+  - Drop and target alerts say "Lowest in 90 days" or "Lowest since tracking began (12 days)". A period is only claimed once that much has been tracked, so a new listing never says "lowest in a year".
+  - Shown on the history page and in each listing's details in the popup. `GET /api/items/:id/stats` returns them.
 
 ## Setup
 

@@ -41,6 +41,8 @@ svg.spark circle { fill: var(--accent); }
 .details .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .details .actions .spacer { flex: 1; }
 .details .when { font-size: 11px; color: var(--text-secondary); }
+.details .stats { font-size: 12px; }
+.details .stats strong { color: var(--good); font-weight: 600; }
 .noimg { background: var(--surface-2) !important; position: relative; }
 .noimg::after { content: ""; position: absolute; inset: 30%; border: 2px solid var(--border); border-radius: 4px; }
 

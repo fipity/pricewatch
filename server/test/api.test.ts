@@ -79,6 +79,16 @@ describe('items', () => {
     expect((await patch({ targetPriceCents: 12.5 })).statusCode).toBe(400);
   });
 
+  test('stats only when asked: ?stats=1 / true, not 0 / false', async () => {
+    await add(jb);
+    const get = async (q: string) => (await app.inject({ url: `/api/items${q}`, headers: auth })).json().items[0];
+    expect(await get('?stats=1')).toHaveProperty('stats.windows');
+    expect(await get('?stats=true')).toHaveProperty('stats');
+    expect(await get('?stats=0')).not.toHaveProperty('stats');
+    expect(await get('?stats=false')).not.toHaveProperty('stats');
+    expect(await get('')).not.toHaveProperty('stats');
+  });
+
   test('adding the same page twice is a 409 with the existing item', async () => {
     await add(jb);
     const again = await add({ ...jb, url: 'https://www.jbhifi.com.au/products/google-tv-streamer-4k' });

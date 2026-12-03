@@ -267,7 +267,7 @@ Rules (`decideAlerts`, pure, plus `Alerter.onTargetSet`):
 Extension: "Alert at or below (target) $" field in the Track form and in each
 listing's settings (empty = none); list rows show "Target $X", or a green
 "At target $X" when the current price is at or under it and it's not out of
-stock. Not shown on store rows inside multi-store group cards yet.
+stock (also on store rows inside multi-store cards, from phase 9).
 
 **Tests.** 8 new alert tests (crossing, exact target, re-arm, baseline, merge,
 out of stock, set-time alert, set while out of stock), 1 API test (add with
@@ -275,3 +275,48 @@ target, PATCH alerts at once, no re-send on other settings or the same target,
 clear, 400s), e2e
 (target on the Track form and in settings, badge). 159 shared, 62 server,
 7 extension; typecheck clean. Live DB migrated to v3 after a backup.
+
+## Phase 9: sale-pattern history (done 2026-12-03)
+
+**Built.** `server/src/stats.ts`: `priceStats(history, lastOkAt)`, pure.
+- Segments from the change-only `price_history` (server rows): each price lasts
+  until the next row, the last until `last_ok_at` (not now, so a listing whose
+  checks are failing isn't stretched). Out-of-stock rows and hidden prices are
+  left out (nobody could buy at those prices).
+- Windows 30 / 90 / 365 / all: low (and when it last applied), high, typical =
+  time-weighted median; `complete` only when the whole window was tracked.
+- Current price, the start of its unbroken stretch (stock-only changes don't
+  break it), days at it, and when it was last this low (null = never before).
+- `note`: strictly lower beats "matches"; lower than everything →
+  "Lowest since tracking began (N days)" (or "Lowest in over a year" past 365);
+  otherwise the longest fully tracked window, "Lowest in 90 days"; then
+  "Matches the 30-day low". Nothing with under a day of history or nothing to
+  compare with.
+- `statsLine` summary: the longest complete window (else since tracking began).
+
+API: `GET /api/items/:id/stats`, `stats` on `/api/items?stats=1` and on each
+`/api/groups/:id/history` series. Alerts: the note is added to drop, big-drop
+and target alerts (Alerter reads history only when a check changed it, so
+`decideAlerts` stays pure).
+
+Extension: popup listing details show the note (green) and summary; the
+history page has a "Price patterns" section, one card per store, with only
+fully tracked windows. Saving a setting in the popup no longer drops the
+item's spark/stats (the PATCH response has neither).
+
+**Also fixed.**
+- Store names: a listing added while its store had no extractor (or from an
+  old extension) is named after its domain. A check by the store's own
+  extractor now replaces a domain-style name (never a name the user chose).
+  Repaired the two live listings added during phase 7 testing.
+- Scorptec sale price: `.product-last-price` ("109 / 12 / 97") is the
+  was-price; new fixture `scorptec-sale-oos` (also the first out-of-stock
+  fixture for a round-2 store: JSON-LD OutOfStock).
+
+**Tests.** stats.test.ts (16: time weighting, clipping, out of stock, stretch,
+last good check, every note case incl. never claiming an untracked window),
+alert note test, store-name repair test, popup stats e2e, history stats e2e.
+163 shared, 80 server, 8 extension; typecheck clean.
+
+**Note.** Live listings have ~1.5 days of history, so notes and 30-day
+windows will start appearing over the coming days and weeks.

@@ -17,6 +17,7 @@ const cases = [
   { fixture: 'bunnings-bbq', extractor: 'bunnings', store: 'Bunnings', title: /^Jumbuck 4 Burner Delta Flat BBQ$/, price: 19900, was: undefined, stock: 'in_stock', sku: '0577640' },
   // Round 2 stores (captured 2026-12-03).
   { fixture: 'scorptec-switch', extractor: 'scorptec', store: 'Scorptec', title: /^TP-Link Omada ES205GP/, price: 7900, was: undefined, stock: 'in_stock', gtin: '8885020620931', sku: '113322' },
+  { fixture: 'scorptec-sale-oos', extractor: 'scorptec', store: 'Scorptec', title: /^Ubiquiti UniFi Flex Mini 5 Port 2\.5Gbe/, price: 9700, was: 10900, stock: 'out_of_stock' },
   { fixture: 'centrecom-monitor', extractor: 'centrecom', store: 'Centre Com', title: /^Samsung ViewFinity S7 S70H/, price: 26900, was: 34900, stock: 'in_stock', gtin: '8806099171797', mpn: 'LS27H700EAEXXY' },
   { fixture: 'mwave-surge', extractor: 'mwave', store: 'Mwave', title: /^Cambium Networks 600SS Surge Suppressor/, price: 6995, was: undefined, stock: 'in_stock', mpn: 'AB86097' },
   { fixture: 'ple-chair', extractor: 'ple', store: 'PLE', title: /^BattleBull Crosshair XL\+ Gaming Chair/, price: 58900, was: undefined, stock: 'in_stock', mpn: 'BB-683148' },

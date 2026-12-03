@@ -215,6 +215,25 @@ describe('target price alerts', () => {
   });
 });
 
+describe('sale-pattern note in alerts', () => {
+  test('drop and target alerts say how low the price is, once a day or more is tracked', async () => {
+    const repo = testRepo();
+    const sent: Alert[] = [];
+    const alerter = new Alerter(repo, cfg, async (a) => { sent.push(a); }, silentLog);
+    const { id } = repo.createItem(newItem({ title: 'Google TV Streamer 4K' }));
+    const at = (d: number) => new Date(Date.UTC(2026, 11, 1) + d * 86_400_000);
+    const run = (d: number, cents: number) => alerter.onCheck(recordCheck(repo, cfg, id, ok({ priceCents: cents }), 'schedule', at(d), at(d))!);
+    await run(0, 20000);
+    expect((await run(5, 19000))[0]!.message).toBe('$200 → $190 (−5%) at JB Hi-Fi\nLowest since tracking began (5 days)');
+    await run(6, 20000);
+    repo.updateItem(id, { target_price_cents: 18500 });
+    const [t] = await run(8, 18000);
+    expect(t!.kind).toBe('target');
+    expect(t!.message).toBe('$180 at JB Hi-Fi (your target: $185)\nWas $200 → $180 (−10%)\nLowest since tracking began (8 days)');
+    expect((await run(9, 19500))).toEqual([]); // a rise: no alert, no note
+  });
+});
+
 describe('broken extractor alert', () => {
   test('one alert after 3 failed checks in a row, not again until it recovers and breaks again', async () => {
     const t = tracked();

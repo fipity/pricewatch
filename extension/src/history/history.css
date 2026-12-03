@@ -23,3 +23,14 @@ summary { cursor: pointer; color: var(--text-secondary); }
 table { border-collapse: collapse; margin-top: 8px; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 4px 14px 4px 0; border-bottom: 1px solid var(--border); }
 th { color: var(--text-secondary); font-weight: 600; }
+
+.stats { margin-top: 20px; }
+.stats h2 { font-size: 15px; margin: 0 0 2px; }
+.stats .hint { margin: 0 0 10px; font-size: 12px; }
+.stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.stats-store { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; background: var(--surface-1); }
+.stats-store h3 { font-size: 14px; margin: 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.stats-store .note { font-size: 12px; font-weight: 600; color: var(--good); }
+.stats-store p { margin: 2px 0 6px; font-size: 12px; }
+.stats-store table { margin-top: 0; width: 100%; }
+.stats-store th[scope="row"] { font-weight: 400; color: var(--text-secondary); }

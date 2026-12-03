@@ -211,6 +211,27 @@ describe('product groups', () => {
   });
 });
 
+describe('sale patterns in the popup', () => {
+  test('a listing with days of history shows its low, typical and the note', async () => {
+    const day = (n: number) => new Date(Date.now() - n * 86_400_000);
+    const it = repo.createItem({ url: 'https://www.jbhifi.com.au/products/stats-demo', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Stats Demo' }, day(20));
+    const ok = (priceCents: number): CheckOutcome => ({ status: 'ok', durationMs: 1, result: { ok: true, extractor: 'x', store: 'x', version: '1', sources: {}, product: { priceCents, stock: 'in_stock' } } });
+    recordCheck(repo, cfg, it.id, ok(20000), 'schedule', day(20), day(20));
+    recordCheck(repo, cfg, it.id, ok(18000), 'schedule', day(2), day(2));
+    recordCheck(repo, cfg, it.id, ok(18000), 'schedule', day(0), day(0));
+    const popup = await popupFor('https://news.example.com/2026/budget');
+    await popup.click(`li.item[data-item="${it.id}"] .item-row`);
+    expect(await popup.textContent('.details .stats')).toBe('Lowest since tracking began (20 days). Low (since tracking began, 20 days) $180 · typical $200 · this price 2 days');
+    // Saving a setting keeps the line (the PATCH response has no stats).
+    await popup.uncheck('.details input[type=checkbox] >> nth=0');
+    await expect.poll(() => repo.item(it.id)!.alert_any_drop).toBe(0);
+    await popup.waitForSelector('.details .stats');
+    await popup.screenshot({ path: `${SHOTS}/popup-stats.png` });
+    repo.deleteItem(it.id);
+    await popup.close();
+  });
+});
+
 describe('history chart', () => {
   test('three stores, gaps, legend toggle, tooltip and summary; light and dark', async () => {
     const day = (n: number) => new Date(Date.now() - n * 86_400_000);
@@ -245,6 +266,15 @@ describe('history chart', () => {
     expect(tip.opacity).toBe(1);
     expect(tip.body).toEqual([' JB Hi-Fi: $129', ' The Good Guys: $139', ' Officeworks: $154']);
     expect(tip.footer).toEqual(['Cheapest: JB Hi-Fi (save $25 vs dearest)']);
+
+    // Price patterns: one block per store; only fully tracked windows (78 days → no 90-day row).
+    await expect.poll(() => page.locator('.stats-store').count()).toBe(3);
+    const jbStats = page.locator('.stats-store').first();
+    expect(await jbStats.locator('h3').textContent()).toBe('JB Hi-FiLowest since tracking began (78 days)');
+    expect(await jbStats.locator('p').textContent()).toMatch(/^Tracked 78 days \(since .+\) · \$129 since .+ · never this low before$/);
+    expect(await jbStats.locator('tbody tr').allTextContents()).toEqual(['Last 30 days$129$149$159', 'Since tracking began$129$159$159']); // $159 for 50 of 78 days
+    // The Good Guys' $155 out-of-stock stretch doesn't count, so its typical is $155 only from in-stock time.
+    expect(await page.locator('.stats-store').nth(1).locator('tbody tr').last().textContent()).toBe('Since tracking began$139$169$169');
     // During The Good Guys' out-of-stock gap it's left out of the tooltip.
     const gap = await hover(0.68);
     expect(gap.body.some((l: string) => l.includes('Good Guys'))).toBe(false);

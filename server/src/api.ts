@@ -9,6 +9,7 @@ import { testAlert, type Alerter } from './alerts.ts';
 import { recordCheck } from './record.ts';
 import type { CheckOutcome } from './checker/types.ts';
 import { suggestGroups } from './match.ts';
+import { priceStats, statsLine } from './stats.ts';
 
 export const VERSION = '0.1.0';
 
@@ -95,6 +96,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   const historyOut = (itemId: number, from?: string) => repo.history(itemId, from).map((h) => ({
     t: h.observed_at, priceCents: h.price_cents, wasPriceCents: h.was_price_cents, stock: h.stock, source: h.source,
   }));
+  const statsOut = (r: ItemRow) => { const s = priceStats(repo.history(r.id), r.last_ok_at); return { ...s, summary: statsLine(s) }; };
   const groupOut = (g: { id: number; name: string; gtin: string | null; mpn: string | null }) => {
     const items = repo.itemsInGroup(g.id).map(pub);
     const priced = items.filter((i) => i.priceCents !== null);
@@ -113,12 +115,13 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   // ---- items ----
   /** `?spark=60` adds a compact price series per item (null = out of stock) for popup sparklines. */
   app.get('/api/items', async (req) => {
-    const { spark } = z.object({ spark: z.coerce.number().int().min(1).max(365).optional() }).parse(req.query);
+    const { spark, stats } = z.object({ spark: z.coerce.number().int().min(1).max(365).optional(), stats: z.stringbool().optional() }).parse(req.query);
     const from = spark ? rangeFrom(spark) : undefined;
     return {
       items: repo.items().map((r) => ({
         ...pub(r),
         ...(spark && { spark: repo.history(r.id, from).filter((h) => h.source === 'server').map((h) => [h.observed_at, h.stock === 'out_of_stock' ? null : h.price_cents]) }),
+        ...(stats && { stats: statsOut(r) }),
       })),
     };
   });
@@ -173,6 +176,8 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     repo.deleteItem(id);
     return reply.code(204).send();
   });
+
+  app.get('/api/items/:id/stats', async (req) => ({ stats: statsOut(mustItem(idParam.parse(req.params).id)) }));
 
   app.get('/api/items/:id/history', async (req) => {
     const { id } = idParam.parse(req.params);
@@ -257,7 +262,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     const from = rangeFrom(days);
     return {
       groupId: id, name: g.name, days,
-      series: repo.itemsInGroup(id).map((i) => ({ itemId: i.id, store: i.store, title: i.title, url: i.url, points: historyOut(i.id, from) })),
+      series: repo.itemsInGroup(id).map((i) => ({ itemId: i.id, store: i.store, title: i.title, url: i.url, points: historyOut(i.id, from), stats: statsOut(i) })),
     };
   });
 

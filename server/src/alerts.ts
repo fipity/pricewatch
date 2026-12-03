@@ -3,6 +3,7 @@ import { nowIso, tx } from './db.ts';
 import type { Config } from './config.ts';
 import type { ItemRow, Repo } from './repo.ts';
 import type { CheckEvent } from './record.ts';
+import { priceStats } from './stats.ts';
 
 export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'broken' | 'test';
 
@@ -35,9 +36,10 @@ const short = (t: string) => (t.length > 80 ? t.slice(0, 77) + '…' : t);
  * - out_of_stock → in_stock → back-in-stock alert.
  * - Third failed check in a row → one "extractor probably broken" alert.
  * - Target price: see targetAlert (also on the baseline check).
+ * `ctx.note` (from price stats, e.g. "Lowest in 90 days") is added to drop and target alerts.
  * Returns the alerts plus the new reference price and target state to store.
  */
-export function decideAlerts(ev: CheckEvent, cfg: Config): { alerts: Alert[]; refCents: number | null; targetAlerted: number } {
+export function decideAlerts(ev: CheckEvent, cfg: Config, ctx: { note?: string | null } = {}): { alerts: Alert[]; refCents: number | null; targetAlerted: number } {
   const { item, before } = ev;
   const alerts: Alert[] = [];
   let ref = before.alert_ref_cents;
@@ -66,7 +68,7 @@ export function decideAlerts(ev: CheckEvent, cfg: Config): { alerts: Alert[]; re
   }
 
   if (ev.baseline) {
-    if (hitTarget) alerts.push(targetAlert(item, newPrice!, `${item.id}:target:${target}:${ev.historyId ?? item.last_ok_at}`, []));
+    if (hitTarget) alerts.push(targetAlert(item, newPrice!, `${item.id}:target:${target}:${ev.historyId ?? item.last_ok_at}`, ctx.note ? [ctx.note] : []));
     return { alerts, refCents: newPrice ?? ref, targetAlerted };
   }
 
@@ -82,6 +84,7 @@ export function decideAlerts(ev: CheckEvent, cfg: Config): { alerts: Alert[]; re
       const big = fromRef >= threshold;
       const lines = [`${money(oldPrice)} → ${money(newPrice)} (−${fmtPct(change)}) at ${item.store}`];
       if (big && ref !== oldPrice) lines.push(`Down ${fmtPct(fromRef)} from ${money(ref)}`);
+      if (ctx.note) lines.push(ctx.note);
       if (item.was_price_cents && item.was_price_cents > newPrice) lines.push(`Store's "was" price: ${money(item.was_price_cents)}`);
       if (big || item.alert_any_drop) {
         alerts.push({
@@ -111,6 +114,7 @@ export function decideAlerts(ev: CheckEvent, cfg: Config): { alerts: Alert[]; re
   // (A "broken" alert only comes from failed checks, so here alerts holds drops and stock only.)
   if (hitTarget) {
     const extra = alerts.map((a) => (a.kind === 'back_in_stock' ? 'Back in stock' : `Was ${a.message.split('\n')[0]!.replace(/ at .*$/, '')}`));
+    if (ctx.note) extra.push(ctx.note);
     alerts.length = 0;
     alerts.push(targetAlert(item, newPrice!, `${item.id}:target:${target}:${ev.historyId ?? item.last_ok_at}`, extra));
   }
@@ -157,7 +161,10 @@ export class Alerter {
 
   /** Handle one check: store the new reference price, log alerts (deduped), then deliver. */
   async onCheck(ev: CheckEvent): Promise<Alert[]> {
-    const { alerts, refCents, targetAlerted } = decideAlerts(ev, this.cfg);
+    // Only a price change can be "lowest in N days"; skip the history read otherwise.
+    const note = ev.historyId !== undefined && ev.outcome.status === 'ok'
+      ? priceStats(this.repo.history(ev.item.id), ev.item.last_ok_at).note : null;
+    const { alerts, refCents, targetAlerted } = decideAlerts(ev, this.cfg, { note });
     const fresh = tx(this.repo.db, () => {
       this.repo.db.prepare('UPDATE items SET alert_ref_cents = ?, target_alerted = ? WHERE id = ?').run(refCents, targetAlerted, ev.item.id);
       if (alerts.some((a) => a.kind === 'broken')) this.repo.db.prepare('UPDATE items SET broken_alerted = 1 WHERE id = ?').run(ev.item.id);

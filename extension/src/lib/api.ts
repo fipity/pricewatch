@@ -42,7 +42,7 @@ export async function call<T>(method: string, path: string, body?: unknown, opts
 
 export const api = {
   status: (server?: { serverUrl: string; apiKey: string }) => call<{ ok: boolean; version: string; items: number }>('GET', '/api/status', undefined, { server, timeoutMs: 8000 }),
-  items: (sparkDays = 60) => call<{ items: Item[] }>('GET', `/api/items?spark=${sparkDays}`).then((r) => r.items),
+  items: (sparkDays = 60) => call<{ items: Item[] }>('GET', `/api/items?spark=${sparkDays}&stats=1`).then((r) => r.items),
   groups: () => call<{ groups: Group[] }>('GET', '/api/groups').then((r) => r.groups),
   addItem: (body: unknown) => call<{ item: Item }>('POST', '/api/items', body).then((r) => r.item),
   updateItem: (id: number, body: unknown) => call<{ item: Item }>('PATCH', `/api/items/${id}`, body).then((r) => r.item),

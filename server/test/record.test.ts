@@ -85,4 +85,18 @@ describe('recordCheck', () => {
     recordCheck(repo, cfg, id, ok({ priceCents: 100, title: 'Page title', gtin: '123', imageUrl: 'https://x/i.jpg' }), 'added', t0, at(0));
     expect(repo.item(id)).toMatchObject({ title: 'My name for it', gtin: '123', image_url: 'https://x/i.jpg' });
   });
+
+  test('a store named after its domain gets its proper name from the store\'s own extractor', () => {
+    const repo = testRepo();
+    const site = (extractor: string, store: string) => { const o = ok({ priceCents: 100 }); o.result!.extractor = extractor; o.result!.store = store; return o; };
+    const old = repo.createItem(newItem({ url: 'https://www.centrecom.com.au/x', store: 'centrecom.com.au', domain: 'centrecom.com.au' }), t0);
+    recordCheck(repo, cfg, old.id, site('generic', 'centrecom.com.au'), 'added', t0, at(0));
+    expect(repo.item(old.id)!.store).toBe('centrecom.com.au'); // generic doesn't know better
+    recordCheck(repo, cfg, old.id, site('centrecom', 'Centre Com'), 'schedule', t0, at(1));
+    expect(repo.item(old.id)!.store).toBe('Centre Com');
+    // A name that isn't the domain is never touched.
+    const named = repo.createItem(newItem({ url: 'https://www.jbhifi.com.au/y', store: 'JB', domain: 'jbhifi.com.au' }), t0);
+    recordCheck(repo, cfg, named.id, site('jbhifi', 'JB Hi-Fi'), 'added', t0, at(0));
+    expect(repo.item(named.id)!.store).toBe('JB');
+  });
 });

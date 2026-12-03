@@ -7,6 +7,7 @@ import { NOT_PRODUCT, priceAt } from './_helpers.ts';
  * /product/<category>/<subcategory> is a listing whose many "Add to cart" grid
  * cards fool the generic heuristics, so anything else under /product is not a
  * product. JSON-LD has price, stock and GTIN; the visible price is a fallback.
+ * A sale shows "109 / 12 / 97": last price, saving, price (`.product-last-price`).
  */
 export const scorptec: Extractor = {
   id: 'scorptec',
@@ -15,6 +16,7 @@ export const scorptec: Extractor = {
   extract(doc, url) {
     if (!url.pathname.startsWith('/product/')) return null;
     if (!/^\/product\/[^/]+\/[^/]+\/\d+-[^/]+/.test(url.pathname)) return NOT_PRODUCT;
-    return { isProduct: true, priceCents: priceAt(doc, '.product-page-price.product-main-price') };
+    const box = doc.querySelector('.product-page-price-wrapper');
+    return { isProduct: true, priceCents: priceAt(box, '.product-main-price'), wasPriceCents: priceAt(box, '.product-last-price') };
   },
 };

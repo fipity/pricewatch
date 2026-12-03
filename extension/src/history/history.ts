@@ -5,7 +5,7 @@ import { api, ApiError } from '../lib/api.ts';
 import { h } from '../lib/dom.ts';
 import { dateLabel, dateLong, money, STOCK_LABEL } from '../lib/format.ts';
 import { isDark, seriesStyle } from '../lib/palette.ts';
-import type { GroupHistory, Range } from '../lib/types.ts';
+import type { GroupHistory, Range, Series } from '../lib/types.ts';
 import { buildGrid, changes, type Grid } from './grid.ts';
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Tooltip);
@@ -121,6 +121,8 @@ function render() {
       h('tbody', null, ...rows.map((r) => h('tr', null, h('td', null, new Date(r.t).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })), h('td', null, r.store), h('td', null, money(r.priceCents)), h('td', null, STOCK_LABEL[r.stock])))),
     ));
 
+  const statsBox = statsTable(d.series);
+
   app.replaceChildren(
     h('div.head', null,
       h('div', null,
@@ -130,9 +132,45 @@ function render() {
     summary,
     h('div.controls', null, legend, rangeBox),
     box,
+    ...(statsBox ? [statsBox] : []),
     table,
   );
   if (hasData) drawChart(canvas, grid);
+}
+
+const WINDOW_LABEL = (d: number | 'all') => (d === 'all' ? 'Since tracking began' : d === 365 ? 'Last year' : `Last ${d} days`);
+const shortDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+
+/**
+ * Sale patterns per store: low / typical / high for each window. Windows longer
+ * than the tracked history are left out, so nothing claims more than it knows.
+ */
+function statsTable(series: Series[]) {
+  const withData = series.filter((s) => s.stats?.since);
+  if (!withData.length) return null;
+  const block = (s: Series) => {
+    const st = s.stats;
+    const wins = st.windows.filter((w) => w.complete && w.lowCents !== null);
+    const facts = [
+      `Tracked ${Math.floor(st.trackedDays)} day${Math.floor(st.trackedDays) === 1 ? '' : 's'} (since ${shortDate(st.since)})`,
+      st.currentCents !== null ? `${money(st.currentCents)} since ${shortDate(st.currentSince)}` : 'No current price',
+      st.currentCents !== null ? (st.lastThisLowAt ? `last this low ${shortDate(st.lastThisLowAt)}` : st.since !== st.currentSince ? 'never this low before' : null) : null,
+    ].filter(Boolean);
+    return h('div.stats-store', null,
+      h('h3', null, s.store, st.note ? h('span.note', null, st.note) : null),
+      h('p.muted', null, facts.join(' · ')),
+      h('table', null,
+        h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Low'), h('th', null, 'Typical'), h('th', null, 'High'))),
+        h('tbody', null, ...wins.map((w) => h('tr', null,
+          h('th', { scope: 'row' }, WINDOW_LABEL(w.days)),
+          h('td', { title: w.lowAt ? `Lowest on ${shortDate(w.lowAt)}` : '' }, money(w.lowCents)),
+          h('td', null, money(w.typicalCents)),
+          h('td', null, money(w.highCents)))))));
+  };
+  return h('section.stats', { 'aria-label': 'Price patterns' },
+    h('h2', null, 'Price patterns'),
+    h('p.muted.hint', null, '“Typical” is the price it sat at for most of the period. Out-of-stock periods don’t count. Periods longer than the tracked history are left out.'),
+    h('div.stats-grid', null, ...withData.map(block)));
 }
 
 function toggleSeries(i: number, btn: HTMLButtonElement) {

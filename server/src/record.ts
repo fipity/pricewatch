@@ -59,6 +59,9 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
       ev.baseline = !before.baseline_at;
       ev.prev = last ? { priceCents: last.price_cents, stock: last.stock } : undefined;
       ev.next = { priceCents: price, stock };
+      // A listing added before its store had an extractor is named after its domain;
+      // the first check by the store's own extractor gives it the proper name.
+      const siteStore = outcome.result && outcome.result.extractor !== 'generic' ? outcome.result.store : null;
       // A hidden price on an out-of-stock page is not a price change.
       const priceChanged = price !== null && price !== last?.price_cents;
       if (!last || priceChanged || stock !== last.stock) {
@@ -68,11 +71,12 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
       repo.db.prepare(`UPDATE items SET
           price_cents = COALESCE(?, price_cents), was_price_cents = ?, stock = ?,
           title = CASE WHEN title = '' THEN COALESCE(?, title) ELSE title END,
+          store = CASE WHEN ? IS NOT NULL AND store IN (domain, 'www.' || domain) THEN ? ELSE store END,
           image_url = COALESCE(image_url, ?), gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?), sku = COALESCE(sku, ?), brand = COALESCE(brand, ?),
           last_status = 'ok', last_error = NULL, last_checked_at = ?, last_ok_at = ?, baseline_at = COALESCE(baseline_at, ?),
           retry_attempt = 0, fail_streak = 0, broken_alerted = 0, next_check_at = ?
         WHERE id = ?`).run(
-        price, p.wasPriceCents ?? null, stock, p.title ?? null, p.imageUrl ?? null, p.gtin ?? null, p.mpn ?? null, p.sku ?? null, p.brand ?? null,
+        price, p.wasPriceCents ?? null, stock, p.title ?? null, siteStore, siteStore, p.imageUrl ?? null, p.gtin ?? null, p.mpn ?? null, p.sku ?? null, p.brand ?? null,
         at, at, at, nextCheckAt(cfg, now), itemId);
     } else {
       const error = outcome.error ?? outcome.result?.error ?? status;

@@ -296,6 +296,7 @@ function groupEl(g: Group, its: Item[]): HTMLLIElement {
         h('span.price', null, it.priceCents !== null ? money(it.priceCents, it.currency) : it.lastCheckedAt ? '–' : 'Checking…'),
         it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
         stockBadge(it),
+        targetBadge(it),
         isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
         problemLine(it),
       ),
@@ -342,7 +343,7 @@ function openHistory(groupId: number, itemId?: number) {
 function details(it: Item, groupSize: number): HTMLElement {
   const msg = h('div', { role: 'status', 'aria-live': 'polite' });
   const save = async (body: object) => {
-    try { const u = await api.updateItem(it.id, body); items = items.map((x) => (x.id === u.id ? { ...u, spark: x.spark } : x)); }
+    try { const u = await api.updateItem(it.id, body); items = items.map((x) => (x.id === u.id ? { ...u, spark: x.spark, stats: x.stats } : x)); }
     catch (e) { msg.replaceChildren(h('div', { class: 'notice error' }, (e as Error).message)); }
   };
   const anyDrop = h('input', { type: 'checkbox', checked: it.settings.alertAnyDrop, onchange: () => void save({ settings: { alertAnyDrop: anyDrop.checked } }) });
@@ -391,6 +392,7 @@ function details(it: Item, groupSize: number): HTMLElement {
       h('label', null, back, 'Alert when back in stock'), h('span'),
       h('label', null, 'Alert at or below (target)'), h('label', null, '$', target.el),
     ),
+    it.stats?.summary ? h('div.stats', null, it.stats.note ? h('strong', null, `${it.stats.note}. `) : null, it.stats.summary) : null,
     h('div.when', null, `Checked ${ago(it.lastCheckedAt)}${it.lastError ? ` · ${it.lastError}` : ''} · next check ${new Date(it.nextCheckAt).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`),
     h('div.actions', null,
       checkBtn,
