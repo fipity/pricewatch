@@ -9,6 +9,11 @@ import { Repo } from '../../server/src/repo.ts';
 import { Scheduler } from '../../server/src/scheduler.ts';
 import { Alerter, type Alert } from '../../server/src/alerts.ts';
 import { Finder } from '../../server/src/finder.ts';
+import { Watchdog } from '../../server/src/watchdog.ts';
+import { Backups } from '../../server/src/backups.ts';
+import { mkdtempSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { recordCheck } from '../../server/src/record.ts';
 import type { CheckOutcome, SearchCheck } from '../../server/src/checker/types.ts';
 
@@ -46,6 +51,8 @@ let repo: Repo;
 let server: ReturnType<typeof buildApp>;
 let base: string;
 let browser: Browser;
+let watchdog: Watchdog;
+const backupDir = mkdtempSync(join(tmpdir(), 'pw-e2e-backups-'));
 const sent: Alert[] = [];
 
 beforeAll(async () => {
@@ -60,7 +67,10 @@ beforeAll(async () => {
     repo, cfg, log: silent, pollMs: 20, alerter: () => alerter, acquire: (d) => findSlots.tryAcquire(d), check,
     search: async (url) => SEARCH[new URL(url).host] ?? searchResults(),
   });
-  server = buildApp({ cfg, repo, scheduler: () => scheduler, alerter: () => alerter, finder: () => finder });
+  watchdog = new Watchdog(repo, cfg, () => ({ lastError: null, lastOkAt: null }), (a) => alerter.sendNow(a), silent);
+  alerter.setHoldBroken(() => watchdog.holdBroken());
+  const backups = new Backups(repo, { ...cfg, BACKUP_DIR: backupDir }, (a) => alerter.sendNow(a), silent);
+  server = buildApp({ cfg, repo, scheduler: () => scheduler, alerter: () => alerter, finder: () => finder, watchdog: () => watchdog, backups: () => backups });
   await server.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`;
   browser = await chromium.launch();
@@ -351,6 +361,34 @@ describe('web dashboard', () => {
     await page.waitForSelector('ul.products');
     expect(await card.locator('li.listing .store').allTextContents()).toEqual(expect.arrayContaining(['Centre Com', 'Umart']));
     expect(await card.locator('a.find-link').textContent()).toBe('Found at other stores (1)');
+    noErrors(page);
+    await ctx.close();
+  });
+
+  test('phone: "unwell" banner, the Server panel, back up now', async () => {
+    // A bad night: every listing's checks time out, at 4 stores.
+    for (const it of repo.items()) for (let i = 0; i < 4; i++) recordCheck(repo, { ...cfg, RETRY_DELAYS_SECONDS: [] }, it.id, { status: 'timeout', durationMs: 5, error: 'Timeout 45000ms exceeded' }, 'schedule', new Date());
+    expect((await watchdog.evaluate()).unwell).toBe(true);
+    expect(sent.at(-1)).toMatchObject({ kind: 'unwell', priority: 'high' });
+
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    const banner = page.locator('.banner.unwell');
+    expect(await banner.textContent()).toMatch(/^pricewatch is unwell since .*checks failed \(timeout\), at 4 stores\.Alerts about single listings are held/);
+    await page.screenshot({ path: `${SHOTS}/web-unwell.png`, fullPage: true });
+
+    await page.click('nav.tabs a:has-text("Alerts")');
+    await page.waitForSelector('.server-panel');
+    expect(await page.textContent('.server-panel')).toContain('Checker: unwell (see above)');
+    expect(await page.textContent('.backup-lines')).toMatch(/^Last backup: none yetNext: .* keeps the newest 14/);
+    await page.click('.server-panel button:has-text("Back up now")');
+    await page.waitForSelector('.server-panel .notice.ok >> text=Saved pricewatch-auto-');
+    expect(readdirSync(backupDir)).toHaveLength(1);
+    expect(await page.textContent('.backup-lines')).toMatch(/^Last backup: .* KBpricewatch-auto-\d{8}-\d{6}\.db/);
+    expect(await page.textContent('ul.alert-list li')).toContain('pricewatch is unwell');
+    await page.screenshot({ path: `${SHOTS}/web-server-panel.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     noErrors(page);
     await ctx.close();
   });

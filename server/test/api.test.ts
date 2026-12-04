@@ -343,3 +343,33 @@ describe('find at other stores', () => {
     expect(finder.get(runId)).toBeUndefined();
   });
 });
+
+describe('health and backups on the API', () => {
+  test('/api/status carries the watchdog state and backup status; POST /api/backups backs up now', async () => {
+    const { Watchdog } = await import('../src/watchdog.ts');
+    const { Backups } = await import('../src/backups.ts');
+    const { mkdtempSync, readdirSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { openDb } = await import('../src/db.ts');
+    const { Repo } = await import('../src/repo.ts');
+    const fileRepo = new Repo(openDb(join(mkdtempSync(join(tmpdir(), 'pw-db-')), 'p.db')));
+    const dir = mkdtempSync(join(tmpdir(), 'pw-b-'));
+    const bcfg = { ...cfg, BACKUP_DIR: dir };
+    const wd = new Watchdog(fileRepo, bcfg, () => ({ lastError: null, lastOkAt: null }), async () => {}, silentLog);
+    const bk = new Backups(fileRepo, bcfg, async () => {}, silentLog);
+    const sched = new Scheduler(fileRepo, bcfg, async () => ok({}), silentLog);
+    const a = buildApp({ cfg: bcfg, repo: fileRepo, scheduler: () => sched, alerter: () => new Alerter(fileRepo, bcfg, async () => {}, silentLog), watchdog: () => wd, backups: () => bk });
+    const st = (await a.inject({ url: '/api/status', headers: auth })).json();
+    expect(st.health).toEqual({ unwell: false, since: null, reasons: [], details: [], checkedAt: null });
+    expect(st.backup).toMatchObject({ enabled: true, keep: 14, last: null, error: null, nextAt: expect.any(String) });
+    const r = await a.inject({ method: 'POST', url: '/api/backups', headers: auth });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().backup.file).toMatch(/^pricewatch-auto-\d{8}-\d{6}\.db$/);
+    expect(readdirSync(dir)).toEqual([r.json().backup.file]);
+    expect((await a.inject({ url: '/api/status', headers: auth })).json().backup.last.file).toBe(r.json().backup.file);
+    // Without them (older setups, other tests): null, and 503 to back up.
+    expect((await app.inject({ url: '/api/status', headers: auth })).json()).toMatchObject({ health: null, backup: null });
+    expect((await app.inject({ method: 'POST', url: '/api/backups', headers: auth })).statusCode).toBe(503);
+  });
+});

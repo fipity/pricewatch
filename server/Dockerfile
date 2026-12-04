@@ -31,7 +31,7 @@ COPY --from=build /app/shared/dist shared/dist
 COPY --from=build /app/web/dist web/dist
 COPY shared/src shared/src
 COPY server/src server/src
-RUN mkdir -p /data && chown pwuser:pwuser /data
+RUN mkdir -p /data /backups && chown pwuser:pwuser /data /backups
 USER pwuser
 EXPOSE 8096
 HEALTHCHECK --interval=60s --timeout=5s --start-period=20s \

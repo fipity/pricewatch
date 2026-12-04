@@ -27,6 +27,11 @@ const schema = z.object({
    * link only when it's set.
    */
   PUBLIC_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().refine((u) => /^https?:\/\//i.test(u), 'http(s) URL only').optional()),
+  /** Nightly backups: where (./backups on the host), how many automatic copies to keep (0 = off), when, in which time zone. */
+  BACKUP_DIR: z.string().default('/backups'),
+  BACKUP_KEEP: num(14, 0, 365),
+  BACKUP_TIME: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM, 24-hour').default('03:30'),
+  BACKUP_TIMEZONE: z.string().refine((tz) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } }, 'unknown time zone').default('Australia/Sydney'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
 

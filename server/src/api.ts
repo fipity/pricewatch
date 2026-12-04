@@ -14,6 +14,8 @@ import { suggestGroups } from './match.ts';
 import { priceStats, statsLine } from './stats.ts';
 import { normaliseUrl } from './urls.ts';
 import type { Finder } from './finder.ts';
+import type { Watchdog } from './watchdog.ts';
+import type { Backups } from './backups.ts';
 
 export const VERSION = '0.1.0';
 
@@ -59,9 +61,9 @@ class HttpError extends Error {
 }
 
 /** `scheduler` is a getter so the scheduler can be built with the app's logger. */
-export interface Deps { cfg: Config; repo: Repo; scheduler: () => Scheduler; alerter: () => Alerter; finder?: () => Finder; logger?: boolean | object }
+export interface Deps { cfg: Config; repo: Repo; scheduler: () => Scheduler; alerter: () => Alerter; finder?: () => Finder; watchdog?: () => Watchdog; backups?: () => Backups; logger?: boolean | object }
 
-export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlerter, finder: getFinder, logger = false }: Deps): FastifyInstance {
+export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlerter, finder: getFinder, watchdog: getWatchdog, backups: getBackups, logger = false }: Deps): FastifyInstance {
   const app = Fastify({ logger: logger as boolean, bodyLimit: 256 * 1024 });
   const keyHash = createHash('sha256').update(cfg.API_KEY).digest();
   const pub = (r: ItemRow) => itemPublic(r, cfg.DEFAULT_DROP_THRESHOLD);
@@ -117,7 +119,17 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   app.get('/api/status', async () => ({
     ok: true, version: VERSION, items: repo.items().length, scheduler: getScheduler().stats,
     config: { checkIntervalHours: cfg.CHECK_INTERVAL_HOURS, defaultDropThreshold: cfg.DEFAULT_DROP_THRESHOLD },
+    /** The watchdog's view: is pricewatch itself working? */
+    health: getWatchdog?.().state() ?? null,
+    backup: getBackups?.().status() ?? null,
   }));
+
+  /** Back up the database now (the same copy as the nightly one). */
+  app.post('/api/backups', async () => {
+    const b = getBackups?.();
+    if (!b) throw new HttpError(503, 'backups are not available');
+    try { return { backup: await b.runNow(), status: b.status() }; } catch (e) { throw new HttpError(500, (e as Error).message); }
+  });
 
   // ---- items ----
   /** `?spark=60` adds a compact price series per item (null = out of stock) for popup sparklines. */

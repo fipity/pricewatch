@@ -17,6 +17,12 @@ services:
       - "${BIND_ADDR:-127.0.0.1}:${PRICEWATCH_PORT:-8096}:8096"
     volumes:
       - pricewatch-data:/data
+      # Nightly backups land here on the host. The server runs as uid 1001, so it
+      # joins your group (BACKUP_GID, `id -g`) and the folder is group-writable:
+      # mkdir -p backups && chmod 2775 backups   (README "Backups")
+      - ./backups:/backups
+    group_add:
+      - "${BACKUP_GID:-1000}"
     init: true
     shm_size: 1gb   # Chromium needs more than Docker's 64 MB default
     depends_on:

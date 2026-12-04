@@ -5,7 +5,7 @@ import type { ItemRow, Repo } from './repo.ts';
 import type { CheckEvent } from './record.ts';
 import { priceStats } from './stats.ts';
 
-export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'broken' | 'found' | 'test';
+export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'broken' | 'found' | 'unwell' | 'recovered' | 'backup_failed' | 'test';
 
 export interface Alert {
   kind: AlertKind;
@@ -141,7 +141,7 @@ export function ntfySender(cfg: Config): Sender {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         topic: cfg.NTFY_TOPIC, title: a.title, message: a.message, priority: PRIORITY_NUM[a.priority], tags: a.tags,
-        ...(a.url && { click: a.url, actions: [{ action: 'view', label: a.kind === 'found' ? 'Open results' : 'Open product', url: a.url, clear: true }] }),
+        ...(a.url && { click: a.url, actions: [{ action: 'view', label: a.kind === 'found' ? 'Open results' : a.itemId === null ? 'Open pricewatch' : 'Open product', url: a.url, clear: true }] }),
       }),
       signal: AbortSignal.timeout(10_000),
     });
@@ -155,16 +155,29 @@ export class Alerter {
   private readonly send: Sender;
   private readonly log: { warn: (o: object, m: string) => void; info: (o: object, m: string) => void };
 
+  /** True: hold "broken" alerts (the watchdog says pricewatch itself is unwell). */
+  private holdBroken: () => Promise<boolean> = async () => false;
+
   constructor(repo: Repo, cfg: Config, send: Sender, log: Alerter['log']) {
     this.repo = repo; this.cfg = cfg; this.send = send; this.log = log;
   }
+
+  setHoldBroken(fn: () => Promise<boolean>) { this.holdBroken = fn; }
 
   /** Handle one check: store the new reference price, log alerts (deduped), then deliver. */
   async onCheck(ev: CheckEvent): Promise<Alert[]> {
     // Only a price change can be "lowest in N days"; skip the history read otherwise.
     const note = ev.historyId !== undefined && ev.outcome.status === 'ok'
       ? priceStats(this.repo.history(ev.item.id), ev.item.last_ok_at).note : null;
-    const { alerts, refCents, targetAlerted } = decideAlerts(ev, this.cfg, { note });
+    const decided = decideAlerts(ev, this.cfg, { note });
+    const { refCents, targetAlerted } = decided;
+    let alerts = decided.alerts;
+    // Held, not sent: broken_alerted stays 0, so the listing's next failed check
+    // alerts if it's still failing once pricewatch is well again.
+    if (alerts.some((a) => a.kind === 'broken') && await this.holdBroken().catch(() => false)) {
+      this.log.info({ item: ev.item.id }, 'broken alert held: pricewatch is unwell');
+      alerts = alerts.filter((a) => a.kind !== 'broken');
+    }
     const fresh = tx(this.repo.db, () => {
       this.repo.db.prepare('UPDATE items SET alert_ref_cents = ?, target_alerted = ? WHERE id = ?').run(refCents, targetAlerted, ev.item.id);
       if (alerts.some((a) => a.kind === 'broken')) this.repo.db.prepare('UPDATE items SET broken_alerted = 1 WHERE id = ?').run(ev.item.id);

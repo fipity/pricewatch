@@ -1,5 +1,5 @@
 import { getSettings, originPattern } from './settings.ts';
-import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, StoreSection, Suggestion } from './types.ts';
+import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, ServerStatus, StoreSection, Suggestion, BackupStatus } from './types.ts';
 
 export type ApiErrorKind = 'not_configured' | 'no_permission' | 'unreachable' | 'unauthorized' | 'exists' | 'http';
 
@@ -66,7 +66,9 @@ export async function call<T>(method: string, path: string, body?: unknown, opts
 }
 
 export const api = {
-  status: (server?: { serverUrl: string; apiKey: string }) => call<{ ok: boolean; version: string; items: number }>('GET', '/api/status', undefined, { server, timeoutMs: 8000 }),
+  status: (server?: { serverUrl: string; apiKey: string }) => call<ServerStatus>('GET', '/api/status', undefined, { server, timeoutMs: 8000 }),
+  /** Back up the database now (the nightly copy, on demand). */
+  backupNow: () => call<{ backup: { at: string; file: string; bytes: number }; status: BackupStatus }>('POST', '/api/backups', undefined, { timeoutMs: 60_000 }),
   items: (sparkDays = 60) => call<{ items: Item[] }>('GET', `/api/items?spark=${sparkDays}&stats=1`).then((r) => r.items),
   groups: () => call<{ groups: Group[] }>('GET', '/api/groups').then((r) => r.groups),
   addItem: (body: unknown) => call<{ item: Item }>('POST', '/api/items', body).then((r) => r.item),

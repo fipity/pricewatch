@@ -31,6 +31,8 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
   - Back in stock.
   - Target price 🎯 (optional, per listing): high priority when the price is at or under your target and it's in stock. Once per crossing: it fires again only after the price has gone back above the target. If it's already under when you set the target, you get the alert straight away. A check that is both a drop and the target sends one alert, with the drop in it.
   - A listing that has failed 3 checks in a row: one alert.
+  - pricewatch itself in trouble (nothing checked for 12 h, Chromium won't start, most checks failing at several stores): one high-priority alert, and "working again" when it recovers. See [When pricewatch itself is in trouble](#when-pricewatch-itself-is-in-trouble).
+  - A failed nightly backup.
   - Each alert shows the old price, new price, % change and store. Tapping it opens the product, and the same change never alerts twice.
 - **Product groups:**
   - When you add a page, pricewatch suggests the product you already track at another store. It matches by barcode, then model number, then similar name.
@@ -53,6 +55,7 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
   - Drop and target alerts say "Lowest in 90 days" or "Lowest since tracking began (12 days)". A period is only claimed once that much has been tracked, so a new listing never says "lowest in a year".
   - Shown on the history page and in each listing's details in the popup. `GET /api/items/:id/stats` returns them.
 
+- **Nightly backups** of the database into `./backups`, the newest 14 kept (see [Backups](#backups)).
 - **Web dashboard:** everything the popup does, in any browser on your LAN or tailnet, phone included (see [Web dashboard](#5-web-dashboard)). It can also add a product from a pasted link.
 
 ## Setup
@@ -64,6 +67,7 @@ You need a Linux server with Docker and the Compose plugin. Your phone and the c
 ```sh
 git clone https://github.com/fipity/pricewatch.git && cd pricewatch
 cp .env.example .env
+mkdir -p backups && chmod 2775 backups   # nightly backups land here (see "Backups")
 openssl rand -hex 24          # paste into .env as API_KEY
 openssl rand -hex 4           # pick a topic, e.g. NTFY_TOPIC=pricewatch-<that>
 nano .env                     # set BIND_ADDR (see "Network access" below)
@@ -154,17 +158,37 @@ docker compose logs -f pricewatch        # what the checker is doing
 ./scripts/api.sh GET /api/items          # everything tracked
 ./scripts/api.sh GET /api/items/3/checks # one item's check log
 ./scripts/api.sh GET /api/alerts         # alerts sent
-./scripts/backup.sh                      # consistent DB copy → backups/
+./scripts/backup.sh                      # manual DB copy → backups/ (nightly ones are automatic)
+./scripts/restore.sh backups/<file>.db   # put a backup back (see "Backups")
 git pull && docker compose up -d --build # update the server
 ```
 
-**Restore a backup.** Stop the server, copy the file in, start it again:
+### Backups
+
+The server backs up its database every night at 03:30 (`BACKUP_TIME`, `BACKUP_TIMEZONE`) into `./backups` as `pricewatch-auto-<date>-<time>.db`, and keeps the newest 14 (`BACKUP_KEEP`; 0 turns it off). If the server was off at 03:30, it backs up when it next runs that day. Each copy is made with SQLite's online backup (safe while checks are running), checked, and is a single self-contained file. A failed backup sends a high-priority alert saying why. The dashboard's **Alerts** tab shows the last backup and the next one, and has **Back up now**.
+
+The server runs as user 1001 in its container. To write to `./backups` it joins your group (`BACKUP_GID` in `.env`, from `id -g`), so the folder must be group-writable. `chmod 2775 backups` does that; the setgid bit gives the backups your group, so you can read and delete them. The copies are readable by you and your group only (mode 640).
+
+`./scripts/backup.sh` still makes a manual copy (`pricewatch-<date>-<time>.db`). Manual copies are never deleted by the rotation.
+
+**Restore a backup:**
 
 ```sh
-docker compose stop pricewatch
-docker compose cp backups/<file>.db pricewatch:/data/pricewatch.db
-docker compose start pricewatch
+./scripts/restore.sh backups/pricewatch-auto-20261205-033000.db
 ```
+
+It stops pricewatch, checks the backup, keeps the current database as `pricewatch.db.before-restore` in the volume, copies the backup in, and starts pricewatch again. (Don't use `docker compose cp` for this: the file would belong to root, which the server can't open, and the old database's `-wal` file would be left beside it.)
+
+### When pricewatch itself is in trouble
+
+A watchdog inside the server looks every 15 minutes for problems with pricewatch itself, not just one store:
+- no check has worked for 12 hours while listings are waiting,
+- the server's browser (Chromium) won't start,
+- 80 % or more of the last 6 hours' checks failed, at 3 or more stores.
+
+You get one high-priority "pricewatch is unwell" alert, and the dashboard shows a red banner with the reason. While it's unwell, the per-listing "check failing" alerts are held, so you get one alert about the cause instead of one per listing. When checks work again at a few stores, you get "pricewatch is working again". A listing that is still failing after that sends its own alert at its next failed check.
+
+If the container itself is down, nothing inside it can alert you. Docker restarts it (`restart: unless-stopped`) and checks its health every minute. There is no outside uptime check, on purpose.
 
 Settings live in `.env`; see [`.env.example`](.env.example) for every option. After changing it, run `docker compose up -d`.
 

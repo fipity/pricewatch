@@ -20,6 +20,10 @@ export class BrowserPool {
   private active = 0;
   private idleTimer?: NodeJS.Timeout;
 
+  /** For the watchdog: the last failed launch, and the last time the browser was there when needed. */
+  lastError: { at: string; message: string } | null = null;
+  lastOkAt: string | null = null;
+
   private readonly idleMs: number;
   private readonly hook?: ContextHook;
 
@@ -34,7 +38,12 @@ export class BrowserPool {
     let ctx: BrowserContext | undefined;
     try {
       this.browser ??= chromium.launch({ args: ['--disable-dev-shm-usage'] });
-      const browser = await this.browser.catch((e) => { this.browser = undefined; throw e; });
+      const browser = await this.browser.catch((e) => {
+        this.browser = undefined;
+        this.lastError = { at: new Date().toISOString(), message: (e as Error).message.split('\n')[0]! };
+        throw e;
+      });
+      this.lastOkAt = new Date().toISOString();
       ctx = await browser.newContext(PROFILE);
       // Save bandwidth (and be polite): no images, fonts or video.
       await ctx.route('**/*', (r) => (['image', 'font', 'media'].includes(r.request().resourceType()) ? r.abort() : r.fallback()));
@@ -54,4 +63,5 @@ export class BrowserPool {
   }
 
   get running() { return !!this.browser; }
+  health() { return { lastError: this.lastError, lastOkAt: this.lastOkAt }; }
 }

@@ -534,3 +534,67 @@ gaps between (DOMAIN_GAP_SECONDS x 1.25 for the jitter). The live 5-store run
 `timing` and each store's expected `loads`, so the dashboard estimates before
 starting with the same formula; finds carry `etaSeconds` while queued or
 running.
+
+## Phase 13: watchdog and automatic backups (done 2026-12-04)
+
+**Built.**
+- `server/src/watchdog.ts`: looks every 15 minutes (ticked each minute
+  from index.ts) and right before a "broken" alert would go out. Unwell when
+  any of: Chromium's last launch failed (`BrowserPool.health()`, cleared by
+  a later launch); no ok check for 12 h while unpaused listings are due (not
+  in the first hour after a start, not with SCHEDULER=off); at least 80 % of
+  the last 6 h's checks failed, at 3+ stores (domains), with at least 5
+  checks. One high-priority "pricewatch is unwell" alert (dedupe
+  `unwell:<since>`); state kept in `settings.watchdog`, so it survives
+  restarts. Well again when no problem remains judged on checks since it
+  became unwell (the bad hours still in the 6 h window don't count) and ok
+  checks came from min(3, stores tracked) stores: "pricewatch is working
+  again" (normal priority).
+- Held broken alerts: `Alerter.setHoldBroken(() => watchdog.holdBroken())`.
+  A held alert leaves `broken_alerted` at 0, so a listing that still fails
+  once pricewatch is well sends its own alert at its next failed check.
+- `server/src/backups.ts`: once a day at BACKUP_TIME (03:30) in
+  BACKUP_TIMEZONE (Australia/Sydney), or the first minute after it that the
+  server runs that day. node:sqlite `backup()` to a `.partial` file, switched
+  to journal_mode DELETE (the copy inherits WAL, which left -wal/-shm files
+  beside every backup once opened; found by a test), `quick_check`, mode
+  640, renamed to `pricewatch-auto-YYYYMMDD-HHMMSS.db`. Keeps the newest
+  BACKUP_KEEP (14; 0 = off) automatic copies; manual `pricewatch-*.db` from
+  scripts/backup.sh are never rotated. One attempt a day; a failure alerts
+  (high, dedupe `backup:<local date>`) with the reason (unwritable folder:
+  "chmod 2775 backups"; the write check runs first because SQLite only says
+  "unable to open database file") and the last good backup. Any successful
+  backup, including "Back up now", counts as the day's. The last backup
+  falls back to the newest file in the folder (after a restore the database
+  doesn't know it).
+- Compose: `./backups:/backups` and `group_add: ${BACKUP_GID:-1000}`; the
+  server (uid 1001) writes through your group, the folder is `chmod 2775`
+  so backups get your group.
+- `scripts/restore.sh <file>`: stop, quick_check the backup, keep the
+  current DB as `/data/pricewatch.db.before-restore`, remove the old -wal/-shm,
+  copy in as the server's user (a `docker compose cp` file is root's, which
+  the server can't open), start.
+- API: `/api/status` has `health` and `backup` (last, error, nextAt, keep);
+  `POST /api/backups` backs up now. Alert kinds `unwell`, `recovered`,
+  `backup_failed`; ntfy's button says "Open pricewatch" for alerts not about
+  one listing.
+- Dashboard: a red banner on every page while unwell (since when, why, that
+  listing alerts are held); a yellow one if the last backup failed. Alerts
+  tab: a Server panel (checker state, last backup with size and file, next
+  backup, Back up now).
+
+**Live (2026-12-04).** Deployed after a manual backup; the first automatic
+backup ran a minute after start (already past 03:30 Sydney with none that
+day), 1001:xavier 640, single file. `restore.sh` tried with it: same 12
+items, file owned by the server's user, WAL back on. Health: well. Next
+backup 03:30.
+
+**Tests.** `backups.test.ts` (DST-aware 03:30, once a day, catch-up, by
+hand counts, a single working file that reopens in WAL, rotation keeping
+manual copies, unwritable/missing folder, off, folder fallback),
+`watchdog.test.ts` with a fake clock (quiet, 80 % at 3+ stores, one store
+isn't the server, recovery rules, still failing, stale with its
+exceptions, Chromium, 15-minute ticks, held broken alerts and their later
+release, a normal broken alert), API status and back up now, web e2e
+(banner, Server panel, Back up now). 239 shared, 142 server, 8 extension,
+7 web.

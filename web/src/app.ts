@@ -3,12 +3,12 @@
 import { ApiError, clearKey, getKey, setKey } from './source.ts';
 import '../../extension/src/lib/base.css';
 import './web.css';
-import { api, call } from '../../extension/src/lib/api.ts';
+import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
 import { clickable, problemLine, productImg, stockBadge, targetBadge, targetInput } from '../../extension/src/lib/bits.ts';
-import type { ExtractResponse, Find, FindResult, FindStore, FindTiming, Group, Item, Suggestion } from '../../extension/src/lib/types.ts';
+import type { BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
 const app = document.getElementById('app')!;
@@ -20,6 +20,7 @@ let openGroupId: number | null = null;
 let filter = '';
 let defaultThreshold = 10;
 let version = '';
+let status: ServerStatus | null = null;
 
 const notice = (kind: 'ok' | 'warn' | 'error', ...c: (Node | string)[]) => h('div', { class: `notice ${kind}`, role: kind === 'error' ? 'alert' : 'status' }, ...c);
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
@@ -36,9 +37,25 @@ function shell(...content: (Node | null)[]) {
       h('nav.tabs', { 'aria-label': 'Sections' }, tab('list', `Products${items.length ? ` (${new Set(items.map((i) => i.groupId)).size})` : ''}`), tab('compare', 'Compare'), tab('add', 'Add'), tab('alerts', 'Alerts')),
       h('button.link.signout', { onclick: () => { clearKey(); void start(); } }, 'Sign out'),
     ),
-    ...content.filter((c): c is Node => c !== null),
+    ...[healthBanner(), ...content].filter((c): c is Node => c !== null),
     h('footer.foot', null, version ? `pricewatch ${version}` : ''),
   );
+}
+
+/** The watchdog says pricewatch itself is in trouble, or the last backup failed. */
+function healthBanner() {
+  const hl = status?.health;
+  const bk = status?.backup;
+  if (hl?.unwell) {
+    return h('div.banner.unwell', { role: 'alert' },
+      h('strong', null, 'pricewatch is unwell'), ` since ${new Date(hl.since!).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`,
+      ...hl.details.map((d) => h('div', null, d)),
+      h('div.muted', null, 'Alerts about single listings are held until checks work again. You’ll get an alert when they do.'));
+  }
+  if (bk?.error && route() !== 'alerts') {
+    return h('div.banner.warn', { role: 'status' }, h('strong', null, 'The last backup failed. '), h('a', { href: '#/alerts' }, 'Details'));
+  }
+  return null;
 }
 
 // ---------- sign in ----------
@@ -65,7 +82,9 @@ function renderLogin(message?: string) {
 // ---------- product list ----------
 
 async function load() {
-  [items, groups] = await Promise.all([api.items(SPARK_DAYS), api.groups()]);
+  let st: ServerStatus | null;
+  [items, groups, st] = await Promise.all([api.items(SPARK_DAYS), api.groups(), api.status().catch(() => status)]);
+  status = st;
 }
 
 function renderList() {
@@ -592,8 +611,9 @@ async function renderAlerts() {
   shell(h('p.muted', null, 'Loading…'));
   try {
     const alerts = await api.alerts(100);
-    const ICON: Record<string, string> = { drop: '📉', big_drop: '💸', target: '🎯', back_in_stock: '📦', broken: '⚠️', found: '🔍', test: '🔔' };
-    shell(h('section.alerts', null,
+    const ICON: Record<string, string> = { drop: '📉', big_drop: '💸', target: '🎯', back_in_stock: '📦', broken: '⚠️', found: '🔍', unwell: '🚨', recovered: '✅', backup_failed: '💾', test: '🔔' };
+    status = await api.status().catch(() => status);
+    shell(serverPanel(), h('section.alerts', null,
       h('div.toolbar', null, h('h1', null, 'Recent alerts'), h('span.spacer'),
         h('button', { onclick: async (e: Event) => {
           const b = e.currentTarget as HTMLButtonElement; b.disabled = true;
@@ -606,6 +626,45 @@ async function renderAlerts() {
         h('div.muted', null, `${new Date(a.sentAt).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}${a.delivered ? '' : ` · not delivered yet${a.error ? ` (${a.error})` : ''}`}`))))
         : h('p.muted', null, 'No alerts yet.')));
   } catch (e) { handle(e); }
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' });
+const size = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
+
+/** How the server itself is doing: the watchdog, and backups (with "Back up now"). */
+function serverPanel() {
+  const hl = status?.health;
+  const bk = status?.backup;
+  if (!hl && !bk) return null;
+  const msg = h('div', { role: 'status', 'aria-live': 'polite' });
+  const backupLines = (b: BackupStatus): Node[] => [
+    h('div', null, h('strong', null, 'Last backup: '), b.last ? `${when(b.last.at)} · ${size(b.last.bytes)}` : 'none yet'),
+    b.last ? h('div.muted.mono', null, b.last.file) : null,
+    b.error ? notice('error', h('strong', null, `Failed ${when(b.error.at)}: `), b.error.error) : null,
+    h('div.muted', null, b.enabled ? `Next: ${when(b.nextAt!)} · keeps the newest ${b.keep} in the backups folder` : 'Nightly backups are off (BACKUP_KEEP=0).'),
+  ].filter((n): n is HTMLDivElement => n !== null);
+  const lines = h('div.backup-lines', null, ...(bk ? backupLines(bk) : []));
+  const now = h('button', null, 'Back up now');
+  now.addEventListener('click', async () => {
+    now.disabled = true; now.textContent = 'Backing up…';
+    try {
+      const r = await api.backupNow();
+      status = { ...status!, backup: r.status };
+      lines.replaceChildren(...backupLines(r.status));
+      msg.replaceChildren(notice('ok', `Saved ${r.backup.file}`));
+    } catch (e) {
+      status = await api.status().catch(() => status);
+      if (status?.backup) lines.replaceChildren(...backupLines(status.backup));
+      msg.replaceChildren(notice('error', errText(e)));
+    } finally { now.disabled = false; now.textContent = 'Back up now'; }
+  });
+  return h('section.server-panel', null,
+    h('h1', null, 'Server'),
+    hl ? h('div', null, h('strong', null, 'Checker: '), hl.unwell ? h('span.bad', null, 'unwell (see above)') : 'working normally',
+      hl.checkedAt ? h('span.muted', null, ` · looked ${ago(hl.checkedAt)}`) : null) : null,
+    bk ? lines : null,
+    bk ? h('div.actions', null, now) : null,
+    msg);
 }
 
 // ---------- routing ----------
@@ -634,12 +693,10 @@ async function start() {
   if (!getKey()) { renderLogin(); return; }
   app.replaceChildren(h('p.muted.loading', null, 'Loading…'));
   try {
-    const [st] = await Promise.all([
-      call<{ version: string; config?: { defaultDropThreshold?: number } }>('GET', '/api/status'),
-      load(),
-    ]);
-    version = st.version;
-    defaultThreshold = st.config?.defaultDropThreshold ?? 10;
+    await load();
+    if (!status) status = await api.status();
+    version = status.version;
+    defaultThreshold = status.config?.defaultDropThreshold ?? 10;
     show();
   } catch (e) { handle(e); }
 }

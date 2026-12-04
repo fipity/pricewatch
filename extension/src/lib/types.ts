@@ -72,3 +72,17 @@ export interface ExtractResponse {
     imageUrl?: string; canonicalUrl?: string; gtin?: string; mpn?: string; brand?: string; sku?: string;
   } | null;
 }
+
+// ---- server health and backups (GET /api/status) ----
+export interface Health { unwell: boolean; since: string | null; reasons: ('stale' | 'chromium' | 'failing')[]; details: string[]; checkedAt: string | null }
+export interface BackupStatus {
+  enabled: boolean; keep: number;
+  last: { at: string; file: string; bytes: number } | null;
+  error: { at: string; error: string } | null;
+  nextAt: string | null;
+}
+export interface ServerStatus {
+  ok: boolean; version: string; items: number;
+  config?: { checkIntervalHours: number; defaultDropThreshold: number };
+  health?: Health | null; backup?: BackupStatus | null;
+}
