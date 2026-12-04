@@ -68,3 +68,49 @@ with "how to test".
 8. **Target price alerts.** Migration, API field, alert rule + tests for the edge cases above, extension item settings.
 9. **Sale-pattern history.** Stats module + tests, `GET /api/items/:id/stats` (and in item lists), stats in alerts, popup and history page.
 10. **Web dashboard.** `POST /api/extract`, Vite dashboard served at `/`, shared UI code, Playwright e2e on a phone and desktop viewport, README.
+
+## Round 3 (planned 2026-12-04)
+
+Find the same product at other stores, a checker watchdog, automatic
+backups, and a home-screen app for the dashboard. Same rules: one phase at a
+time, commit and push after each, stop with "how to test".
+
+Why: every live product was tracked at one store, so groups, the cheapest
+badge and multi-store charts never had anything to compare. Finding the other
+listings by hand was the missing step.
+
+### Store search (probed 2026-12-04 from the server, honest profile, one search per store)
+
+| Result | Stores |
+|---|---|
+| Search page loads, the right product is in the results | JB Hi-Fi (name, first result), Officeworks (name, first result), PLE (model number, only result), Myer, Target, Rebel (redirects to a brand page), Anaconda, Costco, Amazon AU (`/dp/` links) |
+| Loads, results need a closer look (drawn by scripts, or my link filter missed them) | Bunnings, The Good Guys, Scorptec, Mwave, Appliances Online, BCF, Supercheap Auto |
+| Wrong search URL guessed (404): find the real one | Centre Com, Umart |
+| Not searched | Blocked stores (no change), and sites read by the generic reader (no known search page) |
+
+No store blocked a search page. Each store still needs its own results reader,
+written and checked against a live search in phase 11.
+
+### Decisions
+
+| Topic | Decision |
+|---|---|
+| Search adapters | Optional `search` on a site extractor: `url(query)` and `results(document)` → `{url, title, priceCents?}[]` (top 10, product URLs only, run through the store's own product-URL gating). Lives in `shared/`, runs in the server's Playwright page like extraction. Scrubbed fixture per store, happy-dom + Chromium parity tests, as for extractors. |
+| Query | Model number (MPN) first, then barcode (GTIN) where the store's search accepts it, then a cleaned title (brand + model words, no colour/size filler). Falls back to the next query when a search finds nothing. |
+| Matching | Search results are scored with the existing `match.ts` rules. The top 2 per store above a threshold are opened with the normal extractor (through the per-domain queue) to read GTIN, MPN, price and stock. Strong: same GTIN or MPN. Possible: similar name and same brand. Price over 2.5× or under 0.4× the product's price is flagged ("maybe an accessory or a bundle"). Variants (size, colour, capacity) in the names are flagged too. |
+| Never automatic | Finding only suggests. The user ticks what to track, and it's added to the same product (group). Nothing is tracked or merged without a tap. |
+| Which stores | The user picks in the find dialog; the default is remembered. First default: every searchable store except ones already in the product. Grouped as PC/tech, electronics/home, outdoor/sport, general (Amazon) so whole sections can be ticked or cleared. |
+| Running it | A find is a background job (a few minutes: one search per store, plus up to 2 product pages per store), through the scheduler's per-domain queue and gaps, so it can't hammer a store or starve scheduled checks. Results are kept in the DB (`find_runs`, `find_results`) so you can leave and come back. One find at a time; a second one queues. |
+| Finished | ntfy (normal priority): "Google TV Streamer 4K: found at 3 other stores, cheapest $149 at Officeworks". Tapping opens the results on the dashboard. Needs a new optional `PUBLIC_URL` (the dashboard address) in `.env`; without it, no tap link. |
+| Where | Dashboard: "Find at other stores" on a product card, results view with tick boxes. Extension popup: the same button opens that dashboard page. No re-searching on a schedule this round. |
+| Watchdog | Runs every 15 min inside the server. "pricewatch is unwell" (high priority, once) when: no successful check for 12 h while items are due, Chromium fails to start, or ≥ 80 % of the last 6 h's checks failed across 3 or more stores. Per-item "broken" alerts are held while it's unwell (one alert, not nine). "pricewatch is working again" when checks recover. State on `/api/status` and a dashboard banner. |
+| Not covered | If the pricewatch container itself is down, nothing inside it can alert. Docker restarts it (`restart: unless-stopped`, healthcheck). An outside uptime check is left out on purpose. |
+| Backups | Nightly at 03:30 (Australia/Sydney) using `node:sqlite` `backup()`, the same safe copy as `scripts/backup.sh`. Written to `/backups`, mounted from `./backups` on the host (gitignored). Keep the newest 14 (`BACKUP_KEEP`). A failed backup sends an alert. Last backup time on `/api/status` and the Alerts tab. `scripts/backup.sh` stays for manual copies. |
+| Home-screen app | `manifest.webmanifest` (name, `display: standalone`, `start_url /`, theme colours for light and dark), PNG icons 192/512 plus a maskable one, made from `icon.svg` and committed. No service worker (no offline mode: offline shows the "Couldn't reach pricewatch" screen). Works from the Tailscale `https://` address; the LAN `http://` address can't be installed (browsers need https), and the README says so. `<meta name="theme-color">`, `apple-touch-icon` for iPhones. |
+
+### Phases
+
+11. **Store search adapters.** Search for the 18 supported stores where it works (real search URLs for Centre Com and Umart; a results reader per store), product-URL gating on results, scrubbed fixtures, tests. Stores whose search can't be read reliably are listed as "not searchable" instead of guessed.
+12. **Find at other stores.** Query building, scoring and confirm-by-extraction, background find jobs on the domain queue, `find_runs`/`find_results` (migration 4), API (`POST /api/groups/:id/find`, `GET /api/finds/:id`), dashboard find dialog and results with tick boxes, popup button, ntfy "found" alert with `PUBLIC_URL`. Unit tests for scoring and flags; e2e with fake store pages.
+13. **Watchdog and automatic backups.** Health rules and alerts, held broken-alerts, `/api/status` health, dashboard banner; nightly backups with rotation, `./backups` mount, failure alert, README restore steps. Tests with a fake clock.
+14. **Home-screen app.** Manifest, icons, meta tags, a test that the manifest and icons are served, README. Checked on Android over the Tailscale address.
