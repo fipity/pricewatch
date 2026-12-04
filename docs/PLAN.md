@@ -118,3 +118,39 @@ Guys `/search?q=`, Appliances Online `/search/<words>/`. See PROGRESS.md.
 12. **Find at other stores.** Query building, scoring and confirm-by-extraction, background find jobs on the domain queue, `find_runs`/`find_results` (migration 4), API (`POST /api/groups/:id/find`, `GET /api/finds/:id`), dashboard find dialog and results with tick boxes, popup button, ntfy "found" alert with `PUBLIC_URL`. Unit tests for scoring and flags; e2e with fake store pages.
 13. **Watchdog and automatic backups.** Health rules and alerts, held broken-alerts, `/api/status` health, dashboard banner; nightly backups with rotation, `./backups` mount, failure alert, README restore steps. Tests with a fake clock.
 14. **Home-screen app.** Manifest, icons, meta tags, a test that the manifest and icons are served, README. Checked on Android over the Tailscale address.
+
+## Round 4 (planned 2026-12-05)
+
+Keep the extension current without anyone remembering to, let ordinary
+browsing feed prices in (including stores that block the server), and make
+the data say more: price-match hints, re-finding other stores on a schedule,
+a weekly summary, sale-season predictions, and the health warning in the
+popup. Same rules: one phase at a time, commit and push after each, stop
+with "how to test".
+
+Why: the laptop's extension was stale during phase 7 testing (the rsync pull
+is easy to forget), eight big stores can't be checked by the server at all,
+and finds and history are only looked at when someone opens the dashboard.
+
+### Decisions
+
+| Topic | Decision |
+|---|---|
+| Extension updates | Chosen by the user (2026-12-05): a laptop helper. The server image builds the extension and serves it at `/extension/build.json` (build id, version, sha256, size) and `/extension/pricewatch-extension.tar.gz`, open without the API key (it's the public repo's code, nothing secret). A one-time installer (`/extension/install.sh`, also in the repo) puts `pricewatch-extension-update` in `~/.local/bin` with a systemd **user** timer (every 15 min and at login; no root): it downloads a new build, checks its sha256, unpacks beside the folder and swaps it in. The extension (new background service worker) re-reads its own `build.json` from disk every 15 min (`chrome.alarms`) and calls `chrome.runtime.reload()` when the build id changed. Same unpacked folder, same extension ID, settings kept. The build id is baked into the bundle at build time. Brave's native update (signed CRX + policy) was rejected: the old private key wasn't kept, so it would mean a new ID. |
+| Out of date | The popup compares its build with the server's. Behind for more than an hour: "Your extension is out of date: is the updater running?" with the install command. So a broken helper is noticed too. |
+| Popup health | The popup shows the watchdog's "pricewatch is unwell" (red, with the reason) and a failed last backup (yellow), like the dashboard. |
+| Browsing updates | When you open a tracked product page in Brave, the extension reads it with the same extractor and sends what it saw (`POST /api/items/:id/observe`). Needs host permission for those stores: asked per store from the popup/options ("Let pricewatch read prices on the stores you track"), never all sites. Recorded as price history with source `browse` (counted in stats and charts like server checks). Alerts: a drop seen while browsing alerts like a server-seen drop, so the next server check doesn't alert it again (same dedupe). At most one observation per item per 10 minutes. |
+| Browse-only stores | Listings at stores that block the server (Harvey Norman, Kogan, Dick Smith, eBay, Catch, Big W, Bing Lee, Kmart: the list from round 2) can now be added from the extension, as **browse-only**: no server checks (so no "broken" alerts or failed checks), prices only from your visits. The listing shows "updated when you visit · last seen 3 days ago". Any listing can be switched to browse-only by hand. |
+| Price-match hints | A table of AU stores' price-match / price-beat policies (which stores, how much, conditions such as "in stock, identical item, not marketplace sellers"), each with its source page and the date checked; researched from the stores' own policy pages, not guessed. A product's listing shows "Officeworks beats this by 5%: show them $149 at JB Hi-Fi" when a competitor in the same product is cheaper, in stock, and passes the policy's rules. Drop and target alerts add the line when it applies. Policies change: the table carries a checked date and the README says it's a hint, not a promise. |
+| Automatic re-search | Every 30 days (`FIND_EVERY_DAYS`, 0 = off) each product is searched again at the stores it isn't at, with the remembered store ticks. At most one automatic find per night, between 01:00 and 05:00 local, oldest first, through the usual queue. Alert only when something new turns up ("Found at 2 more stores"); a quiet re-search leaves just the results page. A product can opt out ("Don't search again automatically"). |
+| Weekly summary | Sunday 18:00 local (`SUMMARY_DAY`, `SUMMARY_TIME`, `SUMMARY=off`). One normal-priority ntfy alert: what's at its lowest (90 days / since tracking), drops this week, what's back in stock, listings failing, new finds, and the health line. Tap opens a summary page on the dashboard (`#/summary`, also reachable any time). Skipped when there's nothing to say. |
+| Sale-season predictions | From each listing's own history only: once it has at least a year of history, or has dropped at the same time of year twice, "usually cheaper in late November" (and which event: Click Frenzy, Black Friday, Boxing Day, EOFY in June, Amazon Prime Day in July, from a dated calendar). Shown in the stats and the weekly summary when an event is within 3 weeks. Until there's enough history, nothing is claimed (no generic "Black Friday is coming" filler). Most listings will say nothing for months: that's expected. |
+
+### Phases
+
+15. **Extension updates and popup health.** Extension built into the server image, `/extension/*` endpoints, packing with a build id, laptop installer and updater (user timer), background worker that reloads on a new build, popup out-of-date notice, popup health and backup banners. Tests: packing and endpoints, the updater script against a local server (download, sha256 mismatch refused, swap), the reload rule, popup banners.
+16. **Price updates from your own browsing.** Per-store permission flow, observe endpoint (migration 5: browse-only flag, source `browse`), stats/charts counting browse points, browse-only listings and blocked stores, dedupe with server alerts. Tests with fake pages in the extension e2e.
+17. **Price-match hints.** Policy research from the stores' own pages (dated, linked), the rules, hints on listings, in alerts and on the dashboard.
+18. **Automatic re-search.** Scheduler for finds (night window, one per night, oldest first), opt-out per product, "new stores found" alert only on news.
+19. **Weekly summary.** Content rules, schedule, ntfy alert, `#/summary` page.
+20. **Sale-season predictions.** Event calendar, per-listing seasonal detection with the history thresholds, stats/summary lines. Tests with synthetic multi-year histories.
