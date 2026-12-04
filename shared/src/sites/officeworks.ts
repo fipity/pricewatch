@@ -13,6 +13,7 @@ export const officeworks: Extractor = {
   matches: (url) => hostIs(url, 'officeworks.com.au'),
   isProductUrl: (url) => url.pathname.includes('/p/'),
   search: cardSearch({
+    gtin: true, // a barcode search finds the product (checked 2026-12-04)
     url: (s) => `https://www.officeworks.com.au/shop/officeworks/search?q=${q(s)}`,
     cards: '[data-ref^="product-tile-"]',
     title: '[data-ref^="product-name-"]',

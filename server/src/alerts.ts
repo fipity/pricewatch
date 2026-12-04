@@ -5,7 +5,7 @@ import type { ItemRow, Repo } from './repo.ts';
 import type { CheckEvent } from './record.ts';
 import { priceStats } from './stats.ts';
 
-export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'broken' | 'test';
+export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'broken' | 'found' | 'test';
 
 export interface Alert {
   kind: AlertKind;
@@ -141,7 +141,7 @@ export function ntfySender(cfg: Config): Sender {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         topic: cfg.NTFY_TOPIC, title: a.title, message: a.message, priority: PRIORITY_NUM[a.priority], tags: a.tags,
-        ...(a.url && { click: a.url, actions: [{ action: 'view', label: 'Open product', url: a.url, clear: true }] }),
+        ...(a.url && { click: a.url, actions: [{ action: 'view', label: a.kind === 'found' ? 'Open results' : 'Open product', url: a.url, clear: true }] }),
       }),
       signal: AbortSignal.timeout(10_000),
     });

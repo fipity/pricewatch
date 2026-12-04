@@ -36,6 +36,12 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
   - When you add a page, pricewatch suggests the product you already track at another store. It matches by barcode, then model number, then similar name.
   - Merge, move or separate listings by hand.
   - The popup shows the cheapest store for each product.
+- **Find at other stores:**
+  - For a product you track at one store, pricewatch searches the others for it: by model number first, then barcode (at the stores whose search takes one), then a cleaned-up name.
+  - The best matches are opened to read their barcode, model number, price and stock. Each is marked **Same barcode**, **Same model number** or **Similar name** (same brand). Far-off prices ("an accessory or a bundle?"), other sizes or colours, ex-demo or refurbished listings, and pages that wouldn't open are flagged.
+  - You pick the stores (whole sections at once); unticked stores stay unticked next time.
+  - It runs in the background, usually for 5 to 15 minutes, through the same per-store queue and gaps as the checks (a store needing several page loads waits a minute between them), and sends an alert when done: "At 3 other stores, cheapest $149 at Officeworks".
+  - It only suggests. Nothing is tracked until you tick results and press **Track**.
 - **History chart:**
   - Stepped lines, one per store, with gaps while a store is out of stock.
   - Hover to see every store's price that day, cheapest first.
@@ -96,6 +102,7 @@ That gives you `https://<host>.<tailnet>.ts.net` for the extension and `https://
 - Remove them with `sudo tailscale serve reset`.
 - HTTPS certificates need to be enabled for the tailnet: admin console → DNS → *Enable HTTPS*.
 - Set `NTFY_BASE_URL` in `.env` to the ntfy address, so links in the ntfy web app are right.
+- Set `PUBLIC_URL` in `.env` to the pricewatch address (`https://<host>.<tailnet>.ts.net`), so tapping a "found at other stores" alert opens the results. Without it the alert still arrives, with no link.
 
 Use the Tailscale addresses on your laptop and phone; they work at home and away. LAN addresses (`http://<LAN IP>:8096`) only work at home.
 
@@ -131,6 +138,7 @@ To update: replace the folder's contents and click ↻ on the extension card. Th
 Open the server's address in any browser: the Tailscale `https://…ts.net` address (best on a phone), or `http://<LAN IP>:8096`. Enter the `API_KEY` once. It's kept in that browser's local storage, and **Sign out** removes it.
 
 - **Products:** each product with its stores, cheapest first, the price, was price, stock, target, a sparkline and the "Lowest in 90 days" note. Search by name or store. Tap a store to change its alerts and target, see its price pattern, check it now, open its history chart, pause it or delete it. **Edit product** renames a product or merges another one into it. A store's **Same product as… / Move** puts it with another product, and **Separate** makes it its own product again. Stores of one product share one history graph.
+- **Find at other stores** (on each product): pick stores, then watch the results come in. Leave and come back any time: the product card shows "Searching other stores…" and then "Found at other stores (3)". Tick the listings that really are this product and press **Track**; they join the product with the usual alert settings. The extension popup's **Find at other stores** button opens this page (sign in to the dashboard once in that browser).
 - **Compare:** tick any products (up to 8 store lines) and see them on one chart, even if they aren't the same item. Switch the chart to **% change** when prices are far apart: each line then starts at 0% at its first price in the range.
 - **Add:** paste a product link. The server loads the page in its own browser and shows what it found (price, stock, store, and a matching product you already track). You confirm, as in the extension. Stores that block the server (see [Stores](#stores)) can't be added this way or any other.
 - **Alerts:** the last 100 alerts, and a test button.
@@ -182,7 +190,7 @@ Settings live in `.env`; see [`.env.example`](.env.example) for every option. Af
 
 A store's own extractor gives its proper name, the "was" price or RRP where the page shows one, and rejects category, listing and bundle pages that the generic heuristics would otherwise read as a product. The price tracked is the one everyone pays: member and club prices (Rebel, Anaconda) are ignored. Costco prices are shown without logging in; the discounted "Your Price" is tracked, with the "Online Price" as the was-price. Myer pages with sizes report the default size's price.
 
-**Search.** Every store above except Mwave has a search reader, used to find a product you track at other stores. It reads the store's normal search results page in the server's browser: product name, price, and the model number where the page shows it. Sponsored results are skipped, and only links to the store's own product pages are kept (no categories, brands or services). Mwave's results page draws nothing for the server, so Mwave isn't searched. Try a store's search from the command line:
+**Search.** Every store above except Mwave has a search reader, used to find a product you track at other stores. It reads the store's normal search results page in the server's browser: product name, price, and the model number where the page shows it. Sponsored results are skipped, and only links to the store's own product pages are kept (no categories, brands or services). Mwave's results page draws nothing for the server, so Mwave isn't searched. Barcode searches are only used where one was checked to work: JB Hi-Fi, Officeworks and Umart (checked 2026-12-04). Try a store's search from the command line:
 
 ```sh
 ./dev.sh search jbhifi "Google TV Streamer 4K"

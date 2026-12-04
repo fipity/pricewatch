@@ -21,6 +21,12 @@ const schema = z.object({
   DEBUG: z.enum(['0', '1']).default('0'),
   /** The built web dashboard (web/dist), served at /. Missing directory = no dashboard. */
   WEB_DIR: z.string().default(new URL('../../web/dist', import.meta.url).pathname),
+  /**
+   * The dashboard's address as your phone reaches it (e.g. the Tailscale https
+   * one). Optional: alerts that open the dashboard (a finished find) get a tap
+   * link only when it's set.
+   */
+  PUBLIC_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().refine((u) => /^https?:\/\//i.test(u), 'http(s) URL only').optional()),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
 

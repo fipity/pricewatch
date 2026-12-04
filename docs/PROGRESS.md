@@ -435,3 +435,88 @@ store", "nearest", "deliver to", lat/long, local suburb names): nothing.
 
 **Not yet.** Nothing calls search on the server; finding other stores for a
 product (query building, matching, the dashboard) is phase 12.
+
+## Phase 12: find at other stores (done 2026-12-04)
+
+**Built.**
+- `server/src/find.ts` (pure): store sections (PC and tech, electronics and
+  home, outdoor and sport, general), default ticks (every searchable store
+  minus the ones unticked last time, minus the ones the product is already
+  at), the product profile (barcodes, model numbers, brand, cheapest in-stock
+  price), queries (model number, then barcode where the store's search takes
+  one, then a cleaned title: text before " - ", no brackets or colours, brand
+  first, 7 words), scoring and judging, the alert text.
+- Matching: `scoreCandidate` reuses `match.ts` (barcode 1, model number 0.95
+  in either field or title, else name similarity). `nameSimilarity` is the old
+  `titleSimilarity` without its size veto, so variants are flagged instead of
+  hidden. Results scoring 0.45+ are opened (2 per query, 3 per store at most).
+  Strong = same barcode or model number. Possible = similar name (0.55+) and
+  same brand (first word of the brand, or ours in their title). A different
+  barcode on both sides rules out a name match. Flags: price over 2.5x or
+  under 0.4x the product's price, variant (size/capacity/colour), not_new
+  (ex-demo, refurbished, renewed, used, open box), unconfirmed (page wouldn't
+  open, so it's the search card's word).
+- Barcode search: added `search.gtin` only where one live search with a real
+  barcode found the product: JB Hi-Fi, Officeworks, Umart. Good Guys, Amazon,
+  Myer, Target, Costco, Appliances Online, Centre Com (which sells the
+  product), Scorptec and PLE found nothing; left off.
+- `searchUrl` (checker): loads a search page the way `tools/search-store.mjs`
+  was checked (network idle, settle, scroll through, read; one more read 4 s
+  later if empty), `looksBlocked` for blocks, and a full extraction when the
+  search jumped to a product page (no second load needed).
+- `server/src/finder.ts`: the background job. One find at a time (a second
+  queues; a second one for the same product returns the first). Stores are
+  visited round robin, one page load at a time, through
+  `Scheduler.tryAcquire(domain)`: within CHECK_CONCURRENCY, nothing else on
+  that domain, its gap since the last hit, and no slot while a scheduled
+  check is due and could start. Per store: search with the next query, open
+  the best results, keep matches; no match moves on to the next query. A
+  blocked or failed search ends that store. Restart: running finds go back to
+  queued and stores already finished are kept. Cancel. Deleting or merging
+  the product deletes its finds (cascade).
+- Migration 4: `find_runs`, `find_stores`, `find_results` (what the page
+  said, so tracking needs no new load). `settings.find.off` remembers stores
+  left unticked.
+- API: `GET/POST /api/groups/:id/find` (choices + latest; start, 202),
+  `GET /api/finds/:id`, `POST /api/finds/:id/cancel`,
+  `POST /api/finds/:id/track {resultIds}` (adds listings to the product with
+  default alert settings, first price as an unalerted history point; already
+  tracked pages skipped). Groups carry `lastFind {id, status, found}`.
+- Alert kind `found` (normal priority, dedupe `find:<run>`): "At 3 other
+  stores, cheapest $X at Y" (cheapest among unflagged listings, same barcode
+  or model number first), how many are exact, stores that couldn't be
+  searched. ntfy button "Open results". Tap link `PUBLIC_URL/#/find/<id>`
+  only when the new optional `PUBLIC_URL` is set.
+- Dashboard: "Find at other stores" on each product card (then "Searching
+  other stores…" / "Found at other stores (n)"), store picker with section
+  tick-all, results page polling every 3 s (progress bar, tick boxes, match
+  badge, flags, Open page, per-store status, Stop searching), Track ticked.
+  Alerts tab links found alerts to the results. Popup: the same button opens
+  the dashboard page.
+
+**Found on the way.** The job loop never started after a restart: with
+nothing to do at boot, the async loop finished (and cleared its handle)
+before the handle was assigned, so `kick()` thought it was still running.
+Now the handle is cleared in `.finally()`, with a regression test.
+
+**Live check (2026-12-04).** Samsung S70H monitor (tracked at Centre Com) at
+Scorptec, Umart, PLE, JB Hi-Fi, Officeworks: 16 page loads, 9.5 minutes.
+Scorptec's model-number search opened the product page (same barcode);
+Umart and PLE same model number; PLE's ex-demo unit and Umart's 32" model as
+possible (the 32" flagged as a variant); JB's S8 monitors opened and turned
+down; Officeworks nothing. Alert delivered with the tap link. It showed two
+fixes, both made: the ex-demo unit was the alert's "cheapest" (now flagged
+not_new and left out of "cheapest"), and "a few minutes" was optimistic (a
+store needing 6 loads waits a minute between each; the UI now says 5 to 15
+minutes).
+
+**Tests.** `find.test.ts` (sections, defaults, queries, scoring, brands,
+variants, flags, alert text), `finder.test.ts` with fake store pages (full
+run, query fallback, landed-on-product, unconfirmed, already tracked,
+queueing, cancel, restart, delete mid-find, tracking, remembered choices),
+scheduler slots, API flow, Chromium `searchUrl` against the saved Officeworks
+results page, a redirect-to-product and a block, web e2e (picker, sections,
+results, track, card link). 239 shared, 119 server, 8 extension, 6 web.
+
+**Not yet.** No re-searching on a schedule. Results from a find before the
+not_new flag existed keep their old flags (search again to refresh).

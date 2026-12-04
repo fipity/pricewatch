@@ -47,7 +47,11 @@ export function specConflict(a: string, b: string) {
  * counting double. Conflicting sizes or capacities make it 0: a different variant.
  */
 export function titleSimilarity(a: string, b: string): number {
-  if (specConflict(a, b)) return 0;
+  return specConflict(a, b) ? 0 : nameSimilarity(a, b);
+}
+
+/** The same score without the variant veto: finding other stores flags variants instead of hiding them. */
+export function nameSimilarity(a: string, b: string): number {
   const A = tokens(a), B = tokens(b);
   const w = (t: string) => (/\d/.test(t) ? 2 : 1);
   let inter = 0, total = 0;
@@ -86,6 +90,6 @@ export function suggestGroups(c: Candidate, groups: GroupRow[], itemsByGroup: Ma
 }
 
 /** Title tokens normalised like model numbers, for spotting an MPN inside a title. */
-function tokensNorm(title: string): Set<string> {
+export function tokensNorm(title: string): Set<string> {
   return new Set(title.toUpperCase().split(/[\s,()/|]+/).map((t) => t.replace(/[^A-Z0-9]/g, '')).filter((t) => t.length >= 4));
 }

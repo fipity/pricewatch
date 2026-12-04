@@ -125,3 +125,37 @@ ul.alert-list li.high .alert-title { font-weight: 700; }
   .tabs { order: 3; flex-basis: 100%; }
   .settings { grid-template-columns: 1fr auto; }
 }
+
+/* ---------- find at other stores ---------- */
+.find-link { font-size: 13px; }
+.find-link.busy { color: var(--text-secondary); }
+.find-link.found { font-weight: 600; color: var(--good); }
+.find-view { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
+.find-view > p { margin: 0; }
+form.find-start { display: grid; gap: 10px; }
+.store-section { border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px 10px; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.store-section legend { font-weight: 600; padding: 0 4px; }
+.store-section legend label, .store-choice { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; }
+.store-choice { min-width: 150px; }
+.find-status { display: flex; gap: 10px; align-items: center; color: var(--text-secondary); }
+.find-status progress { flex: 0 1 200px; }
+form.found { display: grid; gap: 10px; }
+ul.found-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; }
+li.found { display: flex; gap: 8px; align-items: flex-start; padding: 10px; }
+li.found + li.found { border-top: 1px solid var(--border); }
+.found-row { display: flex; gap: 10px; align-items: flex-start; flex: 1; min-width: 0; cursor: pointer; }
+.found-row input { margin-top: 4px; }
+.found-row img, .found-row .noimg { width: 44px; height: 44px; object-fit: contain; border-radius: 6px; background: #fff; flex: none; }
+.found-main { display: grid; gap: 3px; min-width: 0; }
+.found-top { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.found-title { font-size: 13px; overflow-wrap: anywhere; }
+.flag { font-size: 12px; color: var(--bad); }
+.found-open { font-size: 13px; white-space: nowrap; padding-top: 2px; }
+.badge.match.strong { background: var(--good-bg); color: var(--good); }
+.badge.match.possible { background: var(--surface-3); color: var(--text-secondary); }
+.find-stores summary { cursor: pointer; color: var(--text-secondary); }
+.find-stores ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; font-size: 13px; }
+.store-line { display: flex; gap: 8px; }
+.store-line .store { min-width: 130px; font-weight: 600; }
+.store-line.failed .muted { color: var(--bad); }
+.store-line.done .muted { color: var(--good); }

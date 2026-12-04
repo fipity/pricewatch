@@ -67,3 +67,32 @@ describe('Scheduler', () => {
     expect(s.tick()).toEqual([]);
   });
 });
+
+describe('Scheduler slots for background finds', () => {
+  test('within concurrency, one per domain, the gap after release, due checks first while running', async () => {
+    const { s } = setup();
+    const r1 = s.tryAcquire('officeworks.com.au')!;
+    expect(r1).toBeTypeOf('function');
+    expect(s.tryAcquire('amazon.com.au')).toBeNull(); // CHECK_CONCURRENCY 1
+    r1(); r1(); // releasing twice is harmless
+    expect(s.stats.running).toBe(0);
+    expect(s.tryAcquire('officeworks.com.au')).toBeNull(); // its gap
+    expect(s.tryAcquire('officeworks.com.au', new Date(Date.now() + 61_000))).not.toBeNull();
+  });
+  test('a due check that could start goes before a find; with the scheduler off, finds still run', async () => {
+    const { repo, s } = setup();
+    repo.createItem(newItem({ url: 'https://www.jbhifi.com.au/products/a' }), new Date(Date.now() - 60_000));
+    expect(s.tryAcquire('amazon.com.au')).not.toBeNull(); // scheduler not started: due items don't hold finds back
+  });
+  test('started scheduler: due item first', async () => {
+    const { repo, s, pending } = setup({ CHECK_CONCURRENCY: '2' });
+    repo.createItem(newItem({ url: 'https://www.jbhifi.com.au/products/a' }), new Date(Date.now() + 3_600_000));
+    s.start(); // ticks once: nothing due yet
+    repo.db.prepare("UPDATE items SET next_check_at = '2000-01-01T00:00:00.000Z'").run();
+    expect(s.tryAcquire('amazon.com.au')).toBeNull();
+    expect(s.tick()).toEqual([1]);
+    expect(s.tryAcquire('amazon.com.au')).not.toBeNull(); // the due one is running now
+    pending.forEach((r) => r(ok({ priceCents: 1 })));
+    await s.stop();
+  });
+});

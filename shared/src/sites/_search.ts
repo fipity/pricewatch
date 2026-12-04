@@ -21,6 +21,8 @@ export interface CardSearchOptions {
   sponsored?: string;
   /** Product-URL test used to pick the card's link (the extractor's `isProductUrl`). */
   isProductUrl: (url: URL) => boolean;
+  /** The store's search finds products by barcode (checked live, not assumed). */
+  gtin?: boolean;
 }
 
 const pick = (card: Element, p: Pick_ | undefined) =>
@@ -37,6 +39,7 @@ const priceIn = (card: Element, p: CardSearchOptions['price']) => {
 export function cardSearch(o: CardSearchOptions): StoreSearch {
   return {
     url: o.url,
+    gtin: o.gtin,
     cardSelector: typeof o.cards === 'string' ? o.cards : undefined,
     results(doc, page) {
       const cards = typeof o.cards === 'function' ? o.cards(doc) : [...doc.querySelectorAll(o.cards)];

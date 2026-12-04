@@ -275,3 +275,66 @@ describe('web dashboard files', () => {
     expect((await none.inject('/')).statusCode).toBe(404);
   });
 });
+
+describe('find at other stores', () => {
+  test('choices, start (202), poll, track, cancel; 503 without a finder', async () => {
+    const { Finder } = await import('../src/finder.ts');
+    const { Scheduler: S } = await import('../src/scheduler.ts');
+    const fcfg = { ...cfg, DOMAIN_GAP_SECONDS: 0 };
+    const alerter = new Alerter(repo, fcfg, async (a) => { sent.push(a); }, silentLog);
+    const sched = new S(repo, fcfg, async () => ok({}), silentLog);
+    const url = 'https://www.officeworks.com.au/shop/officeworks/p/google-tv-streamer-4k-porcelain-gotvs4kp';
+    const finder = new Finder({
+      repo, cfg: fcfg, log: silentLog, pollMs: 2, alerter: () => alerter, acquire: (d) => sched.tryAcquire(d),
+      search: async (u) => ({ status: 'ok', durationMs: 1, outcome: { ok: true, extractor: 'x', store: 'x', landedOnProduct: false, results: u.includes('officeworks') ? [{ url, title: 'Google TV Streamer 4K Porcelain', priceCents: 14900 }] : [] } }),
+      check: async () => ok({ title: 'Google TV Streamer 4K Porcelain', priceCents: 14900, gtin: '810037291247', canonicalUrl: url }),
+    });
+    const fapp = buildApp({ cfg, repo, scheduler: () => sched, alerter: () => alerter, finder: () => finder });
+    const item = (await fapp.inject({ method: 'POST', url: '/api/items', headers: auth, payload: jb })).json().item;
+    const g = item.groupId;
+
+    expect((await app.inject({ url: `/api/groups/${g}/find`, headers: auth })).statusCode).toBe(503);
+    const choices = (await fapp.inject({ url: `/api/groups/${g}/find`, headers: auth })).json();
+    expect(choices.last).toBeNull();
+    expect(choices.sections.flatMap((s: any) => s.stores).find((s: any) => s.id === 'jbhifi')).toEqual({ id: 'jbhifi', name: 'JB Hi-Fi', inGroup: true, checked: false });
+
+    expect((await fapp.inject({ method: 'POST', url: `/api/groups/${g}/find`, headers: auth, payload: { stores: [] } })).statusCode).toBe(400);
+    expect((await fapp.inject({ method: 'POST', url: `/api/groups/${g}/find`, headers: auth, payload: { stores: ['mwave'] } })).statusCode).toBe(400);
+    expect((await fapp.inject({ method: 'POST', url: '/api/groups/999/find', headers: auth, payload: { stores: ['officeworks'] } })).statusCode).toBe(404);
+    const started = await fapp.inject({ method: 'POST', url: `/api/groups/${g}/find`, headers: auth, payload: { stores: ['officeworks', 'goodguys'] } });
+    expect(started.statusCode).toBe(202);
+    const id = started.json().find.id;
+    await finder.idle();
+    const f = (await fapp.inject({ url: `/api/finds/${id}`, headers: auth })).json().find;
+    expect(f).toMatchObject({ groupId: g, groupName: 'Google TV Streamer 4K', status: 'done', progress: { done: 2, total: 2 } });
+    expect(f.results).toEqual([expect.objectContaining({ store: 'Officeworks', match: 'strong', reason: 'gtin', priceCents: 14900, trackedItemId: null })]);
+    expect((await fapp.inject({ url: '/api/groups', headers: auth })).json().groups[0].lastFind).toMatchObject({ id, status: 'done', found: 1 });
+
+    const t = await fapp.inject({ method: 'POST', url: `/api/finds/${id}/track`, headers: auth, payload: { resultIds: [f.results[0].id] } });
+    expect(t.statusCode).toBe(200);
+    expect(t.json()).toMatchObject({ skipped: 0, added: [{ store: 'Officeworks', groupId: g, url }], group: { id: g } });
+    expect(t.json().group.items).toHaveLength(2);
+    expect(t.json().find.results[0].trackedHere).toBe(true);
+
+    expect((await fapp.inject({ method: 'POST', url: `/api/finds/${id}/cancel`, headers: auth })).json().find.status).toBe('done'); // too late: no change
+    expect((await fapp.inject({ url: '/api/finds/999', headers: auth })).statusCode).toBe(404);
+    expect((await fapp.inject({ method: 'POST', url: '/api/finds/999/track', headers: auth, payload: { resultIds: [1] } })).statusCode).toBe(404);
+
+    // Deleting the product (all its stores) takes the find with it: no foreign-key error.
+    for (const it of t.json().group.items) expect((await fapp.inject({ method: 'DELETE', url: `/api/items/${it.id}`, headers: auth })).statusCode).toBe(204);
+    expect((await fapp.inject({ url: `/api/finds/${id}`, headers: auth })).statusCode).toBe(404);
+  });
+
+  test('merging away a product that has a find works', async () => {
+    const { Finder } = await import('../src/finder.ts');
+    const a = (await add(jb)).json().item;
+    const b = (await add({ ...jb, url: 'https://www.officeworks.com.au/shop/officeworks/p/x', title: 'Streamer' })).json().item;
+    const finder = new Finder({ repo, cfg, log: silentLog, pollMs: 2, alerter: () => { throw new Error('no'); }, acquire: () => null, search: async () => { throw new Error('no'); }, check: async () => ok({}) });
+    const runId = finder.start(b.groupId, ['amazon-au']);
+    finder.cancel(runId);
+    await finder.idle();
+    const r = await app.inject({ method: 'POST', url: `/api/groups/${a.groupId}/merge`, headers: auth, payload: { fromGroupId: b.groupId } });
+    expect(r.statusCode).toBe(200);
+    expect(finder.get(runId)).toBeUndefined();
+  });
+});

@@ -8,7 +8,7 @@ import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
 import { clickable, problemLine, productImg, stockBadge, targetBadge, targetInput } from '../../extension/src/lib/bits.ts';
-import type { ExtractResponse, Group, Item, Suggestion } from '../../extension/src/lib/types.ts';
+import type { ExtractResponse, Find, FindResult, FindStore, Group, Item, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
 const app = document.getElementById('app')!;
@@ -104,13 +104,22 @@ function productCard(g: Group, its: Item[]) {
         h('div.meta', null,
           cheapest.priceCents !== null ? h('span', null, its.length > 1 ? 'from ' : '', h('strong.price', null, money(cheapest.priceCents, cheapest.currency)), its.length > 1 ? ` at ${cheapest.store}` : '') : h('span', null, 'Checking…'),
           its.length > 1 ? h('span.muted', null, `· ${its.length} stores`) : null,
-          h('button.link.edit-product', { 'aria-expanded': String(openGroupId === g.id), onclick: () => { openGroupId = openGroupId === g.id ? null : g.id; renderList(); } }, openGroupId === g.id ? 'Close' : 'Edit product')),
+          h('button.link.edit-product', { 'aria-expanded': String(openGroupId === g.id), onclick: () => { openGroupId = openGroupId === g.id ? null : g.id; renderList(); } }, openGroupId === g.id ? 'Close' : 'Edit product'),
+          findLink(g)),
       ),
       h('a.spark-link', { href: historyHref(g.id, cheapest.id), title: 'Price history', 'aria-label': `Price history for ${g.name}` }, sparkline(cheapest.spark ?? [], { days: SPARK_DAYS, width: 120, height: 34 })),
     ),
     openGroupId === g.id ? groupPanel(g) : null,
     h('ul.listings', { 'aria-label': `Stores for ${g.name}` }, ...sorted.map((it) => listing(it, g, its.length, its.length > 1 && it.id === g.cheapestItemId))),
   );
+}
+
+/** "Find at other stores", or how the product's latest find is going. */
+function findLink(g: Group) {
+  const f = g.lastFind;
+  if (f && (f.status === 'queued' || f.status === 'running')) return h('a.find-link.busy', { href: `#/find/${f.id}` }, 'Searching other stores…');
+  if (f && f.status === 'done' && f.found) return h('a.find-link.found', { href: `#/find/${f.id}` }, `Found at other stores (${f.found})`);
+  return h('a.find-link', { href: `#/find?group=${g.id}` }, 'Find at other stores');
 }
 
 function listing(it: Item, g: Group, groupSize: number, isCheapest: boolean) {
@@ -237,6 +246,7 @@ function groupPanel(g: Group) {
   });
   return h('div.group-panel', null,
     h('div.picker', null, name, rename),
+    g.lastFind ? h('div.actions', null, h('a.button', { href: `#/find?group=${g.id}` }, 'Search other stores again')) : null,
     merge,
     merge ? h('div.muted', null, 'Merging moves its stores here, keeping this name. Undo with Separate on a store.') : null,
     msg);
@@ -383,13 +393,187 @@ function renderCompare() {
       h('button', { onclick: () => { saved.clear(); for (const b of boxes) b.box.checked = false; sync(); } }, 'Clear'), go)));
 }
 
+// ---------- find at other stores ----------
+
+const QUERY_LABEL = { mpn: 'model number', gtin: 'barcode', title: 'name' } as const;
+const REASON_LABEL = { gtin: 'Same barcode', mpn: 'Same model number', title: 'Similar name' } as const;
+const FLAG_LABEL = {
+  price_far: 'Price far off: an accessory or a bundle?',
+  variant: 'Different size or colour?',
+  not_new: 'Ex-demo, refurbished or used?',
+  unconfirmed: 'Couldn’t open the page: from the search results only',
+} as const;
+
+/** Pick the stores to search for a product, then start the find. */
+async function renderFindStart(groupId: number) {
+  shell(h('p.muted', null, 'Loading…'));
+  let choices: Awaited<ReturnType<typeof api.findChoices>>;
+  try { choices = await api.findChoices(groupId); } catch (e) {
+    if (e instanceof ApiError && e.status === 404) { shell(notice('error', 'That product isn’t tracked any more.'), h('a.button', { href: '#/' }, 'Back to products')); return; }
+    handle(e); return;
+  }
+  const g = groups.find((x) => x.id === groupId);
+  const last = choices.last;
+  const boxes: { id: string; box: HTMLInputElement; section: string }[] = [];
+  const toggles: HTMLInputElement[] = [];
+  const go = h('button.primary', { type: 'submit' }, '');
+  const err = h('div');
+  const sync = () => {
+    const n = boxes.filter((b) => b.box.checked).length;
+    go.textContent = n ? `Search ${n} store${n === 1 ? '' : 's'}` : 'Pick some stores';
+    go.disabled = !n;
+    for (const t of toggles) {
+      const mine = boxes.filter((b) => b.section === t.dataset.section && !b.box.disabled);
+      const on = mine.filter((b) => b.box.checked).length;
+      t.checked = on > 0 && on === mine.length;
+      t.indeterminate = on > 0 && on < mine.length;
+    }
+  };
+  const fieldsets = choices.sections.map((sec) => {
+    const toggle = h('input', { type: 'checkbox', dataset: { section: sec.id }, 'aria-label': `All of ${sec.label}` });
+    toggle.addEventListener('change', () => { for (const b of boxes) if (b.section === sec.id && !b.box.disabled) b.box.checked = toggle.checked; sync(); });
+    toggles.push(toggle);
+    return h('fieldset.store-section', null,
+      h('legend', null, h('label', null, toggle, sec.label)),
+      ...sec.stores.map((st) => {
+        const box = h('input', { type: 'checkbox', checked: st.checked, disabled: st.inGroup, name: 'store', value: st.id, onchange: sync });
+        boxes.push({ id: st.id, box, section: sec.id });
+        return h('label.store-choice', { class: st.inGroup ? 'muted' : '' }, box, st.name, st.inGroup ? ' (tracked)' : '');
+      }));
+  });
+  sync();
+  const busy = last && (last.status === 'queued' || last.status === 'running');
+  shell(h('section.find-view', null,
+    h('h1', null, 'Find at other stores'),
+    g ? h('p', null, h('strong', null, g.name)) : null,
+    busy ? notice('warn', 'Already searching for this product. ', h('a', { href: `#/find/${last!.id}` }, 'See progress')) : null,
+    last && !busy ? h('p.muted', null, `Last searched ${ago(last.finishedAt ?? last.createdAt)}. `, h('a', { href: `#/find/${last.id}` }, 'See those results')) : null,
+    h('form.find-start', { onsubmit: async (e: Event) => {
+      e.preventDefault();
+      go.disabled = true; go.textContent = 'Starting…';
+      try {
+        const f = await api.startFind(groupId, boxes.filter((b) => b.box.checked).map((b) => b.id));
+        await load();
+        location.hash = `#/find/${f.id}`;
+      } catch (x) { err.replaceChildren(notice('error', errText(x))); sync(); }
+    } },
+      ...fieldsets,
+      h('p.muted', null, 'This runs in the background, usually for 5 to 15 minutes (stores are visited politely, a minute apart): one search per store, then the best matches are opened to check their barcode and price. You’ll get an alert when it’s done. Nothing is tracked until you tick it.'),
+      err,
+      h('div.actions', null, h('a.button', { href: '#/' }, 'Cancel'), h('span.spacer'), go))));
+}
+
+/** Ticked results per find, kept while the page refreshes. */
+const ticked = new Map<number, Set<number>>();
+let findTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function renderFind(id: number, again = false) {
+  clearTimeout(findTimer);
+  if (!again) shell(h('p.muted', null, 'Loading…'));
+  let f: Find;
+  try { f = await api.find(id); } catch (e) {
+    if (e instanceof ApiError && e.status === 404) { shell(notice('error', 'That search is gone (its product was deleted or merged).'), h('a.button', { href: '#/' }, 'Back to products')); return; }
+    if (again) { findTimer = setTimeout(() => void renderFind(id, true), 10_000); return; } // a blip while polling: keep the page
+    handle(e); return;
+  }
+  if (route() !== `find/${id}`) return; // the user moved on while it loaded
+  const view = document.querySelector<HTMLElement>(`section.find-view[data-find="${id}"]`);
+  const json = JSON.stringify(f);
+  if (!view || view.dataset.json !== json) {
+    const next = findView(f);
+    next.dataset.json = json;
+    if (view) view.replaceWith(next); else shell(next);
+    // A finished find may have changed the product card ("Found at other stores").
+    if (view && !(f.status === 'queued' || f.status === 'running')) void load().catch(() => {});
+  }
+  if (f.status === 'queued' || f.status === 'running') findTimer = setTimeout(() => void renderFind(id, true), 3000);
+}
+
+function findView(f: Find): HTMLElement {
+  const sel = ticked.get(f.id) ?? new Set<number>();
+  ticked.set(f.id, sel);
+  for (const r of f.results) if (r.trackedItemId !== null) sel.delete(r.id);
+  const running = f.status === 'queued' || f.status === 'running';
+  const msg = h('div', { role: 'status', 'aria-live': 'polite' });
+  const go = h('button.primary', { type: 'submit' }, '');
+  const sync = () => { go.textContent = sel.size ? `Track ${sel.size} ticked` : 'Tick listings to track'; go.disabled = !sel.size; };
+  const trackable = f.results.filter((r) => r.trackedItemId === null);
+  sync();
+
+  const status = f.status === 'queued' ? 'Waiting for another search to finish…'
+    : f.status === 'running' ? `Searching… ${f.progress.done} of ${f.progress.total} stores done`
+    : f.status === 'cancelled' ? `Stopped after ${f.progress.done} of ${f.progress.total} stores`
+    : `Searched ${f.progress.total} store${f.progress.total === 1 ? '' : 's'} ${ago(f.finishedAt)}`;
+  const cancel = running ? h('button', { onclick: async () => {
+    try { await api.cancelFind(f.id); void renderFind(f.id, true); } catch (e) { msg.replaceChildren(notice('error', errText(e))); }
+  } }, 'Stop searching') : null;
+
+  const view: HTMLElement = h('section.find-view', { dataset: { find: String(f.id) } },
+    h('div.toolbar', null, h('h1', null, 'Other stores'), h('span.spacer'), cancel),
+    h('p', null, h('strong', null, f.groupName)),
+    h('div.find-status', null,
+      running ? h('progress', { max: String(f.progress.total), value: String(f.progress.done), 'aria-label': 'Stores searched' }) : null,
+      h('span', null, status)),
+    f.results.length ? h('form.found', { onsubmit: async (e: Event) => {
+      e.preventDefault();
+      go.disabled = true; go.textContent = 'Adding…';
+      try {
+        const r = await api.trackFound(f.id, [...sel]);
+        sel.clear();
+        await load();
+        const next = findView(r.find);
+        next.dataset.json = JSON.stringify(r.find);
+        next.querySelector('[role=status]')!.replaceChildren(notice('ok', `Added ${r.added.length} store${r.added.length === 1 ? '' : 's'} to ${r.group.name}. Each is checked within a few minutes. `, h('a', { href: '#/' }, 'Back to products')));
+        view.replaceWith(next);
+      } catch (x) { msg.replaceChildren(notice('error', errText(x))); sync(); }
+    } },
+      h('ul.found-list', { 'aria-label': 'Listings found' }, ...f.results.map((r) => foundRow(r, sel, sync))),
+      trackable.length ? h('div.actions', null, h('span.muted', null, 'Ticked listings join this product, with the usual alert settings.'), h('span.spacer'), go) : null)
+      : h('p.empty', null, running ? 'Nothing yet. Results appear here as stores are searched.' : 'No matching listings found at the stores searched.'),
+    msg,
+    h('details.find-stores', { open: running ? true : undefined }, h('summary', null, 'Stores searched'),
+      h('ul', null, ...f.stores.map(storeLine))),
+    running ? null : h('div.actions', null, h('a.button', { href: `#/find?group=${f.groupId}` }, 'Search again'), h('a.button', { href: '#/' }, 'Back to products')));
+  return view;
+}
+
+function foundRow(r: FindResult, sel: Set<number>, sync: () => void) {
+  const tracked = r.trackedItemId !== null;
+  const box = h('input', { type: 'checkbox', checked: sel.has(r.id), disabled: tracked, 'aria-label': `Track ${r.store}: ${r.title}` });
+  box.addEventListener('change', () => { if (box.checked) sel.add(r.id); else sel.delete(r.id); sync(); });
+  return h('li', { class: `found ${r.match}`, dataset: { result: String(r.id) } },
+    h('label.found-row', null, box,
+      productImg(r.imageUrl),
+      h('span.found-main', null,
+        h('span.found-top', null,
+          h('strong.store', null, r.store),
+          h('span.price', null, r.priceCents !== null ? money(r.priceCents, r.currency) : '–'),
+          r.wasPriceCents ? h('s.was', null, money(r.wasPriceCents)) : null,
+          r.stock !== 'unknown' ? h('span', { class: `badge ${r.stock}` }, STOCK_LABEL[r.stock]) : null,
+          h('span', { class: `badge match ${r.match}` }, REASON_LABEL[r.reason])),
+        h('span.found-title', null, r.title),
+        ...r.flags.map((fl) => h('span.flag', null, FLAG_LABEL[fl])),
+        tracked ? h('span.muted', null, r.trackedHere ? 'Tracking it for this product.' : 'Already tracked (another product).') : null)),
+    h('a.found-open', { href: r.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open page'));
+}
+
+function storeLine(s: FindStore) {
+  const how = s.queryKind ? ` by ${QUERY_LABEL[s.queryKind]}` : '';
+  const text = s.status === 'pending' ? 'waiting'
+    : s.status === 'searching' ? `searching${how}…`
+    : s.status === 'done' ? `found (searched${how})`
+    : s.status === 'not_found' ? `no match (searched${how})`
+    : `couldn’t search${s.error ? `: ${s.error}` : ''}`;
+  return h('li', { class: `store-line ${s.status}` }, h('span.store', null, s.store), h('span.muted', null, text));
+}
+
 // ---------- alerts ----------
 
 async function renderAlerts() {
   shell(h('p.muted', null, 'Loading…'));
   try {
     const alerts = await api.alerts(100);
-    const ICON: Record<string, string> = { drop: '📉', big_drop: '💸', target: '🎯', back_in_stock: '📦', broken: '⚠️', test: '🔔' };
+    const ICON: Record<string, string> = { drop: '📉', big_drop: '💸', target: '🎯', back_in_stock: '📦', broken: '⚠️', found: '🔍', test: '🔔' };
     shell(h('section.alerts', null,
       h('div.toolbar', null, h('h1', null, 'Recent alerts'), h('span.spacer'),
         h('button', { onclick: async (e: Event) => {
@@ -397,7 +581,8 @@ async function renderAlerts() {
           try { await api.testAlert(); b.textContent = 'Sent'; void renderAlerts(); } catch (x) { b.textContent = errText(x); }
         } }, 'Send a test alert')),
       alerts.length ? h('ul.alert-list', null, ...alerts.map((a) => h('li', { class: a.priority === 'high' ? 'high' : '' },
-        h('div.alert-title', null, `${ICON[a.kind] ?? '•'} `, a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, a.title) : a.title),
+        h('div.alert-title', null, `${ICON[a.kind] ?? '•'} `, a.kind === 'found' && a.url?.includes('#/find/') ? h('a', { href: `#/find/${a.url.split('#/find/')[1]}` }, a.title)
+          : a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, a.title) : a.title),
         h('div.alert-msg', null, a.message),
         h('div.muted', null, `${new Date(a.sentAt).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}${a.delivered ? '' : ` · not delivered yet${a.error ? ` (${a.error})` : ''}`}`))))
         : h('p.muted', null, 'No alerts yet.')));
@@ -413,6 +598,13 @@ function handle(e: unknown) {
 
 function show() {
   const r = route();
+  clearTimeout(findTimer);
+  const findId = /^find\/(\d+)$/.exec(r)?.[1];
+  if (findId) { void renderFind(Number(findId)); return; }
+  if (r === 'find') {
+    const gid = Number(new URLSearchParams(location.hash.split('?')[1] ?? '').get('group'));
+    if (gid) { void renderFindStart(gid); return; }
+  }
   if (r === 'add') renderAdd(new URLSearchParams(location.hash.split('?')[1] ?? '').get('url') ?? '');
   else if (r === 'alerts') void renderAlerts();
   else if (r === 'compare') renderCompare();

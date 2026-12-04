@@ -100,6 +100,29 @@ export class Scheduler {
     }
   }
 
+  /**
+   * A slot for one background page load (finding a product at other stores),
+   * under the same rules as scheduled checks: within CHECK_CONCURRENCY, nothing
+   * else on that domain, and its gap since the last hit has passed. Scheduled
+   * checks go first: no slot while one is due and could start. Returns a release
+   * function (which starts the domain's gap), or null to try again later.
+   */
+  tryAcquire(domain: string, now = new Date()): (() => void) | null {
+    const t = now.getTime();
+    if (this.running >= this.cfg.CHECK_CONCURRENCY || !this.domainFree(domain, t)) return null;
+    if (!this.stopped && this.repo.dueItems(nowIso(now), 20).some((i) => !this.inflight.has(i.id) && this.domainFree(i.domain, t))) return null;
+    this.running++;
+    this.busyDomains.add(domain);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.running--;
+      this.busyDomains.delete(domain);
+      this.domainReadyAt.set(domain, Date.now() + this.cfg.DOMAIN_GAP_SECONDS * 1000 * (1 + this.rand() * 0.5));
+    };
+  }
+
   private domainFree(domain: string, now: number) {
     return !this.busyDomains.has(domain) && (this.domainReadyAt.get(domain) ?? 0) <= now;
   }

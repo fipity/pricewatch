@@ -4,6 +4,7 @@ import { api, ApiError } from '../lib/api.ts';
 import { h } from '../lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../lib/format.ts';
 import { readTab, type PageProduct } from '../lib/page.ts';
+import { getSettings } from '../lib/settings.ts';
 import { sparkline } from '../lib/sparkline.ts';
 import { clickable, problemLine, productImg, stockBadge, targetBadge, targetInput } from '../lib/bits.ts';
 import type { Group, Item, Suggestion } from '../lib/types.ts';
@@ -276,7 +277,7 @@ function groupDetails(g: Group): HTMLElement {
   });
   return h('div.details.group-details', null,
     h('label.full-label', null, 'Name', name),
-    h('div.actions', null, merge, h('button', { onclick: () => openHistory(g.id) }, 'History')),
+    h('div.actions', null, merge, h('button', { onclick: () => openHistory(g.id) }, 'History'), findBtn(g.id)),
     msg);
 }
 
@@ -292,6 +293,21 @@ function productPicker(excludeGroupId: number, placeholder: string, onPick: (gro
 }
 
 function toggle(id: number) { openItemId = openItemId === id ? null : id; renderList(); }
+
+/**
+ * "Find at other stores" runs on the server for a few minutes, so it lives on
+ * the web dashboard: this opens it there (signed in once per browser).
+ */
+function findBtn(groupId: number) {
+  const g = groups.find((x) => x.id === groupId);
+  const f = g?.lastFind;
+  const path = f && (f.status === 'queued' || f.status === 'running' || f.found) ? `/#/find/${f.id}` : `/#/find?group=${groupId}`;
+  const label = f && (f.status === 'queued' || f.status === 'running') ? 'Searching other stores…' : f?.found ? `Found elsewhere (${f.found})` : 'Find at other stores';
+  return h('button', { title: 'Opens the pricewatch dashboard', onclick: async () => {
+    const { serverUrl } = await getSettings();
+    void chrome.tabs.create({ url: serverUrl + path });
+  } }, label);
+}
 
 function openHistory(groupId: number, itemId?: number) {
   void chrome.tabs.create({ url: chrome.runtime.getURL(`history.html?group=${groupId}${itemId ? `&item=${itemId}` : ''}`) });
@@ -356,6 +372,7 @@ function details(it: Item, groupSize: number): HTMLElement {
       checkBtn,
       h('button', { onclick: () => openHistory(it.groupId, it.id) }, 'History'),
       h('button', { onclick: () => void chrome.tabs.create({ url: it.url }) }, 'Open page'),
+      groupSize === 1 ? findBtn(it.groupId) : null,
       h('span.spacer'),
       del,
     ),

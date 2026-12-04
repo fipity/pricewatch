@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, describe, expect, test } from 'vitest';
 import { BrowserPool } from '../src/checker/browser.ts';
-import { checkUrl } from '../src/checker/check.ts';
+import { checkUrl, searchUrl } from '../src/checker/check.ts';
 
 // Real Chromium, with every request answered locally: saved fixtures for product
 // pages and canned responses for the failure cases. No network.
@@ -15,9 +15,19 @@ const pages: Record<string, { status: number; body: string }> = {
   'https://shop.example/no-price': { status: 200, body: fixture('generic/no-price') },
   'https://shop.example/gone': { status: 404, body: '<html><title>Not found</title><h1>Page not found</h1></html>' },
 };
+// Search pages are answered by prefix (any query): the saved results page.
+const searches: Record<string, { status: number; body: string }> = {
+  'https://www.officeworks.com.au/shop/officeworks/search?': { status: 200, body: readFileSync(`${import.meta.dirname}/../../shared/test/fixtures/search/officeworks.html`, 'utf8') },
+  'https://www.bunnings.com.au/search/': { status: 403, body: '<html><head><title>Access Denied</title></head><body>Reference #18.abc</body></html>' },
+};
+const UMART_HDD = 'https://www.umart.com.au/product/western-digital-8tb-red-plus-5640rpm-3-5in-nas-hard-drive-wd80efpx-76324';
+pages[UMART_HDD] = { status: 200, body: fixture('umart-hdd') };
 const pool = new BrowserPool(1000, async (ctx) => {
   await ctx.route('**/*', (r) => {
-    const page = pages[r.request().url()];
+    const u = r.request().url();
+    // An exact model number: Umart's search redirects to the product.
+    if (u.startsWith('https://www.umart.com.au/search.php')) return r.fulfill({ status: 302, headers: { location: UMART_HDD } });
+    const page = pages[u] ?? Object.entries(searches).find(([p]) => u.startsWith(p))?.[1];
     return page ? r.fulfill({ status: page.status, body: page.body, contentType: 'text/html' }) : r.abort('connectionrefused');
   });
 });
@@ -48,5 +58,26 @@ describe('checkUrl in Chromium', () => {
     const down = await checkUrl(pool, 'https://unreachable.example/x', opts);
     expect(down.status).toBe('nav_error');
     expect(down.error).toMatch(/ERR_CONNECTION_REFUSED/);
+  });
+});
+
+describe('searchUrl in Chromium', () => {
+  const sopts = { ...opts, scrollPauseMs: 0 };
+  test('reads a results page with the shared search reader', async () => {
+    const o = await searchUrl(pool, 'https://www.officeworks.com.au/shop/officeworks/search?q=Fellowes%20LX820', sopts);
+    expect(o).toMatchObject({ status: 'ok', httpStatus: 200, outcome: { ok: true, store: 'Officeworks', landedOnProduct: false } });
+    expect(o.landed).toBeUndefined();
+    expect(o.outcome!.results[0]).toMatchObject({ url: 'https://www.officeworks.com.au/shop/officeworks/p/fellowes-lx820-classic-desktop-stapler-full-strip-white-fel5011401', priceCents: 2100 });
+  });
+  test('a search that opens a product page comes back with the full extraction', async () => {
+    const o = await searchUrl(pool, 'https://www.umart.com.au/search.php?cat_id=&keywords=WD80EFPX', sopts);
+    expect(o).toMatchObject({ status: 'ok', outcome: { ok: true, landedOnProduct: true } });
+    expect(o.outcome!.results).toEqual([expect.objectContaining({ url: UMART_HDD })]);
+    expect(o.landed).toMatchObject({ ok: true, store: 'Umart', product: { stock: expect.any(String) } });
+    expect(o.landed!.product.priceCents).toBeGreaterThan(0);
+  });
+  test('blocked and unreachable', async () => {
+    expect((await searchUrl(pool, 'https://www.bunnings.com.au/search/products?q=x', sopts)).status).toBe('blocked');
+    expect((await searchUrl(pool, 'https://unreachable.example/s?q=x', sopts)).status).toBe('nav_error');
   });
 });

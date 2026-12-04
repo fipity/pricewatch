@@ -60,6 +60,8 @@ export interface SearchResult {
 export interface StoreSearch {
   /** The search page for a query. */
   url(query: string): string;
+  /** True when searching for a barcode (GTIN) finds the product. Only set after a live check. */
+  gtin?: boolean;
   /** Results in page order (filtered and de-duplicated by `search`). */
   results(doc: Document, page: URL): SearchResult[];
   /** Selector for the result cards, when there is one (tools trim fixtures to it). */

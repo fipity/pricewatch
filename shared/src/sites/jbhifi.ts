@@ -16,6 +16,7 @@ export const jbhifi: Extractor = {
   matches: (url) => hostIs(url, 'jbhifi.com.au'),
   isProductUrl: (url) => url.pathname.startsWith('/products/'),
   search: cardSearch({
+    gtin: true, // a barcode search finds the product (checked 2026-12-04)
     url: (s) => `https://www.jbhifi.com.au/search?query=${q(s)}`,
     cards: '[data-search-results-content] .ProductCard',
     title: '[data-testid="product-card-title"]',

@@ -12,6 +12,8 @@ import { recordCheck } from './record.ts';
 import type { CheckOutcome } from './checker/types.ts';
 import { suggestGroups } from './match.ts';
 import { priceStats, statsLine } from './stats.ts';
+import { normaliseUrl } from './urls.ts';
+import type { Finder } from './finder.ts';
 
 export const VERSION = '0.1.0';
 
@@ -49,19 +51,7 @@ const itemPatch = z.object({
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const rangeQuery = z.object({ days: z.union([z.coerce.number().int().min(1).max(3650), z.literal('all')]).default(30) });
 
-const TRACKING = /^(utm_|gclid$|fbclid$|msclkid$|ref$|ref_$|tag$|psc$|th$|_encoding$|spm$|srsltid$|dib|qid$|sr$|keywords$|crid$|sprefix$)/i;
-
-/** Drop the hash and tracking parameters; keep the rest (e.g. Shopify ?variant=). */
-export function normaliseUrl(href: string): string {
-  const u = new URL(href);
-  u.hash = '';
-  for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
-  if (/(^|\.)amazon\./.test(u.hostname)) {
-    const asin = u.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/)?.[1];
-    if (asin) { u.pathname = `/dp/${asin}`; u.search = ''; }
-  }
-  return u.href;
-}
+export { normaliseUrl } from './urls.ts';
 
 class HttpError extends Error {
   readonly statusCode: number;
@@ -69,9 +59,9 @@ class HttpError extends Error {
 }
 
 /** `scheduler` is a getter so the scheduler can be built with the app's logger. */
-export interface Deps { cfg: Config; repo: Repo; scheduler: () => Scheduler; alerter: () => Alerter; logger?: boolean | object }
+export interface Deps { cfg: Config; repo: Repo; scheduler: () => Scheduler; alerter: () => Alerter; finder?: () => Finder; logger?: boolean | object }
 
-export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlerter, logger = false }: Deps): FastifyInstance {
+export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlerter, finder: getFinder, logger = false }: Deps): FastifyInstance {
   const app = Fastify({ logger: logger as boolean, bodyLimit: 256 * 1024 });
   const keyHash = createHash('sha256').update(cfg.API_KEY).digest();
   const pub = (r: ItemRow) => itemPublic(r, cfg.DEFAULT_DROP_THRESHOLD);
@@ -117,8 +107,10 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     const priced = items.filter((i) => i.priceCents !== null);
     const pool = priced.filter((i) => i.stock !== 'out_of_stock');
     const cheapest = (pool.length ? pool : priced).sort((a, b) => a.priceCents! - b.priceCents!)[0];
-    return { id: g.id, name: g.name, gtin: g.gtin, mpn: g.mpn, items, cheapestItemId: cheapest?.id ?? null };
+    return { id: g.id, name: g.name, gtin: g.gtin, mpn: g.mpn, items, cheapestItemId: cheapest?.id ?? null, lastFind: getFinder?.().lastFor(g.id) ?? null };
   };
+  const mustFinder = () => { const f = getFinder?.(); if (!f) throw new HttpError(503, 'finding at other stores is not available'); return f; };
+  const mustFind = (id: number) => { const f = mustFinder().get(id); if (!f) throw new HttpError(404, 'find not found'); return f; };
 
   app.get('/api/health', { logLevel: 'warn' }, async () => ({ ok: true, version: VERSION }));
 
@@ -300,6 +292,44 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
       groupId: id, name: g.name, days,
       series: repo.itemsInGroup(id).map((i) => ({ itemId: i.id, store: i.store, title: i.title, url: i.url, points: historyOut(i.id, from), stats: statsOut(i) })),
     };
+  });
+
+  // ---- find at other stores ----
+  /** Stores that can be searched for this product (sections, default ticks), and its latest find. */
+  app.get('/api/groups/:id/find', async (req) => {
+    const { id } = idParam.parse(req.params);
+    mustGroup(id);
+    const f = mustFinder();
+    return { sections: f.storeChoices(id), last: f.lastFor(id) };
+  });
+
+  /** Start a find (a background job of a few minutes). A find already going for it is returned instead. */
+  app.post('/api/groups/:id/find', async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    mustGroup(id);
+    const { stores } = z.object({ stores: z.array(z.string().max(40)).min(1).max(50) }).parse(req.body);
+    let runId: number;
+    try { runId = mustFinder().start(id, stores); } catch (e) { throw new HttpError(400, (e as Error).message); }
+    return reply.code(202).send({ find: mustFind(runId) });
+  });
+
+  app.get('/api/finds/:id', async (req) => ({ find: mustFind(idParam.parse(req.params).id) }));
+
+  app.post('/api/finds/:id/cancel', async (req) => {
+    const { id } = idParam.parse(req.params);
+    mustFind(id);
+    mustFinder().cancel(id);
+    return { find: mustFind(id) };
+  });
+
+  /** Track the ticked results, as listings of the find's product. */
+  app.post('/api/finds/:id/track', async (req) => {
+    const { id } = idParam.parse(req.params);
+    const { resultIds } = z.object({ resultIds: z.array(z.number().int().positive()).min(1).max(100) }).parse(req.body);
+    const r = mustFinder().track(id, resultIds);
+    if (!r) throw new HttpError(404, 'find not found');
+    const f = mustFind(id);
+    return { added: r.added.map(pub), skipped: r.skipped, find: f, group: groupOut(mustGroup(f.groupId)) };
   });
 
   // ---- alerts ----

@@ -14,6 +14,7 @@ export const umart: Extractor = {
   matches: (url) => hostIs(url, 'umart.com.au'),
   isProductUrl: (url) => /^\/product\/.+-\d+\/?$/.test(url.pathname),
   search: cardSearch({
+    gtin: true, // a barcode search finds the product (checked 2026-12-04)
     url: (s) => `https://www.umart.com.au/search.php?cat_id=&keywords=${q(s)}`,
     cards: 'li.search_goods_list',
     title: '.goods_name',

@@ -109,6 +109,59 @@ const MIGRATIONS: string[] = [
   // target has been alerted; back to 0 when the price goes above it again.
   `ALTER TABLE items ADD COLUMN target_price_cents INTEGER;
    ALTER TABLE items ADD COLUMN target_alerted INTEGER NOT NULL DEFAULT 0;`,
+  // 4: finding a product at other stores. A run searches the chosen stores in
+  // the background; results are only suggestions until the user ticks them.
+  // Runs go with their product (cascade), so deleting or merging it still works.
+  `
+  CREATE TABLE find_runs (
+    id           INTEGER PRIMARY KEY,
+    group_id     INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+    status       TEXT NOT NULL DEFAULT 'queued',   -- queued | running | done | cancelled
+    created_at   TEXT NOT NULL,
+    started_at   TEXT,
+    finished_at  TEXT
+  );
+  CREATE INDEX find_runs_group ON find_runs(group_id, id);
+
+  -- One row per store searched in a run.
+  CREATE TABLE find_stores (
+    run_id      INTEGER NOT NULL REFERENCES find_runs(id) ON DELETE CASCADE,
+    store_id    TEXT NOT NULL,                     -- extractor id
+    store       TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'pending',   -- pending | done | not_found | failed
+    query_kind  TEXT,                              -- mpn | gtin | title: the query that found something (or the last tried)
+    query       TEXT,
+    searches    INTEGER NOT NULL DEFAULT 0,
+    opened      INTEGER NOT NULL DEFAULT 0,
+    error       TEXT,
+    PRIMARY KEY (run_id, store_id)
+  );
+
+  -- Listings found, with what the product page said, so tracking one needs no new load.
+  CREATE TABLE find_results (
+    id               INTEGER PRIMARY KEY,
+    run_id           INTEGER NOT NULL REFERENCES find_runs(id) ON DELETE CASCADE,
+    store_id         TEXT NOT NULL,
+    store            TEXT NOT NULL,
+    url              TEXT NOT NULL,
+    title            TEXT NOT NULL,
+    price_cents      INTEGER,
+    was_price_cents  INTEGER,
+    stock            TEXT NOT NULL DEFAULT 'unknown',
+    currency         TEXT,
+    image_url        TEXT,
+    gtin             TEXT,
+    mpn              TEXT,
+    sku              TEXT,
+    brand            TEXT,
+    match            TEXT NOT NULL,                -- strong | possible
+    reason           TEXT NOT NULL,                -- gtin | mpn | title
+    score            REAL NOT NULL,
+    flags            TEXT NOT NULL DEFAULT '[]',   -- price_far | variant | unconfirmed
+    item_id          INTEGER REFERENCES items(id) ON DELETE SET NULL,  -- tracked from here, or already tracked
+    UNIQUE (run_id, url)
+  );
+  `,
 ];
 
 export function openDb(path: string): DB {

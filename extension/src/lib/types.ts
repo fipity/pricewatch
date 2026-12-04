@@ -16,7 +16,26 @@ export interface Item {
   spark?: [string, number | null][];
 }
 
-export interface Group { id: number; name: string; gtin: string | null; mpn: string | null; items: Item[]; cheapestItemId: number | null }
+export interface Group { id: number; name: string; gtin: string | null; mpn: string | null; items: Item[]; cheapestItemId: number | null; lastFind?: LastFind | null }
+
+// ---- find at other stores ----
+export type FindStatus = 'queued' | 'running' | 'done' | 'cancelled';
+/** A product's latest find: `found` = listings found that aren't tracked yet. */
+export interface LastFind { id: number; status: FindStatus; createdAt: string; finishedAt: string | null; found: number }
+export interface StoreChoice { id: string; name: string; inGroup: boolean; checked: boolean }
+export interface StoreSection { id: string; label: string; stores: StoreChoice[] }
+export interface FindStore { id: string; store: string; status: 'pending' | 'searching' | 'done' | 'not_found' | 'failed'; queryKind: 'mpn' | 'gtin' | 'title' | null; query: string | null; searches: number; opened: number; error: string | null }
+export interface FindResult {
+  id: number; storeId: string; store: string; url: string; title: string; priceCents: number | null; wasPriceCents: number | null;
+  stock: Stock; currency: string; imageUrl: string | null; gtin: string | null; mpn: string | null; brand: string | null;
+  match: 'strong' | 'possible'; reason: 'gtin' | 'mpn' | 'title'; score: number; flags: ('price_far' | 'variant' | 'not_new' | 'unconfirmed')[];
+  /** Already tracked (this product or another). */
+  trackedItemId: number | null; trackedHere: boolean;
+}
+export interface Find {
+  id: number; groupId: number; groupName: string; status: FindStatus; createdAt: string; startedAt: string | null; finishedAt: string | null;
+  progress: { done: number; total: number }; stores: FindStore[]; results: FindResult[];
+}
 
 export interface Suggestion { groupId: number; reason: 'gtin' | 'mpn' | 'title'; score: number; group: Group }
 

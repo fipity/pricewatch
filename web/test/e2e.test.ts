@@ -8,8 +8,9 @@ import { openDb } from '../../server/src/db.ts';
 import { Repo } from '../../server/src/repo.ts';
 import { Scheduler } from '../../server/src/scheduler.ts';
 import { Alerter, type Alert } from '../../server/src/alerts.ts';
+import { Finder } from '../../server/src/finder.ts';
 import { recordCheck } from '../../server/src/record.ts';
-import type { CheckOutcome } from '../../server/src/checker/types.ts';
+import type { CheckOutcome, SearchCheck } from '../../server/src/checker/types.ts';
 
 // The built dashboard (web/dist) served by a real pricewatch server on an
 // in-memory database, in Chromium at phone and desktop sizes. Store pages are
@@ -26,6 +27,19 @@ const PAGES: Record<string, () => CheckOutcome> = {
     title: 'Ubiquiti UniFi Flex Mini 5 Port 2.5Gbe Switch', wasPriceCents: 10900, canonicalUrl: 'https://www.scorptec.com.au/product/networking/switches/114545-usw-flex-2.5g-5', mpn: 'USW-Flex-2.5G-5',
   }),
   'https://www.harveynorman.com.au/some-tv.html': () => ({ status: 'blocked', httpStatus: 403, durationMs: 5, error: 'blocked (HTTP 403: )' }),
+  // Other stores' listings of the monitor, for "find at other stores".
+  'https://www.umart.com.au/product/samsung-s70h-ls27h700eaexxy-95383': () => ok(34900, { title: 'Samsung ViewFinity S7 S70H 27in 4K UHD IPS Monitor (LS27H700EAEXXY)', mpn: 'LS27H700EAEXXY', brand: 'Samsung' }),
+  'https://www.scorptec.com.au/product/monitors/4k/120001-ls27h700eaexxy': () => ok(27900, { title: 'Samsung ViewFinity S7 S70H 27" 4K UHD Monitor', brand: 'Samsung' }),
+};
+const UMART = 'https://www.umart.com.au/product/samsung-s70h-ls27h700eaexxy-95383';
+const SCORPTEC = 'https://www.scorptec.com.au/product/monitors/4k/120001-ls27h700eaexxy';
+const searchResults = (...results: { url: string; title: string; priceCents?: number }[]): SearchCheck =>
+  ({ status: 'ok', httpStatus: 200, durationMs: 5, outcome: { ok: results.length > 0, extractor: 'x', store: 'x', landedOnProduct: false, results } });
+/** Store search pages by host: Umart and Scorptec have the monitor, JB blocks, the rest find nothing. */
+const SEARCH: Record<string, SearchCheck> = {
+  'www.umart.com.au': searchResults({ url: UMART, title: 'Samsung ViewFinity S7 S70H 27in 4K UHD IPS Monitor (LS27H700EAEXXY)', priceCents: 34900 }),
+  'www.scorptec.com.au': searchResults({ url: SCORPTEC, title: 'Samsung ViewFinity S7 S70H 27" 4K UHD Monitor', priceCents: 27900 }, { url: 'https://www.scorptec.com.au/product/monitors/4k/1-other', title: 'LG UltraFine 27in 4K' }),
+  'www.jbhifi.com.au': { status: 'blocked', httpStatus: 403, durationMs: 5, error: 'blocked' },
 };
 
 let repo: Repo;
@@ -40,7 +54,13 @@ beforeAll(async () => {
   const check = async (url: string) => (PAGES[url] ?? (() => ok(9500)))();
   const alerter = new Alerter(repo, cfg, async (a) => { sent.push(a); }, silent);
   const scheduler = new Scheduler(repo, cfg, check, silent, (ev) => alerter.onCheck(ev).then(() => {}));
-  server = buildApp({ cfg, repo, scheduler: () => scheduler, alerter: () => alerter });
+  // Finds get their own slots with no gap between hits, so the test doesn't wait a minute per store.
+  const findSlots = new Scheduler(repo, { ...cfg, DOMAIN_GAP_SECONDS: 0 }, check, silent);
+  const finder = new Finder({
+    repo, cfg, log: silent, pollMs: 20, alerter: () => alerter, acquire: (d) => findSlots.tryAcquire(d), check,
+    search: async (url) => SEARCH[new URL(url).host] ?? searchResults(),
+  });
+  server = buildApp({ cfg, repo, scheduler: () => scheduler, alerter: () => alerter, finder: () => finder });
   await server.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`;
   browser = await chromium.launch();
@@ -162,7 +182,7 @@ describe('web dashboard', () => {
     await signIn(page);
     expect(await page.locator('li.product').count()).toBe(2);
     const gts = page.locator('li.product', { hasText: 'Google TV Streamer' });
-    expect(await gts.locator('.product-head .meta').textContent()).toBe('from $159 at JB Hi-Fi· 2 storesEdit product');
+    expect(await gts.locator('.product-head .meta').textContent()).toBe('from $159 at JB Hi-Fi· 2 storesEdit productFind at other stores');
     expect(await gts.locator('li.listing').first().textContent()).toMatch(/^JB Hi-Fi\$159In stockAt target \$160CheapestLowest since tracking began \(40 days\)/);
     await gts.locator('li.listing').first().locator('.listing-row').click();
     expect(await page.textContent('li.listing.open .stats')).toBe('Lowest since tracking began (40 days). Low (30 d) $159 · typical $189 · this price 2 days');
@@ -267,6 +287,62 @@ describe('web dashboard', () => {
     await page.click('a:has-text("← Compare")');
     await page.waitForSelector('.compare-list');
     expect(await page.isChecked('input[aria-label="Google TV Streamer 4K (Hazel)"]')).toBe(true);
+    noErrors(page);
+    await ctx.close();
+  });
+
+  test('phone: find the monitor at other stores, tick one, track it', async () => {
+    // After the compare test: the monitor is tracked at Centre Com only.
+    const mon = repo.items().find((i) => i.store === 'Centre Com')!;
+    repo.db.prepare("UPDATE groups SET mpn = 'LS27H700EAEXXY' WHERE id = ?").run(mon.group_id);
+    repo.db.prepare("UPDATE items SET brand = 'Samsung' WHERE id = ?").run(mon.id);
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    const card = page.locator('li.product', { hasText: 'Samsung ViewFinity' });
+    await card.locator('a:has-text("Find at other stores")').click();
+
+    // Store picker: Centre Com is already tracked; sections tick and clear together.
+    await page.waitForSelector('form.find-start');
+    expect(await page.isDisabled('input[value=centrecom]')).toBe(true);
+    const total = await page.locator('input[name=store]:not([disabled])').count();
+    expect(await page.textContent('form.find-start button.primary')).toBe(`Search ${total} stores`);
+    await page.uncheck('input[aria-label="All of Outdoor and sport"]');
+    expect(await page.isChecked('input[value=bcf]')).toBe(false);
+    expect(await page.textContent('form.find-start button.primary')).toBe(`Search ${total - 4} stores`);
+    await page.screenshot({ path: `${SHOTS}/web-find-start.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.click('form.find-start button.primary');
+
+    // Results: Umart by model number (strong), Scorptec by name; JB couldn't be searched.
+    await page.waitForSelector('.find-status >> text=Searched');
+    const rows = page.locator('li.found');
+    expect(await rows.count()).toBe(2);
+    expect(await rows.nth(0).textContent()).toMatch(/^Umart\$349In stockSame model number/);
+    expect(await rows.nth(1).textContent()).toMatch(/^Scorptec\$279In stockSimilar name/);
+    await page.click('details.find-stores summary');
+    expect(await page.textContent('li.store-line.failed')).toContain('JB Hi-Fi');
+    // The fake search pages ignore the query, so the first one (model number) finds them.
+    expect(await page.locator('li.store-line.done').allTextContents()).toEqual(['Scorptecfound (searched by model number)', 'Umartfound (searched by model number)']);
+    expect(sent.at(-1)).toMatchObject({ kind: 'found', title: 'Found: Samsung ViewFinity S7 S70H 27" 4K Monitor', url: undefined });
+    await page.screenshot({ path: `${SHOTS}/web-find-results.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+    // Nothing is tracked until ticked.
+    expect(repo.itemsInGroup(mon.group_id)).toHaveLength(1);
+    expect(await page.isDisabled('form.found button.primary')).toBe(true);
+    await rows.nth(0).locator('input[type=checkbox]').check();
+    await page.click('form.found button:has-text("Track 1 ticked")');
+    await page.waitForSelector('.find-view .notice.ok >> text=Added 1 store');
+    expect(repo.itemsInGroup(mon.group_id).map((i) => [i.store, i.url])).toEqual([['Centre Com', mon.url], ['Umart', UMART]]);
+    expect(await rows.nth(0).locator('input[type=checkbox]').isDisabled()).toBe(true);
+    expect(await rows.nth(0).textContent()).toContain('Tracking it for this product.');
+
+    // Back on the list: two stores, and the card links to the rest of the results.
+    await page.click('.find-view a:has-text("Back to products")');
+    await page.waitForSelector('ul.products');
+    expect(await card.locator('li.listing .store').allTextContents()).toEqual(expect.arrayContaining(['Centre Com', 'Umart']));
+    expect(await card.locator('a.find-link').textContent()).toBe('Found at other stores (1)');
     noErrors(page);
     await ctx.close();
   });
