@@ -22,7 +22,9 @@ export interface Group { id: number; name: string; gtin: string | null; mpn: str
 export type FindStatus = 'queued' | 'running' | 'done' | 'cancelled';
 /** A product's latest find: `found` = other stores with listings that aren't tracked yet. */
 export interface LastFind { id: number; status: FindStatus; createdAt: string; finishedAt: string | null; found: number }
-export interface StoreChoice { id: string; name: string; inGroup: boolean; checked: boolean }
+export interface StoreChoice { id: string; name: string; inGroup: boolean; checked: boolean; loads: number }
+/** For estimating a find's time on the dashboard (the server's estimateSeconds). */
+export interface FindTiming { loadSeconds: number; gapSeconds: number; concurrency: number }
 export interface StoreSection { id: string; label: string; stores: StoreChoice[] }
 export interface FindStore { id: string; store: string; status: 'pending' | 'searching' | 'done' | 'not_found' | 'failed'; queryKind: 'mpn' | 'gtin' | 'title' | null; query: string | null; searches: number; opened: number; error: string | null }
 export interface FindResult {
@@ -34,7 +36,7 @@ export interface FindResult {
 }
 export interface Find {
   id: number; groupId: number; groupName: string; status: FindStatus; createdAt: string; startedAt: string | null; finishedAt: string | null;
-  progress: { done: number; total: number }; stores: FindStore[]; results: FindResult[];
+  progress: { done: number; total: number }; etaSeconds: number | null; stores: FindStore[]; results: FindResult[];
 }
 
 export interface Suggestion { groupId: number; reason: 'gtin' | 'mpn' | 'title'; score: number; group: Group }

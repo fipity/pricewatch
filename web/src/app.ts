@@ -8,7 +8,7 @@ import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
 import { clickable, problemLine, productImg, stockBadge, targetBadge, targetInput } from '../../extension/src/lib/bits.ts';
-import type { ExtractResponse, Find, FindResult, FindStore, Group, Item, Suggestion } from '../../extension/src/lib/types.ts';
+import type { ExtractResponse, Find, FindResult, FindStore, FindTiming, Group, Item, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
 const app = document.getElementById('app')!;
@@ -404,6 +404,21 @@ const FLAG_LABEL = {
   unconfirmed: 'Couldn’t open the page: from the search results only',
 } as const;
 
+/** "under a minute", "about 12 minutes", "about 1 h 10 min". */
+function duration(seconds: number): string {
+  if (seconds < 60) return 'under a minute';
+  const m = Math.round(seconds / 60);
+  if (m < 60) return `about ${m} minute${m === 1 ? '' : 's'}`;
+  return `about ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}
+
+/** The server's estimateSeconds, for the stores ticked before a find starts. */
+function estimate(loads: number[], t: FindTiming): number {
+  if (!loads.length) return 0;
+  const most = Math.max(...loads);
+  return Math.max(loads.reduce((a, b) => a + b, 0) * t.loadSeconds / t.concurrency, most * t.loadSeconds + (most - 1) * t.gapSeconds);
+}
+
 /** Pick the stores to search for a product, then start the find. */
 async function renderFindStart(groupId: number) {
   shell(h('p.muted', null, 'Loading…'));
@@ -414,7 +429,8 @@ async function renderFindStart(groupId: number) {
   }
   const g = groups.find((x) => x.id === groupId);
   const last = choices.last;
-  const boxes: { id: string; box: HTMLInputElement; section: string }[] = [];
+  const boxes: { id: string; box: HTMLInputElement; section: string; loads: number }[] = [];
+  const eta = h('p.find-eta', { 'aria-live': 'polite' });
   const toggles: HTMLInputElement[] = [];
   const go = h('button.primary', { type: 'submit' }, '');
   const err = h('div');
@@ -422,6 +438,7 @@ async function renderFindStart(groupId: number) {
     const n = boxes.filter((b) => b.box.checked).length;
     go.textContent = n ? `Search ${n} store${n === 1 ? '' : 's'}` : 'Pick some stores';
     go.disabled = !n;
+    eta.textContent = n ? `Estimated time: ${duration(estimate(boxes.filter((b) => b.box.checked).map((b) => b.loads), choices.timing))}` : '';
     for (const t of toggles) {
       const mine = boxes.filter((b) => b.section === t.dataset.section && !b.box.disabled);
       const on = mine.filter((b) => b.box.checked).length;
@@ -437,7 +454,7 @@ async function renderFindStart(groupId: number) {
       h('legend', null, h('label', null, toggle, sec.label)),
       ...sec.stores.map((st) => {
         const box = h('input', { type: 'checkbox', checked: st.checked, disabled: st.inGroup, name: 'store', value: st.id, onchange: sync });
-        boxes.push({ id: st.id, box, section: sec.id });
+        boxes.push({ id: st.id, box, section: sec.id, loads: st.loads });
         return h('label.store-choice', { class: st.inGroup ? 'muted' : '' }, box, st.name, st.inGroup ? ' (tracked)' : '');
       }));
   });
@@ -458,7 +475,8 @@ async function renderFindStart(groupId: number) {
       } catch (x) { err.replaceChildren(notice('error', errText(x))); sync(); }
     } },
       ...fieldsets,
-      h('p.muted', null, 'This runs in the background: about 10 minutes for a handful of stores, up to half an hour with all of them ticked (each store is visited politely, a minute apart): one search per store, then the best matches are opened to check their barcode and price. You’ll get an alert when it’s done. Nothing is tracked until you tick it.'),
+      h('p.muted', null, 'This runs in the background: one search per store, then the best matches are opened to check their barcode and price. Each store is visited politely, a minute apart, so it takes a while. You’ll get an alert when it’s done. Nothing is tracked until you tick it.'),
+      eta,
       err,
       h('div.actions', null, h('a.button', { href: '#/' }, 'Cancel'), h('span.spacer'), go))));
 }
@@ -500,8 +518,9 @@ function findView(f: Find): HTMLElement {
   const trackable = f.results.filter((r) => r.trackedItemId === null);
   sync();
 
-  const status = f.status === 'queued' ? 'Waiting for another search to finish…'
-    : f.status === 'running' ? `Searching… ${f.progress.done} of ${f.progress.total} stores done`
+  const left = f.etaSeconds !== null ? `${duration(f.etaSeconds)} left` : '';
+  const status = f.status === 'queued' ? `Waiting for another search to finish, then ${left.replace(/ left$/, '')}`
+    : f.status === 'running' ? `Searching… ${f.progress.done} of ${f.progress.total} stores done · ${left}`
     : f.status === 'cancelled' ? `Stopped after ${f.progress.done} of ${f.progress.total} stores`
     : `Searched ${f.progress.total} store${f.progress.total === 1 ? '' : 's'} ${ago(f.finishedAt)}`;
   const cancel = running ? h('button', { onclick: async () => {

@@ -521,3 +521,16 @@ results, track, card link). 239 shared, 119 server, 8 extension, 6 web.
 
 **Not yet.** No re-searching on a schedule. Results from a find before the
 not_new flag existed keep their old flags (search again to refresh).
+
+### Follow-up: time estimate (2026-12-04)
+
+The store picker shows "Estimated time: about N minutes" for the stores
+ticked, and the progress page "· about N minutes left". `estimateSeconds` in
+`find.ts`: each unfinished store needs about (its queries + 2) page loads,
+minus what it has done; the answer is the longer of all loads in a row
+(20 s each, per CHECK_CONCURRENCY) or the busiest store's loads with its
+gaps between (DOMAIN_GAP_SECONDS x 1.25 for the jitter). The live 5-store run
+(9.5 min) comes out at about 8 min. `GET /api/groups/:id/find` returns
+`timing` and each store's expected `loads`, so the dashboard estimates before
+starting with the same formula; finds carry `etaSeconds` while queued or
+running.

@@ -10,7 +10,7 @@ import type { ItemRow, Repo } from './repo.ts';
 import type { Alert, Alerter } from './alerts.ts';
 import type { CheckFn, SearchFn } from './checker/types.ts';
 import {
-  defaultStores, foundText, judge, MAX_OPENS_PER_STORE, OPENS_PER_QUERY, profileOf, queriesFor, searchable, searchableById,
+  defaultStores, estimateSeconds, expectedLoads, timingOf, foundText, judge, MAX_OPENS_PER_STORE, OPENS_PER_QUERY, profileOf, queriesFor, searchable, searchableById,
   sections, storesOf, toOpen, type Flag, type Profile, type Query,
 } from './find.ts';
 import { normaliseUrl } from './urls.ts';
@@ -65,12 +65,35 @@ export class Finder {
 
   /** Stores to offer for a product: sections, which are ticked, which it's already at. */
   storeChoices(groupId: number) {
-    const inGroup = storesOf(this.repo.itemsInGroup(groupId));
+    const items = this.repo.itemsInGroup(groupId);
+    const group = this.repo.group(groupId);
+    const profile = group ? profileOf(group, items) : undefined;
+    const inGroup = storesOf(items);
     const ticked = new Set(defaultStores(inGroup, this.off()));
     return sections().map((s) => ({
       id: s.id, label: s.label,
-      stores: s.stores.map((id) => ({ id, name: searchableById(id)!.store, inGroup: inGroup.has(id), checked: ticked.has(id) })),
+      stores: s.stores.map((id) => ({
+        id, name: searchableById(id)!.store, inGroup: inGroup.has(id), checked: ticked.has(id),
+        /** Page loads this store is expected to take, for the time estimate. */
+        loads: expectedLoads(profile ? queriesFor(profile, searchableById(id)!).length : 1),
+      })),
     }));
+  }
+
+  /** What the dashboard needs to estimate a find's time from the stores ticked (same formula as `estimateSeconds`). */
+  get timing() { return timingOf(this.cfg); }
+
+  /** Seconds left for a queued or running find: what its unfinished stores still need. */
+  private eta(groupId: number, stores: StoreRow[]): number {
+    const group = this.repo.group(groupId);
+    if (!group) return 0;
+    const profile = profileOf(group, this.repo.itemsInGroup(groupId));
+    const remaining = stores.filter((s) => s.status === 'pending' || s.status === 'searching').map((s) => {
+      const ex = searchableById(s.store_id);
+      const expected = expectedLoads(ex ? queriesFor(profile, ex).length : 1);
+      return Math.max(1, expected - s.searches - s.opened);
+    });
+    return estimateSeconds(remaining, this.timing);
   }
 
   /**
@@ -294,6 +317,8 @@ export class Finder {
       id: run.id, groupId: run.group_id, groupName: run.group_name, status: run.status,
       createdAt: run.created_at, startedAt: run.started_at, finishedAt: run.finished_at,
       progress: { done: stores.filter((s) => !['pending', 'searching'].includes(s.status)).length, total: stores.length },
+      /** Rough seconds until it's done (this find's own work; a queued one also waits for the one before it). Null once finished. */
+      etaSeconds: run.status === 'queued' || run.status === 'running' ? this.eta(run.group_id, stores) : null,
       stores: stores.map((s) => ({ id: s.store_id, store: s.store, status: s.status, queryKind: s.query_kind, query: s.query, searches: s.searches, opened: s.opened, error: s.error })),
       results: results.map((r) => {
         const tracked = this.repo.itemByUrl(r.url);

@@ -300,7 +300,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     const { id } = idParam.parse(req.params);
     mustGroup(id);
     const f = mustFinder();
-    return { sections: f.storeChoices(id), last: f.lastFor(id) };
+    return { sections: f.storeChoices(id), last: f.lastFor(id), timing: f.timing };
   });
 
   /** Start a find (a background job of a few minutes). A find already going for it is returned instead. */

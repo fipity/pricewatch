@@ -310,6 +310,14 @@ describe('web dashboard', () => {
     await page.uncheck('input[aria-label="All of Outdoor and sport"]');
     expect(await page.isChecked('input[value=bcf]')).toBe(false);
     expect(await page.textContent('form.find-start button.primary')).toBe(`Search ${total - 4} stores`);
+    // The estimate follows the ticks (the e2e server's gap is the default 60 s).
+    const eta = () => page.textContent('.find-eta');
+    expect(await eta()).toMatch(/^Estimated time: about \d+ minutes$/);
+    const before = await eta();
+    await page.uncheck('input[aria-label="All of Electronics and home"]');
+    expect(await eta()).not.toBe(before);
+    await page.check('input[aria-label="All of Electronics and home"]');
+    expect(await eta()).toBe(before);
     await page.screenshot({ path: `${SHOTS}/web-find-start.png`, fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await page.click('form.find-start button.primary');

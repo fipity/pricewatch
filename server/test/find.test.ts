@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { extractors } from '@pricewatch/shared';
 import {
-  cleanTitle, defaultStores, foundText, isVariant, judge, profileOf, queriesFor, sameBrand, scoreCandidate, sections, searchableById, toOpen, type Profile,
+  cleanTitle, defaultStores, estimateSeconds, expectedLoads, timingOf, foundText, isVariant, judge, profileOf, queriesFor, sameBrand, scoreCandidate, sections, searchableById, toOpen, type Profile,
 } from '../src/find.ts';
 import type { GroupRow, ItemRow } from '../src/repo.ts';
 
@@ -131,4 +131,23 @@ test('the "finished" alert text', () => {
     { store: 'Umart', priceCents: 34900, match: 'possible', flags: [], tracked: false },
   ], 2, []).message).toMatch(/^At 2 other stores, cheapest \$349 at Umart/);
   expect(foundText('Thing', [], 1, [])).toEqual({ title: 'Not found elsewhere: Thing', message: 'Searched 1 store: no matching listings.' });
+});
+
+describe('time estimate', () => {
+  const t = timingOf({ DOMAIN_GAP_SECONDS: 60, CHECK_CONCURRENCY: 1 });
+  test('the longer of: every load in a row, or the busiest store with its gaps', () => {
+    expect(t).toEqual({ loadSeconds: 20, gapSeconds: 75, concurrency: 1 });
+    expect(estimateSeconds([], t)).toBe(0);
+    expect(estimateSeconds([0, 0], t)).toBe(0);
+    expect(estimateSeconds([1], t)).toBe(20);
+    expect(estimateSeconds([4], t)).toBe(4 * 20 + 3 * 75); // one store: its gaps dominate
+    expect(estimateSeconds(Array(16).fill(4), t)).toBe(16 * 4 * 20); // many stores: loads in a row dominate
+    expect(estimateSeconds([4, 4], { ...t, concurrency: 2 })).toBe(4 * 20 + 3 * 75);
+  });
+  test('the live run of 2026-12-04 (5 stores, 9.5 minutes) comes out in the right range', () => {
+    // Scorptec and PLE had 2 queries (model number, name); Umart, JB and Officeworks 3 (+ barcode).
+    const s = estimateSeconds([2, 3, 2, 3, 3].map(expectedLoads), t);
+    expect(s / 60).toBeGreaterThan(6);
+    expect(s / 60).toBeLessThan(12);
+  });
 });

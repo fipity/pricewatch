@@ -40,7 +40,7 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
   - For a product you track at one store, pricewatch searches the others for it: by model number first, then barcode (at the stores whose search takes one), then a cleaned-up name.
   - The best matches are opened to read their barcode, model number, price and stock. Each is marked **Same barcode**, **Same model number** or **Similar name** (same brand). Far-off prices ("an accessory or a bundle?"), other sizes or colours, ex-demo or refurbished listings, and pages that wouldn't open are flagged.
   - You pick the stores (whole sections at once); unticked stores stay unticked next time.
-  - It runs in the background (about 10 minutes for a handful of stores, up to half an hour for all of them), through the same per-store queue and gaps as the checks (a store needing several page loads waits a minute between them), and sends an alert when done: "At 3 other stores, cheapest $149 at Officeworks".
+  - It runs in the background (about 10 minutes for a handful of stores, up to half an hour for all of them; the store picker shows an estimate for what's ticked, and the progress page the time left), through the same per-store queue and gaps as the checks (a store needing several page loads waits a minute between them), and sends an alert when done: "At 3 other stores, cheapest $149 at Officeworks".
   - It only suggests. Nothing is tracked until you tick results and press **Track**.
 - **History chart:**
   - Stepped lines, one per store, with gaps while a store is out of stock.

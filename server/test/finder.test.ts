@@ -175,6 +175,7 @@ describe('a find', () => {
     const id = f.start(g, ['officeworks', 'goodguys', 'amazon-au']);
     await f.idle();
     expect(f.get(id)!.status).toBe('cancelled');
+    expect(f.get(id)!.etaSeconds).toBeNull();
     expect(searches).toHaveLength(1);
     expect(sent).toEqual([]);
   });
@@ -189,6 +190,24 @@ describe('a find', () => {
     expect(searches.every((u) => u.startsWith(OW))).toBe(true);
     expect(f.get(7)).toMatchObject({ status: 'done', progress: { done: 2, total: 2 } });
     expect(sent).toHaveLength(1);
+  });
+
+  test('time left while running: what the unfinished stores still need', async () => {
+    const g = stapler().group_id;
+    let f!: Finder;
+    const seen: (number | null)[] = [];
+    // Look at the estimate from inside each search (while the find is running).
+    searchPages[OW] = () => { seen.push(f.get(1)!.etaSeconds); return results(); };
+    searchPages['https://www.thegoodguys.com.au/'] = () => { seen.push(f.get(1)!.etaSeconds); return results(); };
+    f = finder();
+    const id = f.start(g, ['officeworks', 'goodguys']);
+    await f.idle();
+    // Officeworks: barcode + name = 2 queries, 4 loads expected; Good Guys: name only, 3.
+    // During the first search (already counted): 3 + 3 loads left, one at a time,
+    // 20 s each (the test's gap is 0, so the per-store gaps don't dominate).
+    expect(seen[0]).toBe(6 * 20);
+    expect(seen.every((x, i) => i === 0 || x! <= seen[i - 1]!)).toBe(true); // only goes down
+    expect(f.get(id)!.etaSeconds).toBeNull();
   });
 
   test('after a restart with nothing to resume, a new find still starts (as on the live server)', async () => {

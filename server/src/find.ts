@@ -201,6 +201,37 @@ export interface Found extends Verdict {
   product: Partial<ProductData>;
 }
 
+// ---------- how long it takes ----------
+
+export interface Timing { loadSeconds: number; gapSeconds: number; concurrency: number }
+
+/** A store page load on the server (13-22 s in the live run of 2026-12-04). */
+export const LOAD_SECONDS = 20;
+export const timingOf = (cfg: { DOMAIN_GAP_SECONDS: number; CHECK_CONCURRENCY: number }): Timing =>
+  // The gap after each hit has up to 50 % jitter: 25 % on average.
+  ({ loadSeconds: LOAD_SECONDS, gapSeconds: cfg.DOMAIN_GAP_SECONDS * 1.25, concurrency: cfg.CHECK_CONCURRENCY });
+
+/**
+ * Page loads a store usually needs: each of its queries, plus about two
+ * results opened. (Live run, 5 stores: 16 loads, 1 to 6 per store.)
+ */
+export const expectedLoads = (queries: number) => queries + 2;
+
+/**
+ * Seconds until a find is done, given the loads each unfinished store still
+ * needs. Loads run one at a time (per CHECK_CONCURRENCY) across stores, and
+ * each store waits its gap between its own loads, so whichever is longer
+ * wins: all loads in a row, or the busiest store's loads with gaps between.
+ */
+export function estimateSeconds(remaining: number[], t: Timing): number {
+  const left = remaining.filter((n) => n > 0);
+  if (!left.length) return 0;
+  const serial = left.reduce((a, b) => a + b, 0) * t.loadSeconds / t.concurrency;
+  const most = Math.max(...left);
+  const chain = most * t.loadSeconds + (most - 1) * t.gapSeconds;
+  return Math.round(Math.max(serial, chain));
+}
+
 // ---------- the "finished" alert ----------
 
 const short = (t: string) => (t.length > 80 ? t.slice(0, 77) + '…' : t);

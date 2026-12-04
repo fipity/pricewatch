@@ -159,3 +159,4 @@ li.found + li.found { border-top: 1px solid var(--border); }
 .store-line .store { min-width: 130px; font-weight: 600; }
 .store-line.failed .muted { color: var(--bad); }
 .store-line.done .muted { color: var(--good); }
+.find-eta { margin: 0; font-weight: 600; }

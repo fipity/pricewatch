@@ -296,7 +296,11 @@ describe('find at other stores', () => {
     expect((await app.inject({ url: `/api/groups/${g}/find`, headers: auth })).statusCode).toBe(503);
     const choices = (await fapp.inject({ url: `/api/groups/${g}/find`, headers: auth })).json();
     expect(choices.last).toBeNull();
-    expect(choices.sections.flatMap((s: any) => s.stores).find((s: any) => s.id === 'jbhifi')).toEqual({ id: 'jbhifi', name: 'JB Hi-Fi', inGroup: true, checked: false });
+    expect(choices.timing).toEqual({ loadSeconds: 20, gapSeconds: 0, concurrency: 1 });
+    // The Streamer has a barcode, no model number: JB takes barcodes (2 queries + 2 opens), Scorptec doesn't.
+    const stores = choices.sections.flatMap((s: any) => s.stores);
+    expect(stores.find((s: any) => s.id === 'jbhifi')).toEqual({ id: 'jbhifi', name: 'JB Hi-Fi', inGroup: true, checked: false, loads: 4 });
+    expect(stores.find((s: any) => s.id === 'scorptec').loads).toBe(3);
 
     expect((await fapp.inject({ method: 'POST', url: `/api/groups/${g}/find`, headers: auth, payload: { stores: [] } })).statusCode).toBe(400);
     expect((await fapp.inject({ method: 'POST', url: `/api/groups/${g}/find`, headers: auth, payload: { stores: ['mwave'] } })).statusCode).toBe(400);
@@ -304,6 +308,7 @@ describe('find at other stores', () => {
     const started = await fapp.inject({ method: 'POST', url: `/api/groups/${g}/find`, headers: auth, payload: { stores: ['officeworks', 'goodguys'] } });
     expect(started.statusCode).toBe(202);
     const id = started.json().find.id;
+    expect(started.json().find.etaSeconds).toBeGreaterThan(0);
     await finder.idle();
     const f = (await fapp.inject({ url: `/api/finds/${id}`, headers: auth })).json().find;
     expect(f).toMatchObject({ groupId: g, groupName: 'Google TV Streamer 4K', status: 'done', progress: { done: 2, total: 2 } });

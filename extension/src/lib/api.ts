@@ -1,5 +1,5 @@
 import { getSettings, originPattern } from './settings.ts';
-import type { AlertEntry, ExtractResponse, Find, Group, GroupHistory, Item, LastFind, Range, StoreSection, Suggestion } from './types.ts';
+import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, StoreSection, Suggestion } from './types.ts';
 
 export type ApiErrorKind = 'not_configured' | 'no_permission' | 'unreachable' | 'unauthorized' | 'exists' | 'http';
 
@@ -82,7 +82,7 @@ export const api = {
   alerts: (limit = 50) => call<{ alerts: AlertEntry[] }>('GET', `/api/alerts?limit=${limit}`).then((r) => r.alerts),
   /** Have the server load a page and read it (dashboard "add by URL"). Can take a minute. */
   /** Find at other stores: the store choices for a product, starting a find, reading one, tracking ticked results. */
-  findChoices: (groupId: number) => call<{ sections: StoreSection[]; last: LastFind | null }>('GET', `/api/groups/${groupId}/find`),
+  findChoices: (groupId: number) => call<{ sections: StoreSection[]; last: LastFind | null; timing: FindTiming }>('GET', `/api/groups/${groupId}/find`),
   startFind: (groupId: number, stores: string[]) => call<{ find: Find }>('POST', `/api/groups/${groupId}/find`, { stores }).then((r) => r.find),
   find: (id: number) => call<{ find: Find }>('GET', `/api/finds/${id}`).then((r) => r.find),
   cancelFind: (id: number) => call<{ find: Find }>('POST', `/api/finds/${id}/cancel`).then((r) => r.find),
