@@ -97,6 +97,45 @@ async function signIn(page: Page) {
 }
 
 describe('web dashboard', () => {
+  test('home-screen app: manifest and icons served, and Chromium says it can be installed', async () => {
+    const res = await fetch(`${base}/manifest.webmanifest`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toMatch(/^application\/manifest\+json/);
+    const m = await res.json();
+    expect(m).toMatchObject({ name: 'pricewatch', short_name: 'pricewatch', start_url: '/', scope: '/', display: 'standalone' });
+    // Every icon is there, and PNGs really are the size they claim (width and height from the IHDR chunk).
+    for (const icon of m.icons) {
+      const r = await fetch(base + icon.src);
+      expect(r.status, icon.src).toBe(200);
+      if (icon.type !== 'image/png') continue;
+      const b = Buffer.from(await r.arrayBuffer());
+      expect(b.subarray(1, 4).toString()).toBe('PNG');
+      expect(`${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`).toBe(icon.sizes);
+    }
+    expect(m.icons.map((i: any) => `${i.sizes} ${i.purpose}`)).toEqual(expect.arrayContaining(['192x192 any', '512x512 any', '512x512 maskable']));
+    expect((await fetch(`${base}/apple-touch-icon.png`)).status).toBe(200);
+
+    // Chromium's own verdict. Only full Chromium (not the headless shell) judges
+    // installability, and not in an incognito context: hence a persistent profile.
+    // http://127.0.0.1 counts as secure, like the Tailscale https address.
+    const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'pw-profile-')), { channel: 'chromium', viewport: { width: 390, height: 844 } });
+    const verdict = async (page: Page) => (await (await ctx.newCDPSession(page)).send('Page.getInstallabilityErrors')).installabilityErrors.map((e) => e.errorId);
+    // The check can fail: a page without a manifest isn't installable.
+    const bare = await ctx.newPage();
+    await bare.route(`${base}/bare`, (r) => r.fulfill({ body: '<html><head><title>x</title></head><body>x</body></html>', contentType: 'text/html' }));
+    await bare.goto(`${base}/bare`);
+    expect(await verdict(bare)).toContain('no-manifest');
+    for (const path of ['/', '/history.html']) {
+      const page = await open(ctx, path);
+      expect(await page.getAttribute('link[rel=manifest]', 'href')).toBe('/manifest.webmanifest');
+      expect(await page.locator('meta[name=theme-color]').count()).toBe(2);
+      expect((await (await ctx.newCDPSession(page)).send('Page.getAppManifest')).errors).toEqual([]);
+      expect(await verdict(page)).toEqual([]);
+      noErrors(page);
+    }
+    await ctx.close();
+  });
+
   test('security headers on the page', async () => {
     const res = await fetch(base + '/');
     expect(res.status).toBe(200);

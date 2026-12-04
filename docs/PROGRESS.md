@@ -598,3 +598,40 @@ exceptions, Chromium, 15-minute ticks, held broken alerts and their later
 release, a normal broken alert), API status and back up now, web e2e
 (banner, Server panel, Back up now). 239 shared, 142 server, 8 extension,
 7 web.
+
+## Phase 14: home-screen app (done 2026-12-04)
+
+**Built.**
+- `web/public/manifest.webmanifest`: id and start_url `/`, scope `/`,
+  display standalone, background and theme colour `#f5f6f8` (the header),
+  icons 192 and 512 (any), 512 maskable, and the SVG. Served as
+  `application/manifest+json` (@fastify/static knows the type), open like the
+  page itself, under the same CSP (`default-src 'self'` covers the manifest).
+- Icons rendered from `icon.svg` by `tools/icons.mjs` in the dev image's
+  Chromium (no new dependency): rounded 192/512 on transparent; maskable 512
+  full-bleed with the tag at 0.8 scale, inside the 80 % safe circle;
+  `apple-touch-icon.png` 180 full-bleed, no transparency. Committed.
+- Both pages (dashboard, history): manifest link, `theme-color` for light
+  (`#f5f6f8`) and dark (`#222326`), `apple-touch-icon`,
+  `apple-mobile-web-app-title`.
+- No service worker, as planned: offline shows the existing "Couldn't reach
+  pricewatch" screen.
+
+**Found on the way.** Chromium's installability check
+(`Page.getInstallabilityErrors`) answers `[]` for anything in Playwright's
+default headless shell, even a page without a manifest: a test there proves
+nothing. Full Chromium (`channel: 'chromium'`) judges it, but reports
+`in-incognito` for a normal test context, so the test uses a persistent
+profile and starts with a negative control (no manifest → `no-manifest`).
+
+**Live check.** `https://<host>.<tailnet>.ts.net/manifest.webmanifest` is
+200 `application/manifest+json`; full Chromium on the server (phone
+viewport) against the Tailscale address: no installability or manifest
+errors. Not yet tried on a real Android phone (that's the user's how-to-test).
+
+**Tests.** Web e2e: manifest fields, every icon served and PNG sizes read
+from the files, apple-touch-icon, link and theme-color tags on both pages,
+manifest parse errors none, Chromium's installability verdict (with the
+negative control). 239 shared, 142 server, 8 extension, 8 web.
+
+Round 3 complete.

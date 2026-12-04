@@ -56,6 +56,7 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
   - Shown on the history page and in each listing's details in the popup. `GET /api/items/:id/stats` returns them.
 
 - **Nightly backups** of the database into `./backups`, the newest 14 kept (see [Backups](#backups)).
+- **Phone app:** the dashboard installs to your home screen from the Tailscale address (see [Web dashboard](#5-web-dashboard)).
 - **Web dashboard:** everything the popup does, in any browser on your LAN or tailnet, phone included (see [Web dashboard](#5-web-dashboard)). It can also add a product from a pasted link.
 
 ## Setup
@@ -147,7 +148,13 @@ Open the server's address in any browser: the Tailscale `https://…ts.net` addr
 - **Add:** paste a product link. The server loads the page in its own browser and shows what it found (price, stock, store, and a matching product you already track). You confirm, as in the extension. Stores that block the server (see [Stores](#stores)) can't be added this way or any other.
 - **Alerts:** the last 100 alerts, and a test button.
 
-On a phone, the browser's *Add to home screen* gives you a shortcut to it.
+**Install it as an app on your phone.** The dashboard is a home-screen app: it opens full screen with its own icon, like an app, without the browser's address bar.
+- **Android (Chrome or Brave):** open the Tailscale address (`https://<host>.<tailnet>.ts.net`), sign in, then menu ⋮ → **Install app** (or **Add to Home screen**). Signing in carries over, since the app shares the browser's storage.
+- **iPhone (Safari):** Share → **Add to Home Screen**. iOS gives home-screen apps their own storage, so sign in once more inside the app.
+- **It needs the `https://` Tailscale address.** Browsers only install apps from secure addresses, so the LAN address (`http://<LAN IP>:8096`) can only make a plain bookmark-style shortcut.
+- **No offline mode:** with no connection to the server it shows "Couldn't reach pricewatch" and a **Try again** button.
+- Product pages open in your browser; history pages stay in the app.
+- The icons are made from `web/public/icon.svg` by `./dev.sh node tools/icons.mjs`. Rerun it if you change the SVG.
 
 The pages are served by the pricewatch server itself, with a strict Content-Security-Policy (scripts and styles from the server only). The data still needs the API key, exactly like the extension. Don't expose port 8096 to the internet; keep it on the LAN and tailnet.
 
