@@ -307,11 +307,11 @@ export class Finder {
     };
   }
 
-  /** Latest find for a product, for its card ("3 found" / "searching"). */
+  /** Latest find for a product, for its card: `found` = stores with listings not tracked yet (as the alert counts them). */
   lastFor(groupId: number) {
     const r = this.db.prepare('SELECT id, status, created_at, finished_at FROM find_runs WHERE group_id = ? ORDER BY id DESC LIMIT 1').get(groupId) as { id: number; status: string; created_at: string; finished_at: string | null } | undefined;
     if (!r) return null;
-    const n = this.db.prepare('SELECT COUNT(*) AS n FROM find_results f LEFT JOIN items i ON i.url = f.url WHERE f.run_id = ? AND i.id IS NULL').get(r.id) as { n: number };
+    const n = this.db.prepare('SELECT COUNT(DISTINCT f.store_id) AS n FROM find_results f LEFT JOIN items i ON i.url = f.url WHERE f.run_id = ? AND i.id IS NULL').get(r.id) as { n: number };
     return { id: r.id, status: r.status, createdAt: r.created_at, finishedAt: r.finished_at, found: n.n };
   }
 

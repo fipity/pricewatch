@@ -458,7 +458,7 @@ async function renderFindStart(groupId: number) {
       } catch (x) { err.replaceChildren(notice('error', errText(x))); sync(); }
     } },
       ...fieldsets,
-      h('p.muted', null, 'This runs in the background, usually for 5 to 15 minutes (stores are visited politely, a minute apart): one search per store, then the best matches are opened to check their barcode and price. You’ll get an alert when it’s done. Nothing is tracked until you tick it.'),
+      h('p.muted', null, 'This runs in the background: about 10 minutes for a handful of stores, up to half an hour with all of them ticked (each store is visited politely, a minute apart): one search per store, then the best matches are opened to check their barcode and price. You’ll get an alert when it’s done. Nothing is tracked until you tick it.'),
       err,
       h('div.actions', null, h('a.button', { href: '#/' }, 'Cancel'), h('span.spacer'), go))));
 }

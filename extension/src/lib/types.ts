@@ -20,7 +20,7 @@ export interface Group { id: number; name: string; gtin: string | null; mpn: str
 
 // ---- find at other stores ----
 export type FindStatus = 'queued' | 'running' | 'done' | 'cancelled';
-/** A product's latest find: `found` = listings found that aren't tracked yet. */
+/** A product's latest find: `found` = other stores with listings that aren't tracked yet. */
 export interface LastFind { id: number; status: FindStatus; createdAt: string; finishedAt: string | null; found: number }
 export interface StoreChoice { id: string; name: string; inGroup: boolean; checked: boolean }
 export interface StoreSection { id: string; label: string; stores: StoreChoice[] }

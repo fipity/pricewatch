@@ -507,8 +507,9 @@ possible (the 32" flagged as a variant); JB's S8 monitors opened and turned
 down; Officeworks nothing. Alert delivered with the tap link. It showed two
 fixes, both made: the ex-demo unit was the alert's "cheapest" (now flagged
 not_new and left out of "cheapest"), and "a few minutes" was optimistic (a
-store needing 6 loads waits a minute between each; the UI now says 5 to 15
-minutes).
+store needing 6 loads waits a minute between each; the UI now says about
+10 minutes for a handful of stores; with all stores ticked, up to half an hour). The product card's
+"Found at other stores (n)" counts stores, like the alert.
 
 **Tests.** `find.test.ts` (sections, defaults, queries, scoring, brands,
 variants, flags, alert text), `finder.test.ts` with fake store pages (full

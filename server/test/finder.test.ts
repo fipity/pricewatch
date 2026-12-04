@@ -92,6 +92,9 @@ describe('a find', () => {
       url: `https://pricewatch.example.ts.net/#/find/${id}`,
     })]);
     expect(f.lastFor(g)).toMatchObject({ id, status: 'done', found: 1 });
+    // Two listings at one store count as one store, like the alert.
+    repo.db.prepare("INSERT INTO find_results (run_id, store_id, store, url, title, match, reason, score) VALUES (?, 'officeworks', 'Officeworks', 'https://www.officeworks.com.au/x', 'x', 'possible', 'title', 0.6)").run(id);
+    expect(f.lastFor(g)!.found).toBe(1);
   });
 
   test('no PUBLIC_URL: the alert has no tap link', async () => {
