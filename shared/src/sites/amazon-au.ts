@@ -2,6 +2,7 @@ import { parsePriceCents } from '../money.ts';
 import { stockFromText } from '../stock.ts';
 import { attr, clean, hostIs, text } from '../dom.ts';
 import type { Extractor } from '../types.ts';
+import { cardSearch, q } from './_search.ts';
 
 const ASIN = /\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:[/?]|$)/;
 
@@ -10,6 +11,18 @@ export const amazonAu: Extractor = {
   id: 'amazon-au',
   store: 'Amazon AU',
   matches: (url) => hostIs(url, 'amazon.com.au'),
+  isProductUrl: (url) => ASIN.test(url.pathname),
+  // Sponsored placements are skipped; links become /dp/<ASIN>.
+  search: cardSearch({
+    url: (s) => `https://www.amazon.com.au/s?k=${q(s)}`,
+    cards: '[data-component-type="s-search-result"][data-asin]',
+    sponsored: '.puis-sponsored-label-text, [data-component-type="sp-sponsored-result"]',
+    link: (card) => (card.getAttribute('data-asin') ? `/dp/${card.getAttribute('data-asin')}` : null),
+    // Some cards have a brand line in its own h2 above the title: the longest h2 is the title.
+    title: (card) => [...card.querySelectorAll('h2')].map((e) => e.textContent ?? '').sort((a, b) => b.trim().length - a.trim().length)[0],
+    price: '.a-price:not(.a-text-price) .a-offscreen',
+    isProductUrl: (url) => ASIN.test(url.pathname),
+  }),
   extract(doc, url) {
     const asin = url.pathname.match(ASIN)?.[1];
     const title = text(doc, '#productTitle');

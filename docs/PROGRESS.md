@@ -384,3 +384,54 @@ price in the range, for products at very different prices. End-of-line
 labels and the "cheapest" tooltip footer are off in compare mode. Dashboard
 Compare tab: tick products (capped at 8 lines, the palette size), selection
 kept in localStorage; the chart's back link returns to it. 5 web e2e tests.
+
+# Round 3
+
+## Phase 11: store search (done 2026-12-04)
+
+**Built.**
+- `Extractor.isProductUrl(url)`: the shape of each store's product URLs
+  (the same rules the extractors already used to decide "is this a product").
+  Centre Com and The Good Guys had no URL rule; they got a slug-shaped one,
+  used only to filter search results.
+- `Extractor.search` and `search(doc, url)` (in the bundle as
+  `Pricewatch.search`): read a store's search results page in the browser.
+  If the search went straight to a product page (Scorptec and Anaconda do
+  that for an exact name), the result is that product, read by the normal
+  extractor (with its GTIN/MPN). Otherwise the store's reader returns cards;
+  `search` keeps only the store's product URLs, strips query strings,
+  de-duplicates, skips untitled cards and keeps the top 10.
+- `sites/_search.ts` `cardSearch({ url, cards, title, price, mpn, link,
+  sponsored })`: one factory for every store. Title falls back to a link's
+  title, the image alt, then the longest link text.
+- 17 of 18 stores searchable. Real search URLs found by typing into each
+  store's search box: Scorptec `/search?q=` (Unbxd; `/search/go?w=` draws
+  nothing), Centre Com `/?q=`, Umart `/search.php?keywords=`, The Good Guys
+  `/search?q=` (`searchTerm` is ignored), Appliances Online
+  `/search/<words>/`. Amazon skips sponsored cards and links to `/dp/<ASIN>`;
+  Myer joins brand and name; Anaconda reads "FULL PRICE" (not the club
+  price); PLE also gives the model number.
+- Not searchable: Mwave (its results page draws no results for the server;
+  its Shopify suggest endpoint answered a model number with an unrelated
+  product, then stopped returning JSON, so it was left alone).
+- Tools: `./dev.sh search <store> "<query>" [--save <name>]` runs a live
+  search (scrolling so lazy prices render) and saves a trimmed fixture.
+  Trimming moved to `tools/trim.mjs`, shared with `capture`, with fixes found
+  on the way: keep a header/nav that holds the results (Centre Com's search
+  is an overlay in the header), keep a card's own footer, and turn links
+  nested in links into spans (re-parsing nested links moved card prices out
+  of their cards at Appliances Online and Anaconda). More `data-*`
+  attributes kept (search readers select on them).
+
+**Tests.** `search.test.ts`: every searchable store has a fixture, result
+count and first result (title, price, URL) per store, all results are the
+store's own clean unique product URLs, Amazon sponsored skipping, landing on
+a product page (Scorptec, PLE), a category page has no results, Mwave and
+generic sites are "not searchable", product-URL rules. Chromium parity for
+`search()` on all 19 pages. 239 shared, 85 server, 8 extension, 5 web.
+
+**Privacy.** Search fixtures scanned by pattern (state + postcode, "your
+store", "nearest", "deliver to", lat/long, local suburb names): nothing.
+
+**Not yet.** Nothing calls search on the server; finding other stores for a
+product (query building, matching, the dashboard) is phase 12.

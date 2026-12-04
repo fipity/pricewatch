@@ -37,6 +37,44 @@ export interface Extractor {
    * to be a product page.
    */
   extract(doc: Document, url: URL): Partial_ | null;
+  /**
+   * True when the URL has the shape of one of this store's product pages. Used to
+   * keep search results to products (no categories, brands or services).
+   */
+  isProductUrl?(url: URL): boolean;
+  /** How to search this store; absent when its search can't be read reliably. */
+  search?: StoreSearch;
+}
+
+/** One product on a store's search results page. */
+export interface SearchResult {
+  url: string;
+  title: string;
+  /** The price shown in the results, when there is one. */
+  priceCents?: number;
+  /** Model number, when the results show it (or the search opened the product page). */
+  mpn?: string;
+  gtin?: string;
+}
+
+export interface StoreSearch {
+  /** The search page for a query. */
+  url(query: string): string;
+  /** Results in page order (filtered and de-duplicated by `search`). */
+  results(doc: Document, page: URL): SearchResult[];
+  /** Selector for the result cards, when there is one (tools trim fixtures to it). */
+  cardSelector?: string;
+}
+
+export interface SearchOutcome {
+  ok: boolean;
+  /** `not_searchable`: no search for this store; `no_results`: nothing usable on the page. */
+  error?: 'not_searchable' | 'no_results';
+  extractor: string;
+  store: string;
+  /** The search went straight to a product page: that product is the only result. */
+  landedOnProduct: boolean;
+  results: SearchResult[];
 }
 
 export type ExtractError = 'not_product' | 'price_not_found';

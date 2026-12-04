@@ -2,6 +2,7 @@ import { findDollarAmount } from '../money.ts';
 import { stockFromText } from '../stock.ts';
 import { clean, hostIs } from '../dom.ts';
 import type { Extractor } from '../types.ts';
+import { cardSearch, q } from './_search.ts';
 
 /**
  * JB Hi-Fi (Shopify). JSON-LD is reliable for price, stock, GTIN and the "was"
@@ -13,6 +14,14 @@ export const jbhifi: Extractor = {
   id: 'jbhifi',
   store: 'JB Hi-Fi',
   matches: (url) => hostIs(url, 'jbhifi.com.au'),
+  isProductUrl: (url) => url.pathname.startsWith('/products/'),
+  search: cardSearch({
+    url: (s) => `https://www.jbhifi.com.au/search?query=${q(s)}`,
+    cards: '[data-search-results-content] .ProductCard',
+    title: '[data-testid="product-card-title"]',
+    price: '[class*="PriceTag_actualPriceWrapper"]',
+    isProductUrl: (url) => url.pathname.startsWith('/products/'),
+  }),
   extract(doc, url) {
     if (!url.pathname.startsWith('/products/')) return null;
     // First PriceTag on the page is the main product's; later ones are add-ons.

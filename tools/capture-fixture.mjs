@@ -7,39 +7,12 @@
 import { writeFileSync } from 'node:fs';
 import { openPage } from './browser.mjs';
 import { scrub } from './scrub.mjs';
+import { trimPage } from './trim.mjs';
 
 const [name, url, keep] = process.argv.slice(2);
 if (!name || !url) { console.error('usage: ./dev.sh capture <name> <url>'); process.exit(2); }
 const { browser, page, status } = await openPage(url, { settleMs: 8000 });
-const html = await page.evaluate((keep) => {
-  if (keep) {
-    const kept = [...document.querySelectorAll(keep)];
-    const prune = (el) => { for (const c of [...el.children]) { if (kept.includes(c)) continue; if (kept.some((k) => c.contains(k))) prune(c); else c.remove(); } };
-    if (kept.length) prune(document.body);
-  }
-  const drop = 'script:not([type="application/ld+json"]), style, link:not([rel="canonical"]), noscript, svg, iframe, template, video, audio, canvas, object, embed, input[type="hidden"], nav, header, footer, [role="navigation"], [role="banner"], [role="contentinfo"]';
-  document.querySelectorAll(drop).forEach((e) => { try { e.remove(); } catch {} }); // some pages mutate mid-capture
-  document.querySelectorAll('meta').forEach((m) => {
-    const k = m.getAttribute('property') || m.getAttribute('name') || m.getAttribute('itemprop') || m.getAttribute('charset') && 'charset';
-    if (!k || !/^(og:|product:|description$|charset$|price|availability|priceCurrency)/i.test(k)) m.remove();
-  });
-  const keepData = /test|price|stock|avail|automation|sku|product/i;
-  for (const el of document.querySelectorAll('*')) {
-    for (const a of [...el.attributes]) {
-      const n = a.name;
-      if (n === 'style' || n === 'srcset' || n === 'sizes' || n.startsWith('on') || n === 'nonce' || n === 'integrity' ||
-          (n.startsWith('data-') && !keepData.test(n)) || (n.startsWith('data-') && a.value.length > 200)) el.removeAttribute(n);
-    }
-    for (const n of ['href', 'action']) {
-      const v = el.getAttribute(n);
-      if (v && n !== 'src' && !(el.tagName === 'LINK')) { try { const u = new URL(v, location.href); u.search = ''; u.hash = ''; el.setAttribute(n, u.href); } catch {} }
-    }
-  }
-  const walker = document.createTreeWalker(document, NodeFilter.SHOW_COMMENT);
-  const comments = []; while (walker.nextNode()) comments.push(walker.currentNode);
-  comments.forEach((c) => c.remove());
-  return '<!DOCTYPE html>\n' + document.documentElement.outerHTML.replace(/\n\s*\n+/g, '\n');
-}, keep);
+const html = await trimPage(page, keep);
 const header = `<!-- pricewatch fixture: ${url.split('?')[0]} captured ${new Date().toISOString().slice(0, 10)} (HTTP ${status}), trimmed by tools/capture-fixture.mjs -->\n`;
 const out = new URL(`../shared/test/fixtures/${name}.html`, import.meta.url);
 writeFileSync(out, header + scrub(html));

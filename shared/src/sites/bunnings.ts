@@ -1,6 +1,7 @@
 import { stockFromText } from '../stock.ts';
 import { clean, hostIs } from '../dom.ts';
 import type { Extractor } from '../types.ts';
+import { cardSearch, q } from './_search.ts';
 
 /**
  * Bunnings. JSON-LD has price, brand and item number but no availability, and
@@ -11,6 +12,13 @@ export const bunnings: Extractor = {
   id: 'bunnings',
   store: 'Bunnings',
   matches: (url) => hostIs(url, 'bunnings.com.au'),
+  isProductUrl: (url) => /_p\d+/.test(url.pathname),
+  search: cardSearch({
+    url: (s) => `https://www.bunnings.com.au/search/products?q=${q(s)}`,
+    cards: '[data-locator^="search-product-tile-index-"]',
+    price: '[data-locator="search-product-tile-price"]',
+    isProductUrl: (url) => /_p\d+/.test(url.pathname),
+  }),
   extract(doc, url) {
     if (!/_p\d+/.test(url.pathname)) return null;
     // Carousels ("people also bought") have their own Add to Cart buttons, so only

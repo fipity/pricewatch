@@ -91,6 +91,10 @@ listings by hand was the missing step.
 No store blocked a search page. Each store still needs its own results reader,
 written and checked against a live search in phase 11.
 
+**Phase 11 result:** 17 of 18 stores searchable (all but Mwave). Real search URLs:
+Scorptec `/search?q=`, Centre Com `/?q=`, Umart `/search.php?keywords=`, The Good
+Guys `/search?q=`, Appliances Online `/search/<words>/`. See PROGRESS.md.
+
 ### Decisions
 
 | Topic | Decision |

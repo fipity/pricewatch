@@ -5,6 +5,7 @@
 #   ./dev.sh npm test          run every workspace's tests
 #   ./dev.sh extract <url>     load a live page and print what the extractors find
 #   ./dev.sh capture <name> <url>   save a trimmed fixture to shared/test/fixtures/<name>.html
+#   ./dev.sh search <store> "<query>" [--save <name>]   search a store live and print the results
 #   ./dev.sh <any command>     run it in the container at the repo root
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -17,8 +18,9 @@ run() {
     -v "$PWD":/app -v "$HOME/.cache/pricewatch-npm":/npm-cache -w /app "$IMAGE" "$@"
 }
 case "${1:-}" in
-  "") sed -n '2,9p' "$0" ;;
+  "") sed -n '2,10p' "$0" ;;
   extract) shift; run sh -c 'npm run -s build -w shared && node tools/extract-url.mjs "$@"' _ "$@" ;;
   capture) shift; run sh -c 'npm run -s build -w shared && node tools/capture-fixture.mjs "$@"' _ "$@" ;;
+  search) shift; run sh -c 'npm run -s build -w shared && node tools/search-store.mjs "$@"' _ "$@" ;;
   *) run "$@" ;;
 esac

@@ -182,6 +182,12 @@ Settings live in `.env`; see [`.env.example`](.env.example) for every option. Af
 
 A store's own extractor gives its proper name, the "was" price or RRP where the page shows one, and rejects category, listing and bundle pages that the generic heuristics would otherwise read as a product. The price tracked is the one everyone pays: member and club prices (Rebel, Anaconda) are ignored. Costco prices are shown without logging in; the discounted "Your Price" is tracked, with the "Online Price" as the was-price. Myer pages with sizes report the default size's price.
 
+**Search.** Every store above except Mwave has a search reader, used to find a product you track at other stores. It reads the store's normal search results page in the server's browser: product name, price, and the model number where the page shows it. Sponsored results are skipped, and only links to the store's own product pages are kept (no categories, brands or services). Mwave's results page draws nothing for the server, so Mwave isn't searched. Try a store's search from the command line:
+
+```sh
+./dev.sh search jbhifi "Google TV Streamer 4K"
+```
+
 **Blocked.** These stores refuse the server's ordinary headless Chrome, and pricewatch doesn't work around bot protection (see [Be polite](#be-polite)), so they can't be tracked: Harvey Norman, Kogan, Dick Smith, eBay AU, Catch, Big W, Bing Lee and Kmart (checked 2026-12-03).
 
 ## Adding a store
@@ -213,6 +219,7 @@ Most shops already work through the generic extractors: JSON-LD, microdata, Open
    ```
    Return only what the generic chain gets wrong; everything else is merged in from JSON-LD and the other sources. Use only layout-free DOM APIs (`textContent`, `querySelector`, attributes). The same code runs in the extension, in the server's Chromium, and in the tests, and `npm run lint` rejects `innerText` and friends.
 4. List it in `shared/src/registry.ts`, add a case to `shared/test/sites.test.ts`, and run `./dev.sh npm test`.
+5. Optional, so the store can be searched: add `isProductUrl(url)` (the shape of its product URLs) and a `search`, usually `cardSearch({ url, cards, title, price })` from `sites/_search.ts`. Check it live and save a fixture with `./dev.sh search example "some product" --save example`, scan the fixture for locations as in step 2, and add a case to `shared/test/search.test.ts`.
 
 ## Development
 
