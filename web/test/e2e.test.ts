@@ -11,6 +11,7 @@ import { Alerter, type Alert } from '../../server/src/alerts.ts';
 import { Finder } from '../../server/src/finder.ts';
 import { Watchdog } from '../../server/src/watchdog.ts';
 import { Backups } from '../../server/src/backups.ts';
+import { WeeklySummary } from '../../server/src/summary.ts';
 import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -70,7 +71,8 @@ beforeAll(async () => {
   watchdog = new Watchdog(repo, cfg, () => ({ lastError: null, lastOkAt: null }), (a) => alerter.sendNow(a), silent);
   alerter.setHoldBroken(() => watchdog.holdBroken());
   const backups = new Backups(repo, { ...cfg, BACKUP_DIR: backupDir }, (a) => alerter.sendNow(a), silent);
-  server = buildApp({ cfg, repo, scheduler: () => scheduler, alerter: () => alerter, finder: () => finder, watchdog: () => watchdog, backups: () => backups });
+  const summary = new WeeklySummary(repo, cfg, { health: () => watchdog.state(), backup: () => backups.status() }, (a) => alerter.sendNow(a), silent);
+  server = buildApp({ cfg, repo, scheduler: () => scheduler, alerter: () => alerter, finder: () => finder, watchdog: () => watchdog, backups: () => backups, summary: () => summary });
   await server.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`;
   browser = await chromium.launch();
@@ -488,6 +490,26 @@ describe('web dashboard', () => {
     await page.goto(`${base}/#/find/${runId}`);
     await page.waitForSelector('.auto-note');
     expect(await page.textContent('.auto-note')).toBe('An automatic search (every 30 days). It only alerts when it finds a listing no earlier search turned up.');
+    noErrors(page);
+    await ctx.close();
+  });
+  test('phone: the week page lists drops and links to the listing; the schedule is shown', async () => {
+    const day = (n: number) => new Date(Date.now() - n * 86_400_000);
+    const it = repo.createItem({ url: 'https://www.jbhifi.com.au/products/week-demo', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Week Demo Headphones' }, day(30));
+    for (const [d, c] of [[30, 30000], [3, 25000], [0, 25000]] as const) recordCheck(repo, cfg, it.id, ok(c), 'schedule', day(d), day(d));
+
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    await page.click('nav.tabs a:has-text("Week")');
+    await page.waitForSelector('section.week-part[data-part="drops"]');
+    expect(await page.textContent('.week-when')).toMatch(/^The weekly summary alert goes out every Sunday at 18:00 \(Australia\/Sydney\) when there’s something to say; next \w{3}, \d+ \w{3}, 6:00 pm\./);
+    const row = page.locator('section.week-part[data-part="drops"] li', { hasText: 'Week Demo Headphones' });
+    expect(await row.textContent()).toBe('Week Demo Headphones at JB Hi-Fi: $300 $250 (−16.7%) Lowest since tracking began (30 days)');
+    await page.screenshot({ path: `${SHOTS}/web-week.png`, fullPage: true });
+    await row.locator('a').click();
+    await page.waitForSelector(`li.listing.open[data-item="${it.id}"]`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     noErrors(page);
     await ctx.close();
   });

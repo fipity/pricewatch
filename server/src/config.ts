@@ -41,6 +41,10 @@ const schema = z.object({
    * (0 = never). One automatic search a night, between 01:00 and 05:00 local.
    */
   FIND_EVERY_DAYS: num(30, 0, 365),
+  /** The weekly summary alert: on or off, which day and when (local, TIMEZONE). */
+  SUMMARY: z.enum(['on', 'off']).default('on'),
+  SUMMARY_DAY: z.preprocess((v) => (typeof v === 'string' ? v.trim().toLowerCase().slice(0, 3) : v), z.enum(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'])).default('sun'),
+  SUMMARY_TIME: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM, 24-hour').default('18:00'),
   /** The packed extension for the laptop updater (tools/pack-extension.mjs), served at /extension/. Missing = not offered. */
   EXTENSION_DIR: z.string().default(new URL('../../extension/pack', import.meta.url).pathname),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),

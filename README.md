@@ -58,6 +58,8 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
   - Shown on the history page and in each listing's details in the popup. `GET /api/items/:id/stats` returns them.
 - **Price-match hints:** "JB Hi-Fi has it for $399: Officeworks beats that by 5%, about $379.05", on the product, the store's listing and in drop and target alerts, when a store you track the product at has a price-match or price-beat policy and another store is cheaper. Hints, not promises: see [Price-match hints](#price-match-hints).
 
+- **Weekly summary:** Sunday at 18:00 (`SUMMARY_DAY`, `SUMMARY_TIME`, `TIMEZONE`; `SUMMARY=off` turns it off), one normal-priority alert with the week's price drops, listings at a low ("lowest in 90 days", or since tracking began once tracked for two weeks), back in stock, new finds at other stores, listings the server can't check, and a health line (pricewatch unwell, a failed backup, or "All well: 312 checks this week, last backup Sun 3:30 am"). Five lines a section at most. Nothing to say: no alert. Tapping it opens the dashboard's **Week** tab (`#/summary`, `GET /api/summary?days=7`), which shows the same summary any time, for 7, 14 or 30 days, with links to each listing.
+
 - **Nightly backups** of the database into `./backups`, the newest 14 kept (see [Backups](#backups)).
 - **Phone app:** the dashboard installs to your home screen from the Tailscale address (see [Web dashboard](#5-web-dashboard)).
 - **Web dashboard:** everything the popup does, in any browser on your LAN or tailnet, phone included (see [Web dashboard](#5-web-dashboard)). It can also add a product from a pasted link.

@@ -8,7 +8,7 @@ import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
 import { autoFindField, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
-import type { BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
+import type { SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
 const app = document.getElementById('app')!;
@@ -36,7 +36,7 @@ function shell(...content: (Node | null)[]) {
   app.replaceChildren(
     h('header.top', null,
       h('a.brand', { href: '#/' }, h('img', { src: '/icon.svg', alt: '', width: 22, height: 22 }), 'pricewatch'),
-      h('nav.tabs', { 'aria-label': 'Sections' }, tab('list', `Products${items.length ? ` (${new Set(items.map((i) => i.groupId)).size})` : ''}`), tab('compare', 'Compare'), tab('add', 'Add'), tab('alerts', 'Alerts')),
+      h('nav.tabs', { 'aria-label': 'Sections' }, tab('list', `Products${items.length ? ` (${new Set(items.map((i) => i.groupId)).size})` : ''}`), tab('summary', 'Week'), tab('compare', 'Compare'), tab('add', 'Add'), tab('alerts', 'Alerts')),
       h('button.link.signout', { onclick: () => { clearKey(); void start(); } }, 'Sign out'),
     ),
     ...[healthBanner(), ...content].filter((c): c is Node => c !== null),
@@ -651,11 +651,44 @@ async function renderPolicies() {
   );
 }
 
+// ---------- the week ----------
+
+const DAY_NAME: Record<string, string> = { sun: 'Sunday', mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday' };
+
+/** What the weekly summary alert says (or would), for the last 7 (14, 30) days. */
+async function renderSummary(days: number) {
+  shell(h('p.muted.loading', null, 'Loading…'));
+  let r;
+  try { r = await api.summary(days); } catch (e) { handle(e); return; }
+  if (route() !== 'summary') return;
+  const s = r.summary, sch = r.schedule;
+  const show = (it: SummaryEntry) => h('a', { href: '#/', onclick: () => { openItemId = it.itemId; } }, it.name);
+  const section = <T>(id: string, head: string, list: T[], row: (x: T) => (Node | string | null)[]) => (list.length
+    ? h('section.week-part', { dataset: { part: id } }, h('h2', null, `${head} (${list.length})`), h('ul', null, ...list.map((x) => h('li', null, ...row(x)))))
+    : null);
+  const dayPick = h('select', { 'aria-label': 'Period', onchange: (e: Event) => { location.hash = `#/summary?days=${(e.target as HTMLSelectElement).value}`; } },
+    ...[7, 14, 30].map((d) => h('option', { value: String(d), selected: d === days }, `Last ${d} days`)));
+  shell(
+    h('div.toolbar', null, h('h1', null, days === 7 ? 'This week' : `The last ${days} days`), h('span.spacer'), dayPick),
+    sch ? h('p.muted.week-when', null, sch.on
+      ? `The weekly summary alert goes out every ${DAY_NAME[sch.day] ?? sch.day} at ${sch.time} (${sch.timeZone}) when there’s something to say${sch.nextAt ? `; next ${new Date(sch.nextAt).toLocaleString('en-AU', { timeZone: sch.timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}. This page is the same summary, any time.`
+      : 'The weekly summary alert is off (SUMMARY=off). This page still shows the summary.') : null,
+    s.health.ok ? null : notice('warn', ...s.health.lines.map((l) => h('div', null, l))),
+    s.empty ? h('p.empty', null, 'A quiet week: no drops, lows, restocks, finds or problems.') : null,
+    section('drops', 'Price drops', s.drops, (e) => [show(e), ` at ${e.store}: `, h('s.was', null, money(e.fromCents)), ' ', h('strong', null, money(e.priceCents)), ` (−${e.pct}%)`, e.note ? h('span.note', null, ` ${e.note}`) : null]),
+    section('lows', 'At a low', s.lows, (e) => [show(e), ` at ${e.store}: `, h('strong', null, money(e.priceCents)), h('span.note', null, ` ${e.note}`)]),
+    section('back', 'Back in stock', s.backInStock, (e) => [show(e), ` at ${e.store}: ${money(e.priceCents)}`]),
+    section('finds', 'Found at other stores', s.finds, (f) => [h('a', { href: `#/find/${f.findId}` }, f.name), `: ${f.stores} store${f.stores === 1 ? '' : 's'} not tracked yet${f.cheapestCents !== null ? `, from ${money(f.cheapestCents)} at ${f.cheapestStore}` : ''}${f.auto ? ' (automatic search)' : ''}`]),
+    section('failing', 'Not checking', s.failing, (e) => [show(e), ` at ${e.store}: ${e.error ?? 'failing'} · ${e.lastOkAt ? `last worked ${ago(e.lastOkAt)}` : 'never worked'}`]),
+    s.health.ok ? h('p.muted', null, ...s.health.lines) : null,
+  );
+}
+
 async function renderAlerts() {
   shell(h('p.muted', null, 'Loading…'));
   try {
     const alerts = await api.alerts(100);
-    const ICON: Record<string, string> = { drop: '📉', big_drop: '💸', target: '🎯', back_in_stock: '📦', broken: '⚠️', found: '🔍', unwell: '🚨', recovered: '✅', backup_failed: '💾', test: '🔔' };
+    const ICON: Record<string, string> = { drop: '📉', big_drop: '💸', target: '🎯', back_in_stock: '📦', broken: '⚠️', found: '🔍', unwell: '🚨', recovered: '✅', backup_failed: '💾', summary: '🗓️', test: '🔔' };
     status = await api.status().catch(() => status);
     shell(serverPanel(), h('section.alerts', null,
       h('div.toolbar', null, h('h1', null, 'Recent alerts'), h('span.spacer'),
@@ -665,6 +698,7 @@ async function renderAlerts() {
         } }, 'Send a test alert')),
       alerts.length ? h('ul.alert-list', null, ...alerts.map((a) => h('li', { class: a.priority === 'high' ? 'high' : '' },
         h('div.alert-title', null, `${ICON[a.kind] ?? '•'} `, a.kind === 'found' && a.url?.includes('#/find/') ? h('a', { href: `#/find/${a.url.split('#/find/')[1]}` }, a.title)
+          : a.kind === 'summary' ? h('a', { href: '#/summary' }, a.title)
           : a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, a.title) : a.title),
         h('div.alert-msg', null, a.message),
         h('div.muted', null, `${new Date(a.sentAt).toLocaleString('en-AU', { dateStyle: 'medium', timeStyle: 'short' })}${a.delivered ? '' : ` · not delivered yet${a.error ? ` (${a.error})` : ''}`}`))))
@@ -731,6 +765,7 @@ function show() {
   else if (r === 'alerts') void renderAlerts();
   else if (r === 'compare') renderCompare();
   else if (r === 'price-match') void renderPolicies();
+  else if (r === 'summary') void renderSummary(Number(new URLSearchParams(location.hash.split('?')[1] ?? '').get('days')) || 7);
   else { renderList(); if (openItemId) document.querySelector(`li.listing[data-item="${openItemId}"]`)?.scrollIntoView({ block: 'center' }); }
 }
 

@@ -889,3 +889,42 @@ nothing but keeps results, news alerts with the tap link), api test
 (autoFind, autoFindAt, PATCH), config test (time zones), popup and
 dashboard e2e (switch saves, automatic find note). 247 shared, 196 server,
 15 extension, 10 web.
+
+## Phase 19: weekly summary (done 2026-12-06 Sydney time)
+
+**Built.**
+- server/src/summary.ts: `buildSummary(repo, cfg, {health, backup}, now, days)`:
+  - drops: listings read this week, buyable now, cheaper than at the week's
+    start (or their first reading this week), biggest % first, with the
+    stats note when it's a "Lowest…" one;
+  - lows: not dropped this week but "Lowest in 90 days / in over a year /
+    since tracking began" (the last only once tracked 14+ days; "Lowest in
+    30 days" isn't news);
+  - back in stock: an out→in change this week and in stock now;
+  - not checking: server-checked listings whose last check failed;
+  - finds: finished this week with listings not tracked yet;
+  - health: watchdog unwell and a failed backup make it never empty; else
+    "All well: N checks this week (K failed), last backup …".
+  Paused listings and prices not read this week are left out. `empty` = nothing to say.
+- `summaryText()`: title counts what's in it ("Your week: 1 price drop, 1 new
+  find"), sections of at most 5 lines ("…and N more"), health line last.
+- `WeeklySummary.tick()` every minute: SUMMARY_DAY at/after SUMMARY_TIME in
+  TIMEZONE, once that day (settings `summary.sent`, set even when skipped);
+  empty → logged, no alert. Alert kind `summary`, default priority, dedupe
+  `summary:<date>`, tap → PUBLIC_URL/#/summary. `nextAt()`/`schedule()`.
+- Config: SUMMARY (on), SUMMARY_DAY (sun; "Monday" etc. accepted),
+  SUMMARY_TIME (18:00). GET /api/summary?days=7|..31 → summary + schedule.
+- Dashboard: Week tab (#/summary, ?days=7/14/30): schedule line (in the
+  server's time zone), health warning, sections with links to the listing
+  (opens it on Products) and to finds. Alerts tab: 🗓️ links to it.
+
+**Live.** Deployed; the first summary is due Sun 6 Dec 18:00 Sydney. A preview
+(GET /api/summary) had one drop (grill press, Amazon, −35.9%), one find (the
+Samsung monitor) and "All well: 170 checks this week".
+
+**Tests.** server/test/summary.test.ts (each section's rules, stale/paused
+left out, tracked finds aren't news, the two-week rule, empty vs health
+problems, the alert text, 5-line cap, the schedule: day/time/after-hours/once,
+quiet week not sent, SUMMARY_DAY/TIME/off), dashboard e2e (Week tab, row text,
+link opens the listing, schedule line). 247 shared, 205 server, 15 extension,
+11 web.

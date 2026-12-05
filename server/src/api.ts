@@ -15,6 +15,7 @@ import { suggestGroups } from './match.ts';
 import { priceStats, statsLine } from './stats.ts';
 import { hintsFor, policiesOut } from './pricematch.ts';
 import { dueAt } from './autofind.ts';
+import { buildSummary, type WeeklySummary } from './summary.ts';
 import { normaliseUrl } from './urls.ts';
 import type { Finder } from './finder.ts';
 import type { Watchdog } from './watchdog.ts';
@@ -79,9 +80,9 @@ class HttpError extends Error {
 }
 
 /** `scheduler` is a getter so the scheduler can be built with the app's logger. */
-export interface Deps { cfg: Config; repo: Repo; scheduler: () => Scheduler; alerter: () => Alerter; finder?: () => Finder; watchdog?: () => Watchdog; backups?: () => Backups; logger?: boolean | object }
+export interface Deps { cfg: Config; repo: Repo; scheduler: () => Scheduler; alerter: () => Alerter; finder?: () => Finder; watchdog?: () => Watchdog; backups?: () => Backups; summary?: () => WeeklySummary; logger?: boolean | object }
 
-export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlerter, finder: getFinder, watchdog: getWatchdog, backups: getBackups, logger = false }: Deps): FastifyInstance {
+export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlerter, finder: getFinder, watchdog: getWatchdog, backups: getBackups, summary: getSummary, logger = false }: Deps): FastifyInstance {
   const app = Fastify({ logger: logger as boolean, bodyLimit: 256 * 1024 });
   const keyHash = createHash('sha256').update(cfg.API_KEY).digest();
   const pub = (r: ItemRow) => itemPublic(r, cfg.DEFAULT_DROP_THRESHOLD);
@@ -154,6 +155,13 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   app.get('/extension/install.sh', async (req, reply) => {
     const origin = cfg.PUBLIC_URL?.replace(/\/+$/, '') ?? `${(req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0] ?? req.protocol}://${req.headers.host}`;
     return reply.type('text/plain; charset=utf-8').send(readFileSync(extFile('install.sh'), 'utf8').replaceAll('@PRICEWATCH_URL@', origin));
+  });
+
+  /** The week so far (or the last `days`), as the weekly summary alert would say it, and when that's next sent. */
+  app.get('/api/summary', async (req) => {
+    const { days } = z.object({ days: z.coerce.number().int().min(1).max(31).default(7) }).parse(req.query);
+    const s = buildSummary(repo, cfg, { health: () => getWatchdog?.().state() ?? null, backup: () => getBackups?.().status() ?? null }, new Date(), days);
+    return { summary: s, schedule: getSummary?.().schedule() ?? null };
   });
 
   /** The stores' price-match policies behind the hints, with where and when they were read. */

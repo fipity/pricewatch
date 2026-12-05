@@ -131,3 +131,16 @@ export interface ServerStatus {
 /** A tracked listing, for recognising its page as you browse. */
 export interface Watched { id: number; url: string; domain: string; store?: string; browseOnly: boolean; lastSeenAt: string | null }
 export interface ObserveResult { recorded: boolean; skipped?: 'recent' | 'paused' | 'no_price' | 'gone' | 'different_product'; changed?: boolean; alerts?: string[]; item: Item }
+
+// ---- weekly summary (GET /api/summary) ----
+export interface SummaryEntry {
+  itemId: number; groupId: number; name: string; store: string; url: string; priceCents: number | null;
+  fromCents?: number; pct?: number; note?: string | null; error?: string | null; lastOkAt?: string | null; failStreak?: number;
+}
+export interface SummaryFind { findId: number; groupId: number; name: string; stores: number; cheapestCents: number | null; cheapestStore: string | null; auto: boolean; finishedAt: string }
+export interface WeekSummary {
+  from: string; to: string; days: number;
+  drops: SummaryEntry[]; lows: SummaryEntry[]; backInStock: SummaryEntry[]; failing: SummaryEntry[]; finds: SummaryFind[];
+  health: { ok: boolean; lines: string[] }; empty: boolean;
+}
+export interface SummarySchedule { on: boolean; day: string; time: string; timeZone: string; nextAt: string | null }

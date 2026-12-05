@@ -173,3 +173,9 @@ li.found + li.found { border-top: 1px solid var(--border); }
 .mono { font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .bad { color: var(--bad); font-weight: 600; }
 .settings label.wide { grid-column: 1 / -1; }
+
+/* the week */
+.week-part ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.week-part li { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; }
+.week-part h2 { font-size: 16px; margin: 16px 0 6px; }
+.week-part .note { color: var(--good); }

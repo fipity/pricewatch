@@ -6,7 +6,7 @@ import type { CheckEvent } from './record.ts';
 import { priceStats } from './stats.ts';
 import { alertHint, hintsFor } from './pricematch.ts';
 
-export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'broken' | 'found' | 'unwell' | 'recovered' | 'backup_failed' | 'test';
+export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'broken' | 'found' | 'unwell' | 'recovered' | 'backup_failed' | 'summary' | 'test';
 
 export interface Alert {
   kind: AlertKind;
