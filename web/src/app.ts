@@ -7,7 +7,7 @@ import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
-import { autoFindField, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
+import { autoFindField, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
 import type { SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
@@ -210,6 +210,7 @@ function details(it: Item, g: Group, groupSize: number) {
       h('label.wide', { title: 'For stores that block the server: the extension reads the page when you open it in Brave.' }, browseOnly, 'Only update when I visit (no server checks)'),
     ),
     it.stats?.summary ? h('div.stats', null, it.stats.note ? h('strong', null, `${it.stats.note}. `) : null, it.stats.summary) : null,
+    seasonLine(it.stats),
     hintBlock(it, g, '#/price-match'),
     h('div.when', null, `${it.title} · ${whenText(it)}`),
     h('div.actions', null,
@@ -674,11 +675,12 @@ async function renderSummary(days: number) {
       ? `The weekly summary alert goes out every ${DAY_NAME[sch.day] ?? sch.day} at ${sch.time} (${sch.timeZone}) when there’s something to say${sch.nextAt ? `; next ${new Date(sch.nextAt).toLocaleString('en-AU', { timeZone: sch.timeZone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}. This page is the same summary, any time.`
       : 'The weekly summary alert is off (SUMMARY=off). This page still shows the summary.') : null,
     s.health.ok ? null : notice('warn', ...s.health.lines.map((l) => h('div', null, l))),
-    s.empty ? h('p.empty', null, 'A quiet week: no drops, lows, restocks, finds or problems.') : null,
+    s.empty ? h('p.empty', null, 'A quiet week: no drops, lows, restocks, finds, sales coming up or problems.') : null,
     section('drops', 'Price drops', s.drops, (e) => [show(e), ` at ${e.store}: `, h('s.was', null, money(e.fromCents)), ' ', h('strong', null, money(e.priceCents)), ` (−${e.pct}%)`, e.note ? h('span.note', null, ` ${e.note}`) : null]),
     section('lows', 'At a low', s.lows, (e) => [show(e), ` at ${e.store}: `, h('strong', null, money(e.priceCents)), h('span.note', null, ` ${e.note}`)]),
     section('back', 'Back in stock', s.backInStock, (e) => [show(e), ` at ${e.store}: ${money(e.priceCents)}`]),
     section('finds', 'Found at other stores', s.finds, (f) => [h('a', { href: `#/find/${f.findId}` }, f.name), `: ${f.stores} store${f.stores === 1 ? '' : 's'} not tracked yet${f.cheapestCents !== null ? `, from ${money(f.cheapestCents)} at ${f.cheapestStore}` : ''}${f.auto ? ' (automatic search)' : ''}`]),
+    section('soon', 'Sales coming up', s.soon ?? [], (e) => [show(e), ` at ${e.store}: ${e.season} · `, h('strong', null, e.startsIn! <= 0 ? 'on now' : `from ${new Date(`${e.startsOn}T00:00:00Z`).toLocaleDateString('en-AU', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })}`)]),
     section('failing', 'Not checking', s.failing, (e) => [show(e), ` at ${e.store}: ${e.error ?? 'failing'} · ${e.lastOkAt ? `last worked ${ago(e.lastOkAt)}` : 'never worked'}`]),
     s.health.ok ? h('p.muted', null, ...s.health.lines) : null,
   );

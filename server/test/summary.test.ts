@@ -157,3 +157,23 @@ describe('the schedule', () => {
     expect(() => testConfig({ SUMMARY_DAY: 'someday' })).toThrow(/SUMMARY_DAY/);
   });
 });
+
+describe('sales coming up', () => {
+  test('a listing whose own past years say a sale starts within 3 weeks; not before', () => {
+    const repo = testRepo();
+    const it = repo.createItem(newItem({ url: 'https://www.jbhifi.com.au/products/bf', title: 'BF Telly' }));
+    const at = (d: string) => new Date(`${d}T12:00:00+11:00`);
+    for (const [d, c] of [['2024-08-01', 100000], ['2024-11-25', 80000], ['2024-12-03', 100000], ['2025-11-24', 85000], ['2025-12-02', 100000], ['2026-10-30', 100000]] as const) {
+      recordCheck(repo, cfg, it.id, ok({ priceCents: c }), 'schedule', at(d), at(d));
+    }
+    // Sunday 8 Nov 2026: Black Friday week starts Mon 23 Nov, 15 days away.
+    const s = buildSummary(repo, cfg, {}, at('2026-11-08'));
+    expect(s.soon.map((e) => [e.name, e.startsIn, e.startsOn])).toEqual([['BF Telly', 15, '2026-11-23']]);
+    expect(s.empty).toBe(false);
+    const { title, message } = summaryText(s, at('2026-11-08'));
+    expect(title).toBe('Your week: 1 sale coming up');
+    expect(message).toContain('Sales coming up\n• BF Telly at JB Hi-Fi: usually cheaper in late November (Black Friday): dropped then in 2024 and 2025, by about 18% (from Mon, 23 Nov)');
+    // Four weeks out: not yet.
+    expect(buildSummary(repo, cfg, {}, at('2026-10-25')).soon).toEqual([]);
+  });
+});

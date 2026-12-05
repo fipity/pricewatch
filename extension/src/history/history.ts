@@ -7,6 +7,7 @@ import { dateLabel, dateLong, money, STOCK_LABEL } from '../lib/format.ts';
 import { isDark, seriesStyle } from '../lib/palette.ts';
 import type { GroupHistory, Range, Series } from '../lib/types.ts';
 import { buildGrid, changes, type Grid } from './grid.ts';
+import { seasonLine } from '../lib/bits.ts';
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Tooltip);
 Chart.defaults.font.family = getComputedStyle(document.documentElement).fontFamily;
@@ -180,6 +181,7 @@ function statsTable(series: Series[]) {
     return h('div.stats-store', null,
       h('h3', null, s.store, st.note ? h('span.note', null, st.note) : null),
       h('p.muted', null, facts.join(' · ')),
+      seasonLine(st),
       h('table', null,
         h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Low'), h('th', null, 'Typical'), h('th', null, 'High'))),
         h('tbody', null, ...wins.map((w) => h('tr', null,

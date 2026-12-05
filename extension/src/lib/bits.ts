@@ -125,3 +125,15 @@ export function autoFindWhen(g: Group, everyDays: number): string {
   const due = new Date(g.autoFindAt);
   return due.getTime() <= Date.now() ? 'Due: tonight, or the next free night.' : `Next: the first night after ${due.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}.`;
 }
+
+// ---------- sale seasons ----------
+
+/** "📅 Usually cheaper in late November (Black Friday)… Next: from 23 Nov." Null until the history backs one. */
+export function seasonLine(st: Item['stats']) {
+  const s = st?.season;
+  if (!s) return null;
+  const start = new Date(`${s.next.start}T00:00:00Z`).toLocaleDateString('en-AU', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+  const on = s.next.start <= new Date().toISOString().slice(0, 10);
+  return h('div.season', { title: 'From this listing’s own price history in past years' },
+    `${s.text}. ${on ? 'That time is now.' : `Next: from ${start}${s.next.estimated ? ' (estimated dates)' : ''}.`}`);
+}

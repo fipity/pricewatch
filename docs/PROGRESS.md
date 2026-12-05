@@ -928,3 +928,46 @@ problems, the alert text, 5-line cap, the schedule: day/time/after-hours/once,
 quiet week not sent, SUMMARY_DAY/TIME/off), dashboard e2e (Week tab, row text,
 link opens the listing, schedule line). 247 shared, 205 server, 15 extension,
 11 web.
+
+## Phase 20: sale-season predictions (done 2026-12-06 Sydney time)
+
+**Built.**
+- server/src/seasons.ts:
+  - EVENTS calendar (checked 2026-12-06): EOFY 1–30 Jun; Prime Day as
+    announced by Amazon AU (2024 16–21 Jul, 2025 8–14 Jul, 2026 7–13 Jul),
+    other years 7–20 Jul marked estimated; Black Friday week (Monday before
+    the 4th Friday of November to Cyber Monday); Boxing Day 26 Dec–3 Jan.
+    Click Frenzy left out: its operator went into liquidation in March 2026
+    (Wikipedia), and its past dates couldn't be confirmed.
+  - `dips()`: buyable stretches at least 5% under the time-weighted typical
+    price of the 90 days before (needs 14 days of history first);
+    back-to-back stretches merge.
+  - `seasonFor()`: repeat = dips in the same or a neighbouring half-month in
+    2+ different years (most years wins); last_year = 365+ days tracked, no
+    repeat, deepest dip of the last year at least 10%. On sale more than 25%
+    of the time: nothing. An event names it when at least half its dips fall
+    in that event's window (±3 days). `next`: the event's next window, else
+    a fortnight from 3 days before the day the latest sale started
+    (estimated).
+- Stats (/api/items?stats=1, history series) carry `season`; the popup and
+  dashboard listing details and the history page's Price patterns show it.
+- Weekly summary: "Sales coming up" when a listing's next window starts
+  within 21 days or is on now; counts toward "something to say".
+- Extension 0.6.0.
+
+**Found on the way.** Taking the next window from the start of the
+half-month made a mid-December season say "on now" on 6 December: unnamed
+seasons now take the day the last sale actually started.
+
+**Live.** Deployed. No listing has a season yet (the oldest history is from 2
+Dec 2026), as expected; the first possible ones are a year away.
+
+**Tests.** server/test/seasons.test.ts (calendar dates, half-months, dips
+rules, Black Friday two years with next year's dates, too little history,
+one-year EOFY low and a 7% non-claim, Boxing Day across the new year, Prime
+Day across neighbouring half-months, an unnamed season, always-on-sale, three
+Novembers beat two Junes), summary test (Sales coming up at 15 days, not at
+29), dashboard e2e (season line, Sales coming up). 247 shared, 217 server,
+15 extension, 12 web.
+
+Round 4 complete.

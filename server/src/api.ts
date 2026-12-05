@@ -15,6 +15,7 @@ import { suggestGroups } from './match.ts';
 import { priceStats, statsLine } from './stats.ts';
 import { hintsFor, policiesOut } from './pricematch.ts';
 import { dueAt } from './autofind.ts';
+import { seasonFor } from './seasons.ts';
 import { buildSummary, type WeeklySummary } from './summary.ts';
 import { normaliseUrl } from './urls.ts';
 import type { Finder } from './finder.ts';
@@ -122,7 +123,11 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   const historyOut = (itemId: number, from?: string) => repo.history(itemId, from).map((h) => ({
     t: h.observed_at, priceCents: h.price_cents, wasPriceCents: h.was_price_cents, stock: h.stock, source: h.source,
   }));
-  const statsOut = (r: ItemRow) => { const s = priceStats(repo.history(r.id), lastReadAt(r)); return { ...s, summary: statsLine(s) }; };
+  const statsOut = (r: ItemRow) => {
+    const rows = repo.history(r.id);
+    const s = priceStats(rows, lastReadAt(r));
+    return { ...s, summary: statsLine(s), season: seasonFor(rows, cfg.TIMEZONE) };
+  };
   const groupOut = (g: GroupRow) => {
     const rows = repo.itemsInGroup(g.id);
     const items = rows.map(pub);

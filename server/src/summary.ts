@@ -8,6 +8,7 @@ import type { Alert } from './alerts.ts';
 import type { Health } from './watchdog.ts';
 import { priceStats } from './stats.ts';
 import { localDate, partsIn, zonedInstant } from './backups.ts';
+import { daysUntil, seasonFor, SOON_DAYS } from './seasons.ts';
 
 const DAY = 86_400_000;
 /** Lines per section in the alert; the page shows them all. */
@@ -28,11 +29,15 @@ export interface Entry {
   note?: string | null;
   /** Failing: why, and the last good reading. */
   error?: string | null; lastOkAt?: string | null; failStreak?: number;
+  /** Sales coming up: the listing's season ("Usually cheaper in late November (Black Friday)…"), and days until it starts (≤ 0: on now). */
+  season?: string; startsIn?: number; startsOn?: string;
 }
 export interface FindEntry { findId: number; groupId: number; name: string; stores: number; cheapestCents: number | null; cheapestStore: string | null; auto: boolean; finishedAt: string }
 export interface Summary {
   from: string; to: string; days: number;
   drops: Entry[]; lows: Entry[]; backInStock: Entry[]; failing: Entry[]; finds: FindEntry[];
+  /** Listings whose own history says a sale season starts within SOON_DAYS (or is on now). */
+  soon: Entry[];
   health: { ok: boolean; lines: string[] };
   /** Nothing to say: no alert. */
   empty: boolean;
@@ -52,7 +57,7 @@ export function buildSummary(repo: Repo, cfg: Config, deps: SummaryDeps = {}, no
   const fromMs = now.getTime() - days * DAY;
   const from = new Date(fromMs).toISOString();
   const groups = new Map(repo.groups().map((g) => [g.id, g]));
-  const drops: Entry[] = [], lows: Entry[] = [], backInStock: Entry[] = [], failing: Entry[] = [];
+  const drops: Entry[] = [], lows: Entry[] = [], backInStock: Entry[] = [], failing: Entry[] = [], soon: Entry[] = [];
 
   for (const it of repo.items()) {
     const name = groups.get(it.group_id)?.name ?? it.title;
@@ -62,6 +67,13 @@ export function buildSummary(repo: Repo, cfg: Config, deps: SummaryDeps = {}, no
     // Not checking: the server's checks of it fail (browse-only listings aren't checked).
     if (!it.browse_only && it.last_status && it.last_status !== 'ok' && it.fail_streak >= 1) {
       failing.push({ ...base, error: it.last_error ?? it.last_status, lastOkAt: it.last_ok_at, failStreak: it.fail_streak });
+    }
+
+    // A sale season coming up, from this listing's own past years.
+    const season = seasonFor(repo.history(it.id), cfg.TIMEZONE, now);
+    if (season) {
+      const startsIn = daysUntil(season, now, cfg.TIMEZONE);
+      if (startsIn <= SOON_DAYS) soon.push({ ...base, season: season.text, startsIn, startsOn: season.next.start });
     }
 
     const rows = repo.history(it.id).filter(reading);
@@ -87,6 +99,7 @@ export function buildSummary(repo: Repo, cfg: Config, deps: SummaryDeps = {}, no
     }
   }
   drops.sort((a, b) => b.pct! - a.pct!);
+  soon.sort((a, b) => a.startsIn! - b.startsIn!);
 
   // Finds that finished this week with listings not tracked yet.
   const runs = repo.db.prepare("SELECT r.id, r.group_id, r.finished_at, r.auto, g.name FROM find_runs r JOIN groups g ON g.id = r.group_id WHERE r.status = 'done' AND r.finished_at >= ? ORDER BY r.finished_at DESC").all(from) as { id: number; group_id: number; finished_at: string; auto: number; name: string }[];
@@ -112,8 +125,8 @@ export function buildSummary(repo: Repo, cfg: Config, deps: SummaryDeps = {}, no
     lines.push(`All well: ${parts.join(', ')}.`);
   }
 
-  const empty = !drops.length && !lows.length && !backInStock.length && !failing.length && !finds.length && ok;
-  return { from, to: now.toISOString(), days, drops, lows, backInStock, failing, finds, health: { ok, lines }, empty };
+  const empty = !drops.length && !lows.length && !backInStock.length && !failing.length && !finds.length && !soon.length && ok;
+  return { from, to: now.toISOString(), days, drops, lows, backInStock, failing, finds, soon, health: { ok, lines }, empty };
 }
 
 /** "last worked 3 days ago", "last worked today", "never worked". */
@@ -122,6 +135,8 @@ export const lastWorked = (iso: string | null | undefined, now: Date) => {
   const d = Math.floor((now.getTime() - Date.parse(iso)) / DAY);
   return d < 1 ? 'last worked today' : `last worked ${d} day${d === 1 ? '' : 's'} ago`;
 };
+/** "on now", "from Mon 23 Nov". */
+export const startsText = (days: number, date: string) => (days <= 0 ? 'on now' : `from ${new Date(`${date}T00:00:00Z`).toLocaleDateString('en-AU', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })}`);
 const money = (c: number | null | undefined) => (c === null || c === undefined ? '–' : formatCents(c));
 const short = (t: string, n = 60) => (t.length > n ? t.slice(0, n - 1) + '…' : t);
 
@@ -133,6 +148,7 @@ export function summaryText(s: Summary, now = new Date()): { title: string; mess
   if (s.lows.length) counts.push(n(s.lows.length, 'low price', 'low prices'));
   if (s.backInStock.length) counts.push(`${s.backInStock.length} back in stock`);
   if (s.finds.length) counts.push(n(s.finds.length, 'new find'));
+  if (s.soon.length) counts.push(n(s.soon.length, 'sale coming up', 'sales coming up'));
   if (s.failing.length) counts.push(`${s.failing.length} not checking`);
   if (!s.health.ok) counts.push('needs a look');
   const title = counts.length ? `Your week: ${counts.join(', ')}` : 'Your week in pricewatch';
@@ -147,6 +163,7 @@ export function summaryText(s: Summary, now = new Date()): { title: string; mess
   section('At a low', s.lows, (e) => `${short(e.name)} at ${e.store}: ${money(e.priceCents)}, ${e.note!.toLowerCase()}`);
   section('Back in stock', s.backInStock, (e) => `${short(e.name)} at ${e.store}: ${money(e.priceCents)}`);
   section('Found at other stores', s.finds, (f) => `${short(f.name)}: ${n(f.stores, 'store')}${f.cheapestCents !== null ? `, from ${money(f.cheapestCents)} at ${f.cheapestStore}` : ''}`);
+  section('Sales coming up', s.soon, (e) => `${short(e.name)} at ${e.store}: ${e.season!.replace(/^Usually/, 'usually').replace(/^Cheapest/, 'cheapest')} (${startsText(e.startsIn!, e.startsOn!)})`);
   section('Not checking', s.failing, (e) => `${short(e.name)} at ${e.store}: ${e.error ?? 'failing'} (${lastWorked(e.lastOkAt, now)})`);
   out.push(...s.health.lines);
   return { title, message: out.join('\n') };

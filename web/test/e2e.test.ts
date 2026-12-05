@@ -513,4 +513,27 @@ describe('web dashboard', () => {
     noErrors(page);
     await ctx.close();
   });
+  test('phone: a listing’s sale season, and "Sales coming up" on the week page', async () => {
+    // Two past years with a sale starting ten days from today's date.
+    const DAY = 86_400_000;
+    const target = new Date(Date.now() + 10 * DAY);
+    const yearsAgo = (n: number, plusDays = 0) => new Date(Date.UTC(target.getUTCFullYear() - n, target.getUTCMonth(), target.getUTCDate(), 1) + plusDays * DAY);
+    const it = repo.createItem({ url: 'https://www.jbhifi.com.au/products/season-demo', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Season Demo Fridge' }, yearsAgo(3));
+    const pts: [Date, number][] = [[yearsAgo(3), 200000], [yearsAgo(2), 160000], [yearsAgo(2, 7), 200000], [yearsAgo(1), 165000], [yearsAgo(1, 7), 200000], [new Date(Date.now() - DAY), 200000]];
+    for (const [t, c] of pts) recordCheck(repo, cfg, it.id, ok(c), 'schedule', t, t);
+
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    const card = page.locator('li.product', { hasText: 'Season Demo Fridge' });
+    await card.locator(`li.listing[data-item="${it.id}"] .listing-row`).click();
+    const y1 = target.getUTCFullYear() - 1, y2 = target.getUTCFullYear() - 2;
+    expect(await page.textContent('li.listing.open .season')).toMatch(new RegExp(`^Usually cheaper in (early|late) \\w+: dropped then in ${y2} and ${y1}, by about 19%\\. Next: from \\d+ \\w+ \\d{4} \\(estimated dates\\)\\.$`));
+    await page.click('nav.tabs a:has-text("Week")');
+    await page.waitForSelector('section.week-part[data-part="soon"]');
+    expect(await page.textContent('section.week-part[data-part="soon"] li')).toMatch(/^Season Demo Fridge at JB Hi-Fi: Usually cheaper in .* · from \w{3}, \d+ \w{3}$/);
+    await page.screenshot({ path: `${SHOTS}/web-season.png`, fullPage: true });
+    noErrors(page);
+    await ctx.close();
+  });
 });

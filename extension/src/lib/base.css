@@ -93,3 +93,6 @@ s.was { color: var(--text-secondary); }
 /* automatic re-search */
 .auto-find { display: grid; gap: 2px; font-size: 13px; }
 .auto-find label { display: flex; gap: 6px; align-items: center; }
+
+/* sale seasons */
+.season { font-size: 12px; color: var(--accent); }

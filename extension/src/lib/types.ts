@@ -89,6 +89,14 @@ export interface ItemStats {
   note: string | null;
   /** e.g. "Low (30 d) $80 · typical $100 · this price 28 days". */
   summary: string | null;
+  /** From the listing's own past years; null until its history can back one. */
+  season?: Season | null;
+}
+export interface Season {
+  kind: 'repeat' | 'last_year'; when: string; bucket: number; event: { id: string; name: string } | null; years: number[]; pct: number;
+  next: { start: string; end: string; estimated: boolean };
+  /** "Usually cheaper in late November (Black Friday): dropped then in 2024 and 2025, by about 18%" */
+  text: string;
 }
 export interface Series { itemId: number; store: string; title: string; url: string; points: HistoryPoint[]; stats: ItemStats }
 export interface GroupHistory { groupId: number; name: string; days: number | 'all'; series: Series[] }
@@ -136,11 +144,12 @@ export interface ObserveResult { recorded: boolean; skipped?: 'recent' | 'paused
 export interface SummaryEntry {
   itemId: number; groupId: number; name: string; store: string; url: string; priceCents: number | null;
   fromCents?: number; pct?: number; note?: string | null; error?: string | null; lastOkAt?: string | null; failStreak?: number;
+  season?: string; startsIn?: number; startsOn?: string;
 }
 export interface SummaryFind { findId: number; groupId: number; name: string; stores: number; cheapestCents: number | null; cheapestStore: string | null; auto: boolean; finishedAt: string }
 export interface WeekSummary {
   from: string; to: string; days: number;
-  drops: SummaryEntry[]; lows: SummaryEntry[]; backInStock: SummaryEntry[]; failing: SummaryEntry[]; finds: SummaryFind[];
+  drops: SummaryEntry[]; lows: SummaryEntry[]; backInStock: SummaryEntry[]; failing: SummaryEntry[]; finds: SummaryFind[]; soon?: SummaryEntry[];
   health: { ok: boolean; lines: string[] }; empty: boolean;
 }
 export interface SummarySchedule { on: boolean; day: string; time: string; timeZone: string; nextAt: string | null }
