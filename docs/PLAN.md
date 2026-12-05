@@ -154,3 +154,45 @@ and finds and history are only looked at when someone opens the dashboard.
 18. **Automatic re-search.** Scheduler for finds (night window, one per night, oldest first), opt-out per product, "new stores found" alert only on news.
 19. **Weekly summary.** Content rules, schedule, ntfy alert, `#/summary` page.
 20. **Sale-season predictions.** Event calendar, per-listing seasonal detection with the history thresholds, stats/summary lines. Tests with synthetic multi-year histories.
+
+## Round 5 (planned 2026-12-06)
+
+Chosen by the user (2026-12-06): wrong-product warnings, Amazon seller and
+stock, price drop after you buy, and more stores. Same rules: one phase at a
+time, commit and push after each, stop with "how to test".
+
+Why: the live Sony WH-1000XM6 product holds two Myer WH-1000XM5 listings
+nobody noticed; Amazon listings read stock "unknown" and can't say who sells
+them, which blocked a real price-match hint (Google TV Streamer) and leaves
+an "if Amazon AU sells it" caveat on others; nothing helps after you buy,
+though most stores take change-of-mind returns or have a price guarantee
+for a while; and there are popular stores the server can read that it
+doesn't know yet.
+
+### Store feasibility, first pass (2026-12-06 from the server, honest profile, home page only)
+
+| Result | Stores |
+|---|---|
+| Blocked | Woolworths (403 Access Denied), Baby Bunting (403), Computer Alliance (Cloudflare "Just a moment") |
+| Home page loads | Chemist Warehouse, Priceline, Dan Murphy's, Coles, Kathmandu, Macpac, Repco, Autobarn, Mitre 10, Total Tools, Sydney Tools, David Jones, Spotlight, IKEA, Temple & Webster, EB Games, Petbarn, MSY, Camera House, Ted's Cameras |
+| Gone | The Games Men (no DNS) |
+
+A home page isn't a product page: phase 24 checks product pages and search
+for each before anything is built.
+
+### Decisions
+
+| Topic | Decision |
+|---|---|
+| Wrong-product warnings | A listing whose barcode or model number conflicts with the rest of its product (pricematch `identity()`: different barcodes, different model numbers, or titles naming two models of one family) is flagged "May be a different item" with the reason ("WH-1000XM5 here, WH-1000XM6 on the others") on the popup and dashboard, with **Separate** and **It's the same product** (stored per listing; asked again only if its barcode or model number changes). With two listings that disagree, both are flagged. Until resolved, a flagged listing doesn't count for "Cheapest"/"from $X", hints or compare. Also: the add form and find results warn before a conflicting listing joins a product, and the weekly summary lists flagged listings under "Check these". |
+| Amazon seller and stock | Read Amazon AU's buy box: who ships and who sells ("Amazon AU" vs a marketplace seller's name) and availability ("In stock", "Only 3 left", "Usually dispatched within…", "Currently unavailable", no buy box → "See all buying options"). Stored per listing (`seller`, `marketplace` from phase 17). Fixes the two live Amazon listings reading "unknown". Price-match hints drop the "if Amazon AU sells it" caveat when it does, and skip a marketplace seller where the policy excludes them. Shown as "Sold by …" on the listing. Myer's and Target's marketplace labels are checked the same way if their pages show them. Fixtures scrubbed of the IP-guessed delivery suburb. |
+| Price drop after you buy | **I bought this** on a listing: price paid (defaults to the current price), date (today), at that store. The stores' own pages are read for what they offer after a purchase: change-of-mind return windows and post-purchase price guarantees (days, conditions, how to claim), dated and linked like the price-match table. When that listing's price drops below what you paid inside the window, a high-priority alert: "Down $39 since you bought it on 3 Dec. Officeworks takes change-of-mind returns for 30 days (until 2 Jan): [conditions]". A cheaper price at another store is mentioned only where the store's policy covers matching after purchase. No window known: still alerted, saying the store's policy wasn't found. Bought listings show "Bought for $418 on 3 Dec · returns until 2 Jan"; the weekly summary gets "Since you bought". After the window, the purchase is kept (history) and the listing can be paused with one tap. |
+| More stores | Phase 24 probes product and search pages of the stores that loaded (one product, one search each, honest profile; JSON-LD/microdata present? price and stock read by the generic reader? search results readable?) and reports a table; the user picks. Phase 25 builds the picked ones like round 2/3: site extractor where the generic reader isn't enough, search adapter, scrubbed fixtures, price-match policy + competitor traits from each store's own pages, README store table. Blocked stores stay out (no stealth). |
+
+### Phases
+
+21. **Wrong-product warnings.** Conflict check per product (reusing `identity()`), `items.identity_ok` (migration), API fields, popup/dashboard warning with Separate / Same product, cheapest/hints/compare leave flagged listings out, warnings when adding and tracking from finds, summary "Check these". The two live Myer listings should be flagged.
+22. **Amazon seller and stock.** Live captures of Amazon AU pages (sold by Amazon, by a marketplace seller, low stock, unavailable, no buy box), extractor changes, `items.seller`, hints use it, "Sold by" in the UI; Myer/Target marketplace labels if present.
+23. **Price drop after you buy.** After-purchase policy research (own pages, dated), `purchases` table, I bought this (popup, dashboard), the alert, window display, summary section, pause after the window.
+24. **More stores: probe.** Product + search probe of the ~20 stores that load, report table, the user picks.
+25. **More stores: build.** Extractors/search adapters/fixtures/policies for the picked stores, tests, README.
