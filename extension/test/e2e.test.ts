@@ -27,6 +27,15 @@ const PAGES: Record<string, string> = {
   'https://news.example.com/2026/budget': fixture('generic/not-product'),
   'https://shop.example.com.au/p/coming-soon': fixture('generic/no-price'),
 };
+// A store that blocks the server: tracked browse-only, read while you browse.
+const productPage = (name: string, price: string) => `<!doctype html><html><head><title>${name}</title>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":${JSON.stringify(name)},"sku":"KO-50","offers":{"@type":"Offer","price":"${price}","priceCurrency":"AUD","availability":"https://schema.org/InStock"}}</script>
+</head><body><h1>${name}</h1><p>$${price}</p></body></html>`;
+const KOGAN = 'https://www.kogan.com/au/buy/kogan-50-4k-tv/';
+const KOGAN2 = 'https://www.kogan.com/au/buy/kogan-65-4k-tv/';
+PAGES[KOGAN] = productPage('Kogan 50" 4K TV', '349.00');
+PAGES[KOGAN2] = productPage('Kogan 65" 4K TV', '599.00');
+const sentAlerts: { kind: string; title: string; message: string }[] = [];
 const silent = { info() {}, warn() {}, error() {}, debug() {}, child() { return silent; } } as any;
 
 let ctx: BrowserContext;
@@ -43,7 +52,7 @@ const ext = (path: string) => `chrome-extension://${ID}/${path}`;
 beforeAll(async () => {
   repo = new Repo(openDb(':memory:'));
   const check = async (): Promise<CheckOutcome> => ({ status: 'ok', httpStatus: 200, durationMs: 5, result: { ok: true, extractor: 'jbhifi', store: 'JB Hi-Fi', version: '1', sources: {}, product: { priceCents: 14900, stock: 'in_stock' } } });
-  const alerter = new Alerter(repo, cfg, async () => {}, silent);
+  const alerter = new Alerter(repo, cfg, async (a) => { sentAlerts.push(a); }, silent);
   const scheduler = new Scheduler(repo, cfg, check, silent, (ev) => alerter.onCheck(ev).then(() => {}));
   server = buildApp({ cfg, repo, scheduler: () => scheduler, alerter: () => alerter, watchdog: () => ({ state: () => health }) as any, backups: () => ({ status: () => backup }) as any });
   await server.listen({ port: 0, host: '127.0.0.1' });
@@ -52,11 +61,18 @@ beforeAll(async () => {
     channel: 'chromium', viewport: { width: 1200, height: 800 },
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   });
-  await ctx.route(/^https:\/\/(www\.jbhifi\.com\.au|news\.example\.com|shop\.example\.com\.au)\//, (r) => {
-    const body = PAGES[r.request().url()];
+  await ctx.route(/^https:\/\/(www\.jbhifi\.com\.au|news\.example\.com|shop\.example\.com\.au|www\.kogan\.com)\//, (r) => {
+    const u = r.request().url();
+    const body = PAGES[u] ?? PAGES[u.split('?')[0]!];
     return body ? r.fulfill({ body, contentType: 'text/html' }) : r.abort();
   });
   mkdirSync(SHOTS, { recursive: true });
+  // Reading tracked pages as you browse stays off until its own tests (the
+  // others open tracked pages and expect only what they do themselves).
+  const p = await ctx.newPage();
+  await p.goto(ext('options.html'));
+  await p.evaluate(() => chrome.storage.local.set({ browseUpdates: false }));
+  await p.close();
 });
 afterAll(async () => { await ctx?.close(); await server?.close(); });
 
@@ -166,7 +182,7 @@ describe('popup', () => {
     expect(await popup.textContent('[data-error]')).toMatch(/Server unreachable/);
     expect(await popup.isDisabled('#track')).toBe(true);
     await popup.screenshot({ path: `${SHOTS}/popup-unreachable.png` });
-    await page.evaluate(() => chrome.storage.local.clear());
+    await page.evaluate(() => chrome.storage.local.clear().then(() => chrome.storage.local.set({ browseUpdates: false })));
     await popup.reload();
     await popup.waitForSelector('[data-error="not_configured"]');
     await setServer(page, base);
@@ -306,6 +322,7 @@ describe('history chart', () => {
 
 describe('updates and server notices', () => {
   const builtBuild = () => JSON.parse(readFileSync(`${EXT}/build.json`, 'utf8')).build as string;
+  const VERSION = JSON.parse(readFileSync(`${EXT}/manifest.json`, 'utf8')).version as string;
 
   test('popup: unwell, failed backup and out-of-date notices; none when all is well', async () => {
     // The server has a newer build, from 2 hours ago: the updater should have caught up.
@@ -350,7 +367,7 @@ describe('updates and server notices', () => {
       const old = builtBuild();
       const opts = await own.newPage();
       await opts.goto(ext('options.html'));
-      expect(await opts.textContent('#this-build')).toBe(`This extension: 0.2.0 · build ${old}`);
+      expect(await opts.textContent('#this-build')).toBe(`This extension: ${VERSION} · build ${old}`);
       // Nothing new on disk: no reload.
       await opts.click('#check-update');
       await opts.waitForSelector('#update-result .notice');
@@ -370,6 +387,101 @@ describe('updates and server notices', () => {
       };
       expect(await ask()).toEqual({ running: old, onDisk: 'b-next', reloading: true });
       await expect.poll(ask, { timeout: 15_000 }).toEqual({ running: 'b-next', onDisk: 'b-next', reloading: false });
+    } finally { await own.close(); }
+  });
+});
+
+describe('prices from your browsing', () => {
+  const MIN = 60_000;
+  const onExtPage = async <T>(fn: () => Promise<T>) => {
+    const p = await ctx.newPage();
+    try { await p.goto(ext('options.html')); return await p.evaluate(fn); } finally { await p.close(); }
+  };
+  const browseRows = (id: number) => repo.history(id).filter((r) => r.source === 'browse').map((r) => r.price_cents);
+
+  test('opening a tracked page reads it and sends the price; not again within 10 minutes; other pages are left alone', async () => {
+    await onExtPage(() => chrome.storage.local.set({ browseUpdates: true }));
+    // Tracked browse-only at $399, last seen 11 minutes ago.
+    const id = repo.createItem({ url: KOGAN, store: 'Kogan', domain: 'kogan.com', title: 'Kogan 50" 4K TV', browseOnly: true, seen: { priceCents: 39900, stock: 'in_stock' } }, new Date(Date.now() - 11 * MIN)).id;
+    expect(await onExtPage(() => chrome.runtime.sendMessage({ type: 'watch-refresh' }))).toMatchObject({ items: expect.any(Number) });
+    sentAlerts.length = 0;
+
+    const shop = await ctx.newPage();
+    await shop.goto(KOGAN + '?utm_source=newsletter#reviews'); // tracking bits don't matter
+    await expect.poll(() => browseRows(id), { timeout: 10_000 }).toEqual([39900, 34900]);
+    expect(repo.item(id)).toMatchObject({ price_cents: 34900, browse_only: 1 });
+    expect(sentAlerts.map((a) => a.title)).toEqual(['Big price drop: Kogan 50" 4K TV']);
+    expect(sentAlerts[0]!.message).toContain('Seen while you were on the page.');
+
+    // Reloaded straight away: not read again.
+    await shop.reload();
+    await shop.goto('https://news.example.com/2026/budget'); // not a tracked page
+    await shop.waitForTimeout(1500);
+    expect(browseRows(id)).toEqual([39900, 34900]);
+    const recent = await onExtPage(() => chrome.storage.local.get('recent').then((r) => r.recent as { url: string; outcome: string }[]));
+    expect(recent.map((r) => [new URL(r.url).pathname, r.outcome])).toEqual([['/au/buy/kogan-50-4k-tv/', 'recorded']]); // nothing while it was off
+
+    // Options: the store, allowed (this test build has every site), and the reading.
+    const opts = await ctx.newPage();
+    await opts.goto(ext('options.html'));
+    await opts.waitForSelector('#browsing li[data-domain="kogan.com"]');
+    expect(await opts.textContent('#browsing li[data-domain="kogan.com"]')).toBe('Kogan (only from your visits)Allowed Stop');
+    expect(await opts.isChecked('#browse-updates')).toBe(true);
+    expect(await opts.textContent('#browsing ul.recent')).toMatch(/kogan\.com · new price or stock · \$349 · alert: big_drop/);
+    await opts.screenshot({ path: `${SHOTS}/options-browsing.png`, fullPage: true });
+    // The popup on that listing: "updates on visits", no "Check now".
+    const popup = await popupFor(KOGAN);
+    await popup.click(`li.item[data-item="${id}"] .item-row`);
+    expect(await popup.textContent(`li.item[data-item="${id}"] .badge.browse`)).toBe('Updates on visits');
+    expect(await popup.textContent(`li.item[data-item="${id}"] .when`)).toMatch(/^Updated when you visit · last seen (just now|1 min ago)$/);
+    expect(await popup.isHidden(`li.item[data-item="${id}"] .actions button:has-text("Check now")`)).toBe(true);
+    await popup.screenshot({ path: `${SHOTS}/popup-browse-only.png` });
+    await Promise.all([shop.close(), opts.close(), popup.close()]);
+  });
+
+  test('tracking a page at a store that blocks the server: browse-only, and says why', async () => {
+    const popup = await popupFor(KOGAN2);
+    await popup.click('#track');
+    await popup.waitForSelector('form.confirm');
+    expect(await popup.isChecked('#browse-only')).toBe(true);
+    expect(await popup.textContent('.browse-note')).toBe('Kogan blocks pricewatch’s server, so its price can only update when you open this page in Brave.');
+    await popup.screenshot({ path: `${SHOTS}/popup-track-browse-only.png` });
+    await popup.click('form.confirm button[type=submit]');
+    await popup.waitForSelector('#tracking');
+    expect(await popup.textContent('#tracking')).toBe('Tracking. Its price updates whenever you open this page.'); // allowed already: no ask
+    const k2 = repo.itemByUrl(KOGAN2)!;
+    expect({ b: k2.browse_only, s: k2.store, p: k2.price_cents, st: k2.stock }).toEqual({ b: 1, s: 'Kogan', p: 59900, st: 'in_stock' });
+    await popup.close();
+  });
+
+  test('without permission for the store, its pages are not read (only the server is allowed)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pw-ext-noperm-'));
+    cpSync(EXT, dir, { recursive: true });
+    const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+    m.host_permissions = ['http://127.0.0.1/*'];
+    writeFileSync(join(dir, 'manifest.json'), JSON.stringify(m));
+    const own = await chromium.launchPersistentContext('', { channel: 'chromium', args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`] });
+    await own.route(/^https:\/\/www\.kogan\.com\//, (r) => r.fulfill({ body: PAGES[KOGAN]!, contentType: 'text/html' }));
+    try {
+      repo.db.prepare('UPDATE items SET last_seen_at = ? WHERE url = ?').run(new Date(Date.now() - 11 * MIN).toISOString(), KOGAN);
+      const id = repo.itemByUrl(KOGAN)!.id;
+      const before = browseRows(id);
+      const p = await own.newPage();
+      await p.goto(ext('options.html'));
+      await p.evaluate(([u, k]) => chrome.storage.local.set({ serverUrl: u, apiKey: k }), [base, KEY]);
+      // It reaches the server and knows the page is tracked...
+      expect(await p.evaluate(() => chrome.runtime.sendMessage({ type: 'watch-refresh' }))).toMatchObject({ items: expect.any(Number) });
+      expect(await p.evaluate(() => chrome.storage.local.get('watch').then((w) => (w.watch as { items: { url: string }[] }).items.map((i) => i.url)))).toContain(KOGAN);
+      // ...and Options says Kogan isn't allowed.
+      await p.reload();
+      await p.waitForSelector('#browsing li[data-domain="kogan.com"]');
+      expect(await p.textContent('#browsing li[data-domain="kogan.com"]')).toContain('Not allowed');
+      expect(await p.textContent('#allow-all')).toMatch(/^Let pricewatch read prices on the/);
+      // ...but can't see or read Kogan pages.
+      const shop = await own.newPage();
+      await shop.goto(KOGAN);
+      await shop.waitForTimeout(2500);
+      expect(browseRows(id)).toEqual(before);
     } finally { await own.close(); }
   });
 });

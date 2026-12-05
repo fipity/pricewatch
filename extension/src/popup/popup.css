@@ -37,7 +37,7 @@ li.item { border-bottom: 1px solid var(--border); }
 .spark-btn:hover { border-color: var(--border); background: var(--surface-1); }
 svg.spark path { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
 svg.spark circle { fill: var(--accent); }
-.details { padding: 4px 10px 10px 58px; display: grid; gap: 8px; }
+.details { padding: 4px 10px 10px 58px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .details .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .details .actions .spacer { flex: 1; }
 .details .when { font-size: 11px; color: var(--text-secondary); }
@@ -66,6 +66,7 @@ ul.stores { list-style: none; margin: 0 0 6px; padding: 0 10px 0 58px; }
 .badge.cheapest-badge { background: var(--good); color: var(--good-bg); }
 .badge.target { background: var(--surface-3); color: var(--text-secondary); }
 .badge.target.hit { background: var(--good); color: var(--good-bg); }
+.badge.browse { background: var(--surface-3); color: var(--text-secondary); font-style: italic; }
 .store-row .details { padding: 2px 8px 10px; }
 .group-details { padding: 0 10px 8px 58px; }
 .full-label { display: grid; gap: 3px; font-size: 12px; color: var(--text-secondary); }
@@ -75,3 +76,9 @@ ul.stores { list-style: none; margin: 0 0 6px; padding: 0 10px 0 58px; }
 .server-notices .notice { font-size: 12px; }
 .server-notices .small { font-size: 11px; opacity: 0.85; }
 code.cmd { display: block; margin: 4px 0; padding: 4px 6px; background: var(--surface-1); color: var(--text-primary); border-radius: 4px; font-size: 11px; overflow-wrap: anywhere; user-select: all; }
+
+/* Prices from your browsing */
+.settings label.wide { grid-column: 1 / -1; }
+.allow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; }
+.allow .hint, .browse-note { color: var(--text-secondary); font-size: 12px; }
+.track .tracked-note + .allow:empty { display: none; }

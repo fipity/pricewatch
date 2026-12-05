@@ -1,6 +1,6 @@
 // Small display pieces shared by the extension popup and the web dashboard.
 import { h } from './dom.ts';
-import { money, STATUS_LABEL, STOCK_LABEL } from './format.ts';
+import { ago, money, STATUS_LABEL, STOCK_LABEL } from './format.ts';
 import type { Item } from './types.ts';
 
 /** Product image, or a plain placeholder if there's none or it fails to load. */
@@ -13,9 +13,21 @@ export const productImg = (src: string | null | undefined) => {
 
 export const stockBadge = (it: Item) => h('span', { class: `badge ${it.stock}` }, STOCK_LABEL[it.stock]);
 
+/** "Updates on visits": a browse-only listing (no server checks). */
+export const browseBadge = (it: Item) => (it.browseOnly
+  ? h('span.badge.browse', { title: `The server doesn’t check this listing: its price updates when you open the page in Brave${it.lastSeenAt ? ` (last seen ${ago(it.lastSeenAt)})` : ''}.` }, 'Updates on visits')
+  : null);
+
+/** When it was last read: "Updated when you visit · last seen 3 days ago", or the server's schedule. */
+export function whenText(it: Item): string {
+  if (it.browseOnly) return `Updated when you visit · last seen ${it.lastSeenAt ? ago(it.lastSeenAt) : 'when you added it'}`;
+  const next = it.paused ? 'paused' : `next check ${new Date(it.nextCheckAt).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`;
+  return `Checked ${ago(it.lastCheckedAt)}${it.lastError ? ` (${it.lastError})` : ''} · ${next}${it.lastSeenAt ? ` · seen while browsing ${ago(it.lastSeenAt)}` : ''}`;
+}
+
 /** "⚠ Blocked by the site (3 checks in a row)" when the last check failed. */
 export function problemLine(it: Item) {
-  const failing = it.lastStatus && it.lastStatus !== 'ok';
+  const failing = !it.browseOnly && it.lastStatus && it.lastStatus !== 'ok';
   return failing ? h('div.problem', null, `⚠ ${STATUS_LABEL[it.lastStatus!] ?? it.lastStatus}${it.failStreak > 1 ? ` (${it.failStreak} checks in a row)` : ''}`) : null;
 }
 

@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
-import { storeNameFor } from '@pricewatch/shared';
+import { browseOnlyStore, storeNameFor } from '@pricewatch/shared';
 import type { Config } from './config.ts';
-import { itemPublic, type ItemRow, type Repo } from './repo.ts';
+import { itemPublic, lastReadAt, type ItemRow, type Repo } from './repo.ts';
 import type { Scheduler } from './scheduler.ts';
 import { testAlert, type Alerter } from './alerts.ts';
-import { recordCheck } from './record.ts';
+import { recordCheck, recordObservation } from './record.ts';
 import type { CheckOutcome } from './checker/types.ts';
 import { suggestGroups } from './match.ts';
 import { priceStats, statsLine } from './stats.ts';
@@ -44,12 +44,27 @@ const newItem = z.object({
   brand: z.string().max(100).nullable().optional(),
   groupId: z.number().int().positive().nullable().optional(),
   settings: settings.optional(),
+  /** Default: on for stores that block the server. */
+  browseOnly: z.boolean().optional(),
 });
 const itemPatch = z.object({
   title: z.string().trim().min(1).max(500).optional(),
   groupId: z.number().int().positive().optional(),
   paused: z.boolean().optional(),
+  /** Prices only from your visits, no server checks. */
+  browseOnly: z.boolean().optional(),
   settings: settings.optional(),
+});
+const nullStr = (max: number) => z.string().max(max).nullable().optional();
+const observation = z.object({
+  /** The page you were on: must be this listing's site. */
+  url: z.string().url().max(4000),
+  priceCents: cents.nullable(),
+  wasPriceCents: cents.nullable().optional(),
+  stock,
+  currency: z.string().length(3).optional(),
+  imageUrl: z.string().url().max(2000).nullable().optional(),
+  gtin: nullStr(20), mpn: nullStr(100), sku: nullStr(100), brand: nullStr(100),
 });
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const rangeQuery = z.object({ days: z.union([z.coerce.number().int().min(1).max(3650), z.literal('all')]).default(30) });
@@ -104,7 +119,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   const historyOut = (itemId: number, from?: string) => repo.history(itemId, from).map((h) => ({
     t: h.observed_at, priceCents: h.price_cents, wasPriceCents: h.was_price_cents, stock: h.stock, source: h.source,
   }));
-  const statsOut = (r: ItemRow) => { const s = priceStats(repo.history(r.id), r.last_ok_at); return { ...s, summary: statsLine(s) }; };
+  const statsOut = (r: ItemRow) => { const s = priceStats(repo.history(r.id), lastReadAt(r)); return { ...s, summary: statsLine(s) }; };
   const groupOut = (g: { id: number; name: string; gtin: string | null; mpn: string | null }) => {
     const items = repo.itemsInGroup(g.id).map(pub);
     const priced = items.filter((i) => i.priceCents !== null);
@@ -157,7 +172,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     return {
       items: repo.items().map((r) => ({
         ...pub(r),
-        ...(spark && { spark: repo.history(r.id, from).filter((h) => h.source === 'server').map((h) => [h.observed_at, h.stock === 'out_of_stock' ? null : h.price_cents]) }),
+        ...(spark && { spark: repo.history(r.id, from).filter((h) => h.source !== 'extension').map((h) => [h.observed_at, h.stock === 'out_of_stock' ? null : h.price_cents]) }),
         ...(stats && { stats: statsOut(r) }),
       })),
     };
@@ -171,10 +186,11 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     if (b.groupId) mustGroup(b.groupId);
     const u = new URL(url);
     const row = repo.createItem({
-      url, title: b.title, store: b.store || storeNameFor(u), domain: u.hostname.replace(/^www\./, ''),
+      url, title: b.title, store: browseOnlyStore(u.hostname)?.store ?? (b.store || storeNameFor(u)), domain: u.hostname.replace(/^www\./, ''),
       imageUrl: b.imageUrl, currency: b.currency?.toUpperCase(), gtin: b.gtin, mpn: b.mpn, sku: b.sku, brand: b.brand,
       groupId: b.groupId, alertAnyDrop: b.settings?.alertAnyDrop, dropThresholdPct: b.settings?.dropThresholdPct,
       alertBackInStock: b.settings?.alertBackInStock, targetPriceCents: b.settings?.targetPriceCents,
+      browseOnly: b.browseOnly ?? !!browseOnlyStore(u.hostname),
       seen: { priceCents: b.priceCents, wasPriceCents: b.wasPriceCents, stock: b.stock },
     });
     return reply.code(201).send({ item: pub(row) });
@@ -188,6 +204,9 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     const url = normaliseUrl(raw);
     const existing = repo.itemByUrl(url);
     if (existing) return { url, status: 'ok', httpStatus: null, error: null, existing: pub(existing), store: existing.store, product: null };
+    // Known to block the server: don't spend a browser load finding that out again.
+    const blocked = browseOnlyStore(new URL(url).hostname);
+    if (blocked) return { url, status: 'blocked', httpStatus: null, error: null, browseOnly: true, existing: null, store: blocked.store, product: null };
     const run = extracting.then(() => getScheduler().extract(url));
     extracting = run.catch(() => {});
     const o = await run;
@@ -214,6 +233,10 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
       ...(b.title !== undefined && { title: b.title }),
       ...(b.groupId !== undefined && { group_id: b.groupId }),
       ...(b.paused !== undefined && { paused: b.paused ? 1 : 0 }),
+      // Browse-only: the failure state goes (no checks to fail). Back to server
+      // checks: the first one right away.
+      ...(b.browseOnly === true && !before.browse_only && { browse_only: 1, retry_attempt: 0, fail_streak: 0, broken_alerted: 0, last_status: null, last_error: null }),
+      ...(b.browseOnly === false && before.browse_only && { browse_only: 0, next_check_at: new Date().toISOString() }),
       ...(b.settings?.alertAnyDrop !== undefined && { alert_any_drop: b.settings.alertAnyDrop ? 1 : 0 }),
       ...(b.settings?.dropThresholdPct !== undefined && { drop_threshold_pct: b.settings.dropThresholdPct }),
       ...(b.settings?.alertBackInStock !== undefined && { alert_back_in_stock: b.settings.alertBackInStock ? 1 : 0 }),
@@ -253,7 +276,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
 
   app.post('/api/items/:id/check', async (req) => {
     const { id } = idParam.parse(req.params);
-    mustItem(id);
+    if (mustItem(id).browse_only) throw new HttpError(409, 'This listing is browse-only: it updates when you visit its page. Turn browse-only off to have the server check it.');
     const ev = await getScheduler().checkNow(id);
     const item = repo.item(id);
     if (!item) throw new HttpError(404, 'item was deleted during the check');
@@ -262,6 +285,29 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
       check: ev ? { status: ev.outcome.status, httpStatus: ev.outcome.httpStatus ?? null, durationMs: ev.outcome.durationMs, error: ev.outcome.error ?? ev.outcome.result?.error ?? null } : null,
     };
   });
+
+  /**
+   * A reading from the extension while you were on a tracked page. At most one
+   * per listing per 10 minutes; alerts like a server check (a drop is alerted
+   * once, whoever saw it first).
+   */
+  app.post('/api/items/:id/observe', async (req) => {
+    const { id } = idParam.parse(req.params);
+    const item = mustItem(id);
+    const b = observation.parse(req.body);
+    const host = (u: string) => new URL(u).hostname.replace(/^www\./, '');
+    if (host(b.url) !== host(item.url)) throw new HttpError(400, `that page isn't on ${item.domain}`);
+    if (b.currency && b.currency.toUpperCase() !== item.currency) throw new HttpError(400, `prices are in ${item.currency}, not ${b.currency}`);
+    const r = recordObservation(repo, id, { ...b, wasPriceCents: b.wasPriceCents ?? null });
+    if ('skipped' in r) return { recorded: false, skipped: r.skipped, item: pub(repo.item(id) ?? item) };
+    const alerts = await getAlerter().onCheck(r);
+    return { recorded: true, changed: r.historyId !== undefined, alerts: alerts.map((a) => a.kind), item: pub(repo.item(id)!) };
+  });
+
+  /** What the extension needs to recognise tracked pages as you browse. */
+  app.get('/api/items/watch', async () => ({
+    items: repo.items().filter((r) => !r.paused).map((r) => ({ id: r.id, url: r.url, domain: r.domain, store: r.store, browseOnly: !!r.browse_only, lastSeenAt: r.last_seen_at })),
+  }));
 
   app.post('/api/items/:id/split', async (req) => {
     const { id } = idParam.parse(req.params);

@@ -1,7 +1,7 @@
 import { formatCents } from '@pricewatch/shared';
 import { nowIso, tx } from './db.ts';
 import type { Config } from './config.ts';
-import type { ItemRow, Repo } from './repo.ts';
+import { lastReadAt, type ItemRow, type Repo } from './repo.ts';
 import type { CheckEvent } from './record.ts';
 import { priceStats } from './stats.ts';
 
@@ -20,6 +20,8 @@ export interface Alert {
 }
 
 const PRIORITY_NUM = { default: 3, high: 4 } as const;
+/** Readings while browsing don't repeat an alert from this long ago or less. */
+export const REPEAT_WINDOW_MS = 7 * 86_400_000;
 const money = (c: number) => formatCents(c);
 const pct = (from: number, to: number) => ((from - to) / from) * 100;
 const fmtPct = (p: number) => `${p >= 10 ? Math.round(p) : Math.round(p * 10) / 10}%`;
@@ -168,7 +170,7 @@ export class Alerter {
   async onCheck(ev: CheckEvent): Promise<Alert[]> {
     // Only a price change can be "lowest in N days"; skip the history read otherwise.
     const note = ev.historyId !== undefined && ev.outcome.status === 'ok'
-      ? priceStats(this.repo.history(ev.item.id), ev.item.last_ok_at).note : null;
+      ? priceStats(this.repo.history(ev.item.id), lastReadAt(ev.item)).note : null;
     const decided = decideAlerts(ev, this.cfg, { note });
     const { refCents, targetAlerted } = decided;
     let alerts = decided.alerts;
@@ -178,6 +180,15 @@ export class Alerter {
       this.log.info({ item: ev.item.id }, 'broken alert held: pricewatch is unwell');
       alerts = alerts.filter((a) => a.kind !== 'broken');
     }
+    if (ev.trigger === 'browse' && alerts.length) {
+      // Your browser can see a different price from the server (a member or
+      // local-store price): readings would flip back and forth on every visit.
+      // A reading while browsing never repeats what this listing was alerted
+      // about in the last week.
+      const held = alerts.filter((a) => this.repeatsRecent(a));
+      if (held.length) this.log.info({ item: ev.item.id, kinds: held.map((a) => a.kind) }, 'browse alert held: alerted recently');
+      alerts = alerts.filter((a) => !held.includes(a)).map((a) => ({ ...a, message: `${a.message}\nSeen while you were on the page.` }));
+    }
     const fresh = tx(this.repo.db, () => {
       this.repo.db.prepare('UPDATE items SET alert_ref_cents = ?, target_alerted = ? WHERE id = ?').run(refCents, targetAlerted, ev.item.id);
       if (alerts.some((a) => a.kind === 'broken')) this.repo.db.prepare('UPDATE items SET broken_alerted = 1 WHERE id = ?').run(ev.item.id);
@@ -185,6 +196,20 @@ export class Alerter {
     });
     for (const a of fresh) await this.deliver(a);
     return fresh;
+  }
+
+  /** Was this listing alerted about the same thing in the last week? (Drops: to this price or lower.) */
+  private repeatsRecent(a: Alert, now = new Date()): boolean {
+    if (a.itemId === null) return false;
+    const since = new Date(now.getTime() - REPEAT_WINDOW_MS).toISOString();
+    const rows = this.repo.db.prepare("SELECT kind, dedupe_key FROM alert_log WHERE item_id = ? AND sent_at >= ? AND kind IN ('drop', 'big_drop', 'back_in_stock', 'target')").all(a.itemId, since) as { kind: string; dedupe_key: string }[];
+    if (a.kind === 'drop' || a.kind === 'big_drop') {
+      const price = Number(a.dedupeKey.split(':')[2]);
+      return rows.some((r) => (r.kind === 'drop' || r.kind === 'big_drop') && Number(r.dedupe_key.split(':')[2]) <= price);
+    }
+    if (a.kind === 'target') return rows.some((r) => r.kind === 'target' && r.dedupe_key.split(':')[2] === a.dedupeKey.split(':')[2]);
+    if (a.kind === 'back_in_stock') return rows.some((r) => r.kind === 'back_in_stock');
+    return false;
   }
 
   /**

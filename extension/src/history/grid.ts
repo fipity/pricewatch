@@ -28,7 +28,7 @@ export function buildGrid(series: Series[], range: Range, now = Date.now()): Gri
   for (let d = new Date(start); d <= today; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) days.push(d);
 
   const values = series.map((s) => {
-    const pts = s.points.filter((p) => p.source === 'server').map((p) => ({ t: new Date(p.t).getTime(), p }));
+    const pts = s.points.filter((p) => p.source !== 'extension').map((p) => ({ t: new Date(p.t).getTime(), p }));
     let i = 0;
     let current: (typeof pts)[number]['p'] | undefined;
     return days.map((d) => {
@@ -44,6 +44,6 @@ export function buildGrid(series: Series[], range: Range, now = Date.now()): Gri
 /** Change points inside the range, newest first, for the table view. */
 export function changes(series: Series[], from: Date) {
   return series
-    .flatMap((s) => s.points.filter((p) => p.source === 'server' && new Date(p.t) >= from).map((p) => ({ store: s.store, ...p })))
+    .flatMap((s) => s.points.filter((p) => p.source !== 'extension' && new Date(p.t) >= from).map((p) => ({ store: s.store, ...p })))
     .sort((a, b) => b.t.localeCompare(a.t));
 }

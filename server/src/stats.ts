@@ -72,11 +72,12 @@ function windowStats(segs: Seg[], start: number, d: number | 'all', complete: bo
 }
 
 /**
- * @param rows   the listing's price_history rows from server checks, oldest first
- * @param lastOkAt  the listing's last successful check
+ * @param rows   the listing's price_history rows, oldest first (server checks and
+ *               readings while browsing count; the unconfirmed one from adding it doesn't)
+ * @param lastOkAt  the listing's last good reading (check or visit)
  */
 export function priceStats(rows: HistoryRow[], lastOkAt: string | null): PriceStats {
-  const server = rows.filter((r) => r.source === 'server');
+  const server = rows.filter((r) => r.source === 'server' || r.source === 'browse');
   const empty: PriceStats = { since: null, trackedDays: 0, currentCents: null, currentSince: null, daysAtCurrent: 0, lastThisLowAt: null, windows: [], note: null };
   if (!server.length) return empty;
 

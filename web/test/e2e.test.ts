@@ -159,7 +159,7 @@ describe('web dashboard', () => {
     await page.fill('input[type=url]', 'https://www.harveynorman.com.au/some-tv.html');
     await page.click('button:has-text("Read page")');
     await page.waitForSelector('.add-result .notice.error');
-    expect(await page.textContent('.add-result')).toContain('refuses the server’s browser');
+    expect(await page.textContent('.add-result')).toContain('Harvey Norman blocks pricewatch’s server, but you can still track it');
 
     // A real product: confirm form with price, was price, store.
     await page.fill('input[type=url]', 'https://www.scorptec.com.au/product/networking/switches/114545-usw-flex-2.5g-5?utm_source=share');

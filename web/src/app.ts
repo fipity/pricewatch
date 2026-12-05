@@ -7,7 +7,7 @@ import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
-import { clickable, problemLine, productImg, stockBadge, targetBadge, targetInput } from '../../extension/src/lib/bits.ts';
+import { browseBadge, clickable, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
 import type { BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
@@ -148,7 +148,7 @@ function listing(it: Item, g: Group, groupSize: number, isCheapest: boolean) {
       h('span.store', null, it.store),
       h('span.price', null, it.priceCents !== null ? money(it.priceCents, it.currency) : it.lastCheckedAt ? '–' : 'Checking…'),
       it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
-      stockBadge(it), targetBadge(it),
+      stockBadge(it), targetBadge(it), browseBadge(it),
       isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
       it.paused ? h('span.badge.unknown', null, 'Paused') : null,
       it.stats?.note ? h('span.note', null, it.stats.note) : null,
@@ -177,7 +177,8 @@ function details(it: Item, g: Group, groupSize: number) {
   const back = h('input', { type: 'checkbox', checked: it.settings.alertBackInStock, onchange: () => void save({ settings: { alertBackInStock: back.checked } }) });
   const target = targetInput(it.settings.targetPriceCents, (c) => void save({ settings: { targetPriceCents: c } }, true));
 
-  const checkBtn = h('button', null, 'Check now');
+  const browseOnly = h('input', { type: 'checkbox', checked: it.browseOnly, onchange: () => void save({ browseOnly: browseOnly.checked }, true) });
+  const checkBtn = h('button', { hidden: it.browseOnly }, 'Check now');
   checkBtn.addEventListener('click', async () => {
     checkBtn.disabled = true; checkBtn.textContent = 'Checking…';
     msg.replaceChildren(notice('ok', 'Loading the page on the server. This can take up to a minute.'));
@@ -190,7 +191,7 @@ function details(it: Item, g: Group, groupSize: number) {
       document.querySelector(`li.listing[data-item="${it.id}"] [role=status]`)?.replaceChildren(m);
     } catch (e) { fail(e); checkBtn.disabled = false; checkBtn.textContent = 'Check now'; }
   });
-  const pause = h('button', { onclick: () => void save({ paused: !it.paused }, true) }, it.paused ? 'Resume checks' : 'Pause checks');
+  const pause = it.browseOnly ? null : h('button', { onclick: () => void save({ paused: !it.paused }, true) }, it.paused ? 'Resume checks' : 'Pause checks');
   const del = h('button.danger', null, 'Delete');
   del.addEventListener('click', async () => {
     if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Really delete?'; return; }
@@ -203,9 +204,10 @@ function details(it: Item, g: Group, groupSize: number) {
       h('label', null, 'Big-drop alert (high priority) at'), h('label', null, threshold, '%'),
       h('label', null, back, 'Alert when back in stock'), h('span'),
       h('label', null, 'Alert at or below (target)'), h('label', null, '$', target.el),
+      h('label.wide', { title: 'For stores that block the server: the extension reads the page when you open it in Brave.' }, browseOnly, 'Only update when I visit (no server checks)'),
     ),
     it.stats?.summary ? h('div.stats', null, it.stats.note ? h('strong', null, `${it.stats.note}. `) : null, it.stats.summary) : null,
-    h('div.when', null, `${it.title} · checked ${ago(it.lastCheckedAt)}${it.lastError ? ` (${it.lastError})` : ''}${it.paused ? ' · paused' : ` · next check ${new Date(it.nextCheckAt).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`}`),
+    h('div.when', null, `${it.title} · ${whenText(it)}`),
     h('div.actions', null,
       checkBtn,
       h('a.button', { href: historyHref(g.id, it.id) }, 'History'),
@@ -306,7 +308,8 @@ async function showExtract(r: ExtractResponse, out: HTMLElement) {
   const usable = p && (r.status === 'ok' || (r.status === 'price_not_found' && p.stock === 'out_of_stock'));
   if (!p || !usable) {
     const why = STATUS_LABEL[r.status] ?? r.status;
-    const hint = r.status === 'blocked' ? 'This store refuses the server’s browser, so it can’t be tracked.'
+    const hint = r.browseOnly ? `${r.store} blocks pricewatch’s server, but you can still track it: open the page in Brave and use the extension’s “Track this page”. Its price then updates whenever you visit.`
+      : r.status === 'blocked' ? 'This store refuses the server’s browser. You can still track it from the extension (browse-only: its price updates when you visit).'
       : r.status === 'not_product' ? 'Open the product itself (not a category or search page) and copy that link.'
       : r.status === 'price_not_found' ? 'The page loaded but no price was found. It may not be for sale yet.'
       : 'Check the link and try again.';

@@ -1,4 +1,5 @@
 import type { Extractor } from './types.ts';
+import { browseOnlyStore } from './urls.ts';
 import { amazonAu } from './sites/amazon-au.ts';
 import { jbhifi } from './sites/jbhifi.ts';
 import { goodGuys } from './sites/goodguys.ts';
@@ -28,6 +29,6 @@ export const extractorFor = (url: URL): Extractor | undefined => extractors.find
 
 /** "www.example.com.au" → "example.com.au", used as the store name for unknown sites. */
 export function storeNameFor(url: URL): string {
-  return extractorFor(url)?.store ?? url.hostname.replace(/^www\d?\./, '');
+  return extractorFor(url)?.store ?? browseOnlyStore(url.hostname)?.store ?? url.hostname.replace(/^www\d?\./, '');
 }
 

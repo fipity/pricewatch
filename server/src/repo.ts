@@ -10,6 +10,7 @@ export interface ItemRow {
   last_status: string | null; last_error: string | null; last_checked_at: string | null; last_ok_at: string | null;
   baseline_at: string | null; alert_ref_cents: number | null;
   next_check_at: string; retry_attempt: number; fail_streak: number; broken_alerted: number; paused: number; created_at: string;
+  browse_only: number; last_seen_at: string | null;
 }
 export interface GroupRow { id: number; name: string; gtin: string | null; mpn: string | null; created_at: string }
 export interface HistoryRow { id: number; item_id: number; observed_at: string; price_cents: number | null; was_price_cents: number | null; stock: Stock; source: string }
@@ -19,9 +20,15 @@ export interface NewItem {
   gtin?: string | null; mpn?: string | null; sku?: string | null; brand?: string | null;
   groupId?: number | null; alertAnyDrop?: boolean; dropThresholdPct?: number | null; alertBackInStock?: boolean;
   targetPriceCents?: number | null;
+  /** No server checks: prices come from your visits (stores that block the server). */
+  browseOnly?: boolean;
   /** What the extension saw when the item was added; stored as history, never alerted on. */
   seen?: { priceCents?: number | null; wasPriceCents?: number | null; stock?: Stock };
 }
+
+/** The last good reading, by a server check or while browsing. */
+export const lastReadAt = (r: Pick<ItemRow, 'last_ok_at' | 'last_seen_at'>): string | null =>
+  !r.last_seen_at ? r.last_ok_at : !r.last_ok_at || r.last_seen_at > r.last_ok_at ? r.last_seen_at : r.last_ok_at;
 
 export const itemPublic = (r: ItemRow, defaultThreshold: number) => ({
   id: r.id, groupId: r.group_id, url: r.url, store: r.store, domain: r.domain, title: r.title, imageUrl: r.image_url,
@@ -36,6 +43,7 @@ export const itemPublic = (r: ItemRow, defaultThreshold: number) => ({
   priceCents: r.price_cents, wasPriceCents: r.was_price_cents, stock: r.stock,
   lastStatus: r.last_status, lastError: r.last_error, lastCheckedAt: r.last_checked_at, lastOkAt: r.last_ok_at,
   nextCheckAt: r.next_check_at, failStreak: r.fail_streak, paused: !!r.paused, createdAt: r.created_at,
+  browseOnly: !!r.browse_only, lastSeenAt: r.last_seen_at,
 });
 export type ItemPublic = ReturnType<typeof itemPublic>;
 
@@ -56,7 +64,7 @@ export class Repo {
     return this.db.prepare('SELECT * FROM items WHERE group_id = ? ORDER BY id').all(groupId) as unknown as ItemRow[];
   }
   dueItems(now: string, limit = 50): ItemRow[] {
-    return this.db.prepare('SELECT * FROM items WHERE paused = 0 AND next_check_at <= ? ORDER BY next_check_at LIMIT ?').all(now, limit) as unknown as ItemRow[];
+    return this.db.prepare('SELECT * FROM items WHERE paused = 0 AND browse_only = 0 AND next_check_at <= ? ORDER BY next_check_at LIMIT ?').all(now, limit) as unknown as ItemRow[];
   }
 
   group(id: number): GroupRow | undefined {
@@ -78,20 +86,29 @@ export class Repo {
       if (n.groupId) this.db.prepare('UPDATE groups SET gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?) WHERE id = ?').run(n.gtin ?? null, n.mpn ?? null, n.groupId);
       const r = this.db.prepare(`INSERT INTO items
         (group_id, url, store, domain, title, image_url, currency, gtin, mpn, sku, brand,
-         alert_any_drop, drop_threshold_pct, alert_back_in_stock, target_price_cents, next_check_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+         alert_any_drop, drop_threshold_pct, alert_back_in_stock, target_price_cents, next_check_at, browse_only)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         groupId, n.url, n.store, n.domain, n.title, n.imageUrl ?? null, n.currency ?? 'AUD', n.gtin ?? null, n.mpn ?? null,
         n.sku ?? null, n.brand ?? null, n.alertAnyDrop === false ? 0 : 1, n.dropThresholdPct ?? null,
-        n.alertBackInStock === false ? 0 : 1, n.targetPriceCents ?? null, nowIso(now));
+        n.alertBackInStock === false ? 0 : 1, n.targetPriceCents ?? null, nowIso(now), n.browseOnly ? 1 : 0);
       const id = Number(r.lastInsertRowid);
-      if (n.seen && (n.seen.priceCents != null || n.seen.stock)) {
-        this.addHistory(id, nowIso(now), n.seen.priceCents ?? null, n.seen.wasPriceCents ?? null, n.seen.stock ?? 'unknown', 'extension');
+      const seen = n.seen && (n.seen.priceCents != null || n.seen.stock) ? n.seen : null;
+      if (seen && n.browseOnly) {
+        // No server check will set a baseline: what you saw when adding it is the
+        // first reading (its baseline, never alerted), as if seen while browsing.
+        const at = nowIso(now);
+        this.addHistory(id, at, seen.priceCents ?? null, seen.wasPriceCents ?? null, seen.stock ?? 'unknown', 'browse');
+        this.db.prepare('UPDATE items SET price_cents = ?, was_price_cents = ?, stock = ?, baseline_at = ?, last_seen_at = ?, alert_ref_cents = ? WHERE id = ?')
+          .run(seen.priceCents ?? null, seen.wasPriceCents ?? null, seen.stock ?? 'unknown', at, at, seen.priceCents ?? null, id);
+      } else if (seen) {
+        this.addHistory(id, nowIso(now), seen.priceCents ?? null, seen.wasPriceCents ?? null, seen.stock ?? 'unknown', 'extension');
       }
       return this.item(id)!;
     });
   }
 
-  updateItem(id: number, patch: Partial<Pick<ItemRow, 'title' | 'alert_any_drop' | 'drop_threshold_pct' | 'alert_back_in_stock' | 'target_price_cents' | 'target_alerted' | 'group_id' | 'paused' | 'next_check_at'>>) {
+  updateItem(id: number, patch: Partial<Pick<ItemRow, 'title' | 'alert_any_drop' | 'drop_threshold_pct' | 'alert_back_in_stock' | 'target_price_cents' | 'target_alerted' | 'group_id' | 'paused' | 'next_check_at'
+    | 'browse_only' | 'retry_attempt' | 'fail_streak' | 'broken_alerted' | 'last_status' | 'last_error'>>) {
     const keys = Object.keys(patch) as (keyof typeof patch)[];
     if (!keys.length) return;
     this.db.prepare(`UPDATE items SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => patch[k] ?? null), id);
@@ -115,6 +132,15 @@ export class Repo {
   addHistory(itemId: number, at: string, price: number | null, was: number | null, stock: Stock, source = 'server') {
     this.db.prepare('INSERT INTO price_history (item_id, observed_at, price_cents, was_price_cents, stock, source) VALUES (?, ?, ?, ?, ?, ?)')
       .run(itemId, at, price, was, stock, source);
+  }
+
+  /**
+   * The last reading of the listing's price and stock, by a server check or
+   * while browsing (not the unconfirmed one from when it was added). Changes
+   * are measured from here, whoever saw them, so a drop is alerted once.
+   */
+  lastReading(itemId: number): HistoryRow | undefined {
+    return this.db.prepare("SELECT * FROM price_history WHERE item_id = ? AND source IN ('server', 'browse') ORDER BY observed_at DESC, id DESC LIMIT 1").get(itemId) as unknown as HistoryRow | undefined;
   }
 
   lastHistory(itemId: number, source?: string): HistoryRow | undefined {

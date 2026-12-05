@@ -1,7 +1,8 @@
 import type { ExtractResult, SearchOutcome } from '@pricewatch/shared';
 
 export type CheckStatus = 'ok' | 'price_not_found' | 'blocked' | 'timeout' | 'nav_error' | 'not_product';
-export type Trigger = 'schedule' | 'retry' | 'manual' | 'added';
+/** 'browse': read by the extension while you were on the page (no server check). */
+export type Trigger = 'schedule' | 'retry' | 'manual' | 'added' | 'browse';
 
 export interface CheckOutcome {
   status: CheckStatus;

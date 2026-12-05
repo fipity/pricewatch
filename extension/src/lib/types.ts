@@ -10,6 +10,10 @@ export interface Item {
   priceCents: number | null; wasPriceCents: number | null; stock: Stock;
   lastStatus: string | null; lastError: string | null; lastCheckedAt: string | null; lastOkAt: string | null;
   nextCheckAt: string; failStreak: number; paused: boolean; createdAt: string;
+  /** No server checks: the price updates when you visit the page (stores that block the server). */
+  browseOnly: boolean;
+  /** The last time the extension read the page while you were on it. */
+  lastSeenAt: string | null;
   /** Sale-pattern stats, when requested with ?stats=1 (and on history series). */
   stats?: ItemStats;
   /** [time, cents | null (out of stock)] when requested with ?spark= */
@@ -63,6 +67,8 @@ export interface ExtractResponse {
   url: string;
   status: 'ok' | 'price_not_found' | 'blocked' | 'timeout' | 'nav_error' | 'not_product';
   httpStatus: number | null;
+  /** A store known to block the server: track it from the extension instead. */
+  browseOnly?: boolean;
   error: string | null;
   /** Already tracked at this URL. */
   existing: Item | null;
@@ -86,3 +92,7 @@ export interface ServerStatus {
   config?: { checkIntervalHours: number; defaultDropThreshold: number };
   health?: Health | null; backup?: BackupStatus | null;
 }
+
+/** A tracked listing, for recognising its page as you browse. */
+export interface Watched { id: number; url: string; domain: string; store?: string; browseOnly: boolean; lastSeenAt: string | null }
+export interface ObserveResult { recorded: boolean; skipped?: 'recent' | 'paused' | 'no_price' | 'gone'; changed?: boolean; alerts?: string[]; item: Item }

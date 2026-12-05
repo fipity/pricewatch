@@ -693,3 +693,67 @@ real scripts under sh with systemctl stubbed: install, up to date, swap,
 sha256 refused, unreachable, installer and its timer, PUBLIC_URL), extension
 e2e (popup notices shown and hidden; the worker reloads into a new build put
 on disk). 239 shared, 149 server, 10 extension, 8 web.
+
+## Phase 16: prices from your browsing, browse-only stores (done 2026-12-05)
+
+**Built.**
+- Migration 5: `items.browse_only`, `items.last_seen_at`, history source
+  `browse`, the due index excludes browse-only listings.
+- `recordObservation` (record.ts): a reading from the extension. Price,
+  stock and history like a check, but no `checks` row (the watchdog judges
+  the server by those) and the schedule, retries and failure streak are left
+  alone. The first reading of a never-checked listing is its baseline. One
+  per listing per 10 minutes (server-side, `last_seen_at`).
+- Changes are now measured from the last reading of either kind
+  (`repo.lastReading`: server or browse, not the unconfirmed add-time row),
+  so a drop seen while browsing is alerted once and the next server check at
+  that price is quiet.
+- Alerts from browsing say "Seen while you were on the page", and never
+  repeat what the listing was alerted about in the last 7 days (a drop to
+  that price or lower, back in stock, the same target). Without this, a
+  member or local-store price in your browser against the server's anonymous
+  one would alert on every visit (tested).
+- API: `POST /api/items/:id/observe` (the page must be on the listing's
+  host, same currency), `GET /api/items/watch` (tracked pages for the
+  extension), `browseOnly` on add (default on for the blocking stores) and
+  patch (on: failure state cleared; off: checked straight away), check-now
+  refused for browse-only, add-by-URL on a blocking store explains instead of
+  loading it. Watchdog: browse-only listings don't count as stale or toward
+  recovery. Stats, sparklines and charts count browse readings.
+- Shared: `normaliseUrl` moved to shared (the extension matches tracked pages
+  with the server's rule), the list of blocking stores with their names.
+- Extension 0.3.0, no new permissions: the background worker listens for
+  finished page loads; Brave only shows it the address of pages on stores
+  you allowed (`optional_host_permissions`, asked per store as
+  `https://*.<domain>/*`). A tracked page is read with the extractor (one
+  retry after 2.5 s for late prices) and sent. Opening the popup on a
+  tracked page also reads it (the toolbar click allows that tab).
+  Options: on/off switch, the tracked stores with Allowed / Not allowed /
+  Stop, "Let pricewatch read prices on the stores you track", the last 10
+  readings. Popup and dashboard: "Updates on visits" badge, "Updated when you
+  visit · last seen …", the browse-only switch, no Check now for them,
+  "Allow reading <store> pages".
+
+**Found on the way.**
+- The test build has every site allowed, so the per-store gate was otherwise
+  untested: a test copies the build with only the server allowed and shows
+  the page isn't read (while the worker does reach the server and knows the
+  page is tracked).
+- A test that clears the extension's storage turned the watcher back on (it
+  defaults on), and later tests' pages got read: tests keep it off until the
+  browsing tests.
+- Popup item details overflowed with a long "Same product as…" list (grid
+  column sized by the select): `minmax(0, 1fr)`.
+
+**Live (2026-12-05).** DB backed up (`backups/pricewatch-20261205-013127.db`),
+deployed, migration 5 applied, `/api/items/watch` lists the 20 listings,
+extension 0.3.0 published for the updater. Not yet used from the laptop, and
+the generic reader hasn't been tried on a real blocking store's page.
+
+**Tests.** `browse.test.ts` (15: dedupe both ways, no checks row, the
+10-minute rule, baseline, the member-price flip for drops, stock and target,
+stats, browse-only add/alerts/check-now/switching, observe validation, watch
+list, add-by-URL, watchdog), extension e2e (a tracked page opened is read and
+alerted, not again within 10 minutes, untracked pages ignored, Options
+listing; tracking a Kogan page is browse-only; no store permission: nothing
+read). 239 shared, 164 server, 13 extension, 8 web.

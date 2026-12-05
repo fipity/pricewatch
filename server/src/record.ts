@@ -53,7 +53,7 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
     const ev: CheckEvent = { item: before, before, outcome: { ...outcome, status }, trigger, baseline: false, retrying: false, becameBroken: false };
 
     if (status === 'ok' && p) {
-      const last = repo.lastHistory(itemId, 'server');
+      const last = repo.lastReading(itemId); // server or browse: a drop already seen while browsing isn't news
       const price = p.priceCents ?? null;
       const stock = p.stock;
       ev.baseline = !before.baseline_at;
@@ -93,6 +93,58 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
             next_check_at = ? WHERE id = ?`).run(status, error, at, streak, nextCheckAt(cfg, now), itemId);
       }
     }
+    ev.item = repo.item(itemId)!;
+    return ev;
+  });
+}
+
+// ---------- readings from your own browsing ----------
+
+/** At most one reading per listing per 10 minutes (reloads, tabs left open). */
+export const OBSERVE_EVERY_MS = 10 * 60_000;
+
+/** What the extension read on a tracked page you had open. */
+export interface Observation {
+  priceCents: number | null; wasPriceCents: number | null; stock: Stock;
+  title?: string | null; imageUrl?: string | null; gtin?: string | null; mpn?: string | null; sku?: string | null; brand?: string | null;
+}
+export type ObserveSkip = 'recent' | 'paused' | 'no_price' | 'gone';
+
+/**
+ * Store a reading made while browsing. Like a successful check for the
+ * listing's price, stock and history (source 'browse'), but it is no server
+ * check: no checks row (the watchdog judges the server by those), and the
+ * schedule, retries and failure streak are left alone. The first reading of a
+ * listing never checked before is its baseline. Returns the event for alerts.
+ */
+export function recordObservation(repo: Repo, itemId: number, o: Observation, now = new Date()): CheckEvent | { skipped: ObserveSkip } {
+  return tx(repo.db, () => {
+    const before = repo.item(itemId);
+    if (!before) return { skipped: 'gone' as const };
+    if (before.paused) return { skipped: 'paused' as const };
+    if (before.last_seen_at && now.getTime() - Date.parse(before.last_seen_at) < OBSERVE_EVERY_MS) return { skipped: 'recent' as const };
+    // A hidden price is only a reading when the page says it's out of stock.
+    if (o.priceCents === null && o.stock !== 'out_of_stock') return { skipped: 'no_price' as const };
+
+    const at = nowIso(now);
+    const last = repo.lastReading(itemId);
+    const price = o.priceCents;
+    const was = o.wasPriceCents !== null && price !== null && o.wasPriceCents > price ? o.wasPriceCents : null;
+    const ev: CheckEvent = {
+      item: before, before, trigger: 'browse', baseline: !before.baseline_at, retrying: false, becameBroken: false,
+      outcome: { status: 'ok', durationMs: 0, result: { ok: true, extractor: 'browse', store: before.store, version: 'browse', sources: {}, product: { priceCents: price ?? undefined, wasPriceCents: was ?? undefined, stock: o.stock } } },
+      prev: last ? { priceCents: last.price_cents, stock: last.stock } : undefined,
+      next: { priceCents: price, stock: o.stock },
+    };
+    const priceChanged = price !== null && price !== last?.price_cents;
+    if (!last || priceChanged || o.stock !== last.stock) {
+      repo.addHistory(itemId, at, price, was, o.stock, 'browse');
+      ev.historyId = Number((repo.db.prepare('SELECT last_insert_rowid() AS id').get() as { id: number }).id);
+    }
+    repo.db.prepare(`UPDATE items SET
+        price_cents = COALESCE(?, price_cents), was_price_cents = ?, stock = ?, last_seen_at = ?, baseline_at = COALESCE(baseline_at, ?),
+        image_url = COALESCE(image_url, ?), gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?), sku = COALESCE(sku, ?), brand = COALESCE(brand, ?)
+      WHERE id = ?`).run(price, was, o.stock, at, at, o.imageUrl ?? null, o.gtin ?? null, o.mpn ?? null, o.sku ?? null, o.brand ?? null, itemId);
     ev.item = repo.item(itemId)!;
     return ev;
   });

@@ -59,6 +59,7 @@ li.listing.open > .listing-row { background: var(--surface-2); }
 .badge.cheapest-badge { background: var(--good); color: var(--good-bg); }
 .badge.target { background: var(--surface-3); color: var(--text-secondary); }
 .badge.target.hit { background: var(--good); color: var(--good-bg); }
+.badge.browse { background: var(--surface-3); color: var(--text-secondary); font-style: italic; }
 .empty { padding: 32px 16px; text-align: center; color: var(--text-secondary); background: var(--surface-1); border-radius: 12px; border: 1px solid var(--border); }
 
 .details { padding: 4px 12px 12px; display: grid; gap: 10px; background: var(--surface-2); }
@@ -171,3 +172,4 @@ li.found + li.found { border-top: 1px solid var(--border); }
 .backup-lines { display: grid; gap: 2px; }
 .mono { font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .bad { color: var(--bad); font-weight: 600; }
+.settings label.wide { grid-column: 1 / -1; }

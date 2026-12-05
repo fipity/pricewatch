@@ -5,6 +5,8 @@ import './options.css';
 import { api, ApiError } from '../lib/api.ts';
 import { getSettings, normaliseServerUrl, originPattern, saveSettings } from '../lib/settings.ts';
 import { h } from '../lib/dom.ts';
+import { ago, money } from '../lib/format.ts';
+import { allowStores, browseUpdatesOn, canRead, disallowStore, recentReadings, setBrowseUpdates, watched, type Reading } from '../lib/browsing.ts';
 
 const app = document.getElementById('app')!;
 const s = await getSettings();
@@ -99,11 +101,48 @@ async function showServerBuild() {
 }
 void showServerBuild();
 
+// ---- prices from your browsing ----
+const browseBox = h('div', { id: 'browsing' });
+const READING: Record<Reading['outcome'], string> = { recorded: 'new price or stock', unchanged: 'no change', skipped: 'skipped', unreadable: 'couldn’t read the page', error: 'not sent' };
+async function showBrowsing() {
+  const on = h('input', { type: 'checkbox', id: 'browse-updates', checked: await browseUpdatesOn(), onchange: () => void setBrowseUpdates(on.checked) });
+  const s = await getSettings();
+  const items = s.serverUrl && s.apiKey ? await watched(true) : [];
+  const stores = [...new Map(items.map((i) => [i.domain, { domain: i.domain, store: i.store ?? i.domain, browseOnly: items.some((x) => x.domain === i.domain && x.browseOnly) }])).values()]
+    .sort((a, b) => a.store.localeCompare(b.store));
+  const allowed = new Map(await Promise.all(stores.map(async (x) => [x.domain, await canRead(x.domain)] as const)));
+  const missing = stores.filter((x) => !allowed.get(x.domain));
+  const msg = h('div', { role: 'status', 'aria-live': 'polite' });
+  // permissions.request needs the click itself: no await before it.
+  const allowAll = h('button', { type: 'button', id: 'allow-all', hidden: !missing.length, onclick: () => {
+    void allowStores(missing.map((x) => x.domain)).then((ok) => { if (!ok) msg.replaceChildren(h('div', { class: 'notice warn' }, 'Brave didn’t allow it, so those stores’ pages aren’t read.')); void showBrowsing(); });
+  } }, `Let pricewatch read prices on the ${missing.length === stores.length ? '' : `${missing.length} other `}store${missing.length === 1 ? '' : 's'} you track`);
+  const recent = await recentReadings();
+  browseBox.replaceChildren(...[
+    h('p.hint', null, 'When you open a tracked product’s page, pricewatch reads its price and stock and sends them to your server, like a check. Stores that block the server (Harvey Norman, Kogan, eBay and others) can only be tracked this way. Brave asks once per store; no other pages are read.'),
+    h('label.check', null, on, 'Update prices from my browsing'),
+    stores.length ? h('ul.stores', null, ...stores.map((x) => h('li', { dataset: { domain: x.domain } },
+      h('span.name', null, x.store),
+      x.browseOnly ? h('span.hint', null, ' (only from your visits)') : null,
+      allowed.get(x.domain)
+        ? h('span', null, h('span.badge.in_stock', null, 'Allowed'), ' ', h('button.link', { type: 'button', onclick: () => void disallowStore(x.domain).then(showBrowsing) }, 'Stop'))
+        : h('span.badge.out_of_stock', null, 'Not allowed'))))
+      : h('p.hint', null, s.apiKey ? 'Nothing tracked yet.' : 'Connect to your server first.'),
+    h('div.buttons', null, allowAll),
+    msg,
+    recent.length ? h('details', null, h('summary', null, 'Recent readings'), h('ul.recent', null, ...recent.map((r) => h('li', null,
+      `${ago(r.at)} · ${new URL(r.url).hostname.replace(/^www\./, '')} · ${READING[r.outcome]}${r.priceCents != null ? ` · ${money(r.priceCents)}` : ''}${r.alerts?.length ? ` · alert: ${r.alerts.join(', ')}` : ''}${r.detail && r.outcome !== 'recorded' ? ` (${r.detail})` : ''}`)))) : null,
+  ].filter((x) => x !== null));
+}
+void showBrowsing();
+
 app.append(
   h('h1', null, h('img', { src: 'icons/48.png', alt: '' }), 'pricewatch options'),
   h('p.muted', null, 'Connect the extension to your self-hosted pricewatch server.'),
   form,
   out,
+  h('h2', null, 'Prices from your browsing'),
+  browseBox,
   h('h2', null, 'Updates'),
   thisBuild, serverLine,
   h('div.buttons', null, checkNow),

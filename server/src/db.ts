@@ -61,7 +61,7 @@ const MIGRATIONS: string[] = [
     price_cents      INTEGER,
     was_price_cents  INTEGER,
     stock            TEXT NOT NULL,
-    source           TEXT NOT NULL DEFAULT 'server'   -- server | extension
+    source           TEXT NOT NULL DEFAULT 'server'   -- server | extension (seen when added) | browse (migration 5)
   );
   CREATE INDEX price_history_item ON price_history(item_id, observed_at);
 
@@ -162,6 +162,13 @@ const MIGRATIONS: string[] = [
     UNIQUE (run_id, url)
   );
   `,
+  // 5: prices from your own browsing. browse_only listings get no server checks
+  // (stores that block the server); last_seen_at is the last time the extension
+  // read the page while you were on it. price_history.source gains 'browse'.
+  `ALTER TABLE items ADD COLUMN browse_only INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE items ADD COLUMN last_seen_at TEXT;
+   DROP INDEX items_due;
+   CREATE INDEX items_due ON items(next_check_at) WHERE paused = 0 AND browse_only = 0;`,
 ];
 
 export function openDb(path: string): DB {

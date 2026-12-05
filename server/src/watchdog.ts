@@ -64,14 +64,15 @@ export class Watchdog {
       details.push(`The server's browser (Chromium) won't start: ${b.lastError.message.slice(0, 160)}`);
     }
 
+    // (Browse-only listings are never checked by the server: they don't count here.)
     // Stale: items waiting, and nothing checked fine for 12 hours. Not in the
     // first hour after a start (it's catching up), nor with the scheduler off.
-    const active = (db.prepare('SELECT COUNT(*) AS n FROM items WHERE paused = 0').get() as { n: number }).n;
+    const active = (db.prepare('SELECT COUNT(*) AS n FROM items WHERE paused = 0 AND browse_only = 0').get() as { n: number }).n;
     if (active && this.cfg.SCHEDULER === 'on' && t - this.startedAt.getTime() >= H) {
-      const due = (db.prepare('SELECT COUNT(*) AS n FROM items WHERE paused = 0 AND next_check_at <= ?').get(iso(t)) as { n: number }).n;
+      const due = (db.prepare('SELECT COUNT(*) AS n FROM items WHERE paused = 0 AND browse_only = 0 AND next_check_at <= ?').get(iso(t)) as { n: number }).n;
       const lastOk = (db.prepare("SELECT MAX(started_at) AS at FROM checks WHERE status = 'ok'").get() as { at: string | null }).at;
       // Never checked fine: count from when the oldest active item was added.
-      const from = lastOk ?? (db.prepare('SELECT MIN(created_at) AS at FROM items WHERE paused = 0').get() as { at: string }).at;
+      const from = lastOk ?? (db.prepare('SELECT MIN(created_at) AS at FROM items WHERE paused = 0 AND browse_only = 0').get() as { at: string }).at;
       if (due && t - Date.parse(from) >= STALE_HOURS * H) {
         reasons.push('stale');
         details.push(`No check has worked for ${Math.floor((t - Date.parse(from)) / H)} hours, and ${due} listing${due === 1 ? ' is' : 's are'} waiting.`);
@@ -131,7 +132,7 @@ export class Watchdog {
 
   /** Checks since `since` worked at min(3, stores tracked) stores. */
   private recovered(since: string): boolean {
-    const stores = (this.repo.db.prepare('SELECT COUNT(DISTINCT domain) AS n FROM items WHERE paused = 0').get() as { n: number }).n;
+    const stores = (this.repo.db.prepare('SELECT COUNT(DISTINCT domain) AS n FROM items WHERE paused = 0 AND browse_only = 0').get() as { n: number }).n;
     if (!stores) return true;
     const okStores = (this.repo.db.prepare("SELECT COUNT(DISTINCT i.domain) AS n FROM checks c JOIN items i ON i.id = c.item_id WHERE c.status = 'ok' AND c.started_at >= ?").get(since) as { n: number }).n;
     return okStores >= Math.min(FAIL_STORES, stores);

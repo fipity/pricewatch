@@ -222,7 +222,7 @@ describe('POST /api/extract (dashboard "add by URL")', () => {
   const pages: Record<string, CheckOutcome> = {
     'https://www.jbhifi.com.au/products/new-thing': { status: 'ok', httpStatus: 200, durationMs: 5, result: { ok: true, extractor: 'jbhifi', store: 'JB Hi-Fi', version: '2', sources: {}, product: { title: 'New Thing', priceCents: 9900, stock: 'in_stock', canonicalUrl: 'https://www.jbhifi.com.au/products/new-thing', gtin: '123' } } },
     'https://www.jbhifi.com.au/products/alias': { status: 'ok', httpStatus: 200, durationMs: 5, result: { ok: true, extractor: 'jbhifi', store: 'JB Hi-Fi', version: '2', sources: {}, product: { title: 'Thing', priceCents: 9900, stock: 'in_stock', canonicalUrl: 'https://www.jbhifi.com.au/products/google-tv-streamer-4k' } } },
-    'https://www.harveynorman.com.au/x.html': { status: 'blocked', httpStatus: 403, durationMs: 5, error: 'blocked (HTTP 403: )' },
+    'https://www.blocky.example.com.au/x.html': { status: 'blocked', httpStatus: 403, durationMs: 5, error: 'blocked (HTTP 403: )' },
   };
   let seen: string[];
   const build = () => {
@@ -251,7 +251,7 @@ describe('POST /api/extract (dashboard "add by URL")', () => {
 
   test('failures come back as a status, not an HTTP error', async () => {
     const a = build();
-    expect((await extract(a, 'https://www.harveynorman.com.au/x.html')).json()).toMatchObject({ status: 'blocked', httpStatus: 403, product: null });
+    expect((await extract(a, 'https://www.blocky.example.com.au/x.html')).json()).toMatchObject({ status: 'blocked', httpStatus: 403, product: null });
     expect((await extract(a, 'ftp://example.com/x')).statusCode).toBe(400);
     expect((await a.inject({ method: 'POST', url: '/api/extract', payload: { url: 'https://x.com' } })).statusCode).toBe(401);
   });

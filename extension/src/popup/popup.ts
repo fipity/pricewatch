@@ -7,7 +7,9 @@ import { readTab, type PageProduct } from '../lib/page.ts';
 import { getSettings } from '../lib/settings.ts';
 import { serverBuild, serverNotices } from '../lib/updates.ts';
 import { sparkline } from '../lib/sparkline.ts';
-import { clickable, problemLine, productImg, stockBadge, targetBadge, targetInput } from '../lib/bits.ts';
+import { browseBadge, clickable, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
+import { allowStores, browseUpdatesOn, canRead, observeTab } from '../lib/browsing.ts';
+import { browseOnlyStore, domainOf } from '../../../shared/src/urls.ts';
 import type { Group, Item, Suggestion } from '../lib/types.ts';
 
 const SPARK_DAYS = 60;
@@ -56,6 +58,29 @@ function showError(e: unknown) {
   banner.replaceChildren(h('div', { class: 'notice error', dataset: { error: err.kind } }, h('strong', null, title), h('div', null, err.message), actions.length ? h('div.actions', null, ...actions) : null));
 }
 
+/** Tell the background worker the tracked pages changed. */
+const refreshWatch = () => void chrome.runtime.sendMessage({ type: 'watch-refresh' }).catch(() => {});
+
+/**
+ * "Let pricewatch read <store> pages": asked from a click (Brave needs one).
+ * Brave may close the popup while it asks; the answer is kept either way.
+ */
+function allowButton(domain: string, store: string, after?: () => void) {
+  return h('button', { class: 'allow-store', onclick: () => {
+    void allowStores([domain]).then((ok) => { if (ok) { refreshWatch(); after?.(); } });
+  } }, `Allow reading ${store} pages`);
+}
+
+/** Opening the popup on a tracked page is a visit too (the toolbar click lets it read the page). */
+let observedHere = false;
+async function observeHere(it: Item) {
+  if (observedHere || !tab?.id) return;
+  observedHere = true;
+  if (!(await browseUpdatesOn())) return;
+  const r = await observeTab(tab.id, { id: it.id, url: it.url, domain: it.domain, browseOnly: it.browseOnly, lastSeenAt: it.lastSeenAt }).catch(() => null);
+  if (r?.outcome === 'recorded') await load();
+}
+
 async function load() {
   try {
     const [list_, groups_, status, build, settings] = await Promise.all([api.items(SPARK_DAYS), api.groups(), api.status().catch(() => null), serverBuild(), getSettings()]);
@@ -78,9 +103,15 @@ async function load() {
 function renderTrack(serverDown = false) {
   const tracked = tab?.url ? items.find((i) => sameListing(i.url, tab!.url!)) : undefined;
   if (tracked) {
-    trackBox.replaceChildren(h('div.tracked-note', null, h('span', { class: 'badge in_stock' }, '✓ Tracked'),
+    const note = h('div.tracked-note', null, h('span', { class: 'badge in_stock' }, '✓ Tracked'),
       h('span.muted', null, 'You’re tracking this page.'),
-      h('a', { href: '#', onclick: (e: Event) => { e.preventDefault(); openItemId = tracked.id; renderList(); document.querySelector(`[data-item="${tracked.id}"]`)?.scrollIntoView({ block: 'nearest' }); } }, 'Show')));
+      h('a', { href: '#', onclick: (e: Event) => { e.preventDefault(); openItemId = tracked.id; renderList(); document.querySelector(`[data-item="${tracked.id}"]`)?.scrollIntoView({ block: 'nearest' }); } }, 'Show'));
+    const allow = h('div.allow');
+    trackBox.replaceChildren(note, allow);
+    void canRead(tracked.domain).then((yes) => {
+      if (!yes) allow.replaceChildren(h('div.hint', null, `Update its price whenever you open this page?`), allowButton(tracked.domain, tracked.store, () => allow.replaceChildren()));
+    });
+    void observeHere(tracked);
     return;
   }
   const btn = h('button', { class: 'primary', id: 'track', disabled: serverDown || !tab?.id }, 'Track this page');
@@ -137,6 +168,9 @@ function renderConfirm(r: PageProduct, suggestions: Suggestion[] = []) {
   const threshold = h('input', { type: 'number', min: '1', max: '90', step: '1', value: String(defaultThreshold), 'aria-label': 'Big drop threshold (%)' });
   const backInStock = h('input', { type: 'checkbox', checked: true });
   const target = targetInput(null);
+  const host = r.url ? new URL(r.url).hostname : '';
+  const blocked = browseOnlyStore(host);
+  const browseOnly = h('input', { type: 'checkbox', checked: !!blocked, id: 'browse-only' });
   const err = h('div');
   const go = h('button', { class: 'primary', type: 'submit' }, 'Track it');
   // Keep Shopify-style variant URLs; otherwise the page's canonical URL.
@@ -151,11 +185,18 @@ function renderConfirm(r: PageProduct, suggestions: Suggestion[] = []) {
         url, title: title.value.trim(), store: r.store, priceCents: p.priceCents ?? null, wasPriceCents: p.wasPriceCents ?? null, stock: p.stock,
         currency: p.currency, imageUrl: p.imageUrl ?? null, gtin: p.gtin ?? null, mpn: p.mpn ?? null, sku: p.sku ?? null, brand: p.brand ?? null,
         settings: { alertAnyDrop: anyDrop.checked, dropThresholdPct: pct === defaultThreshold ? null : pct, alertBackInStock: backInStock.checked, targetPriceCents: target.value() },
-        groupId: choice.value(),
+        groupId: choice.value(), browseOnly: browseOnly.checked,
       });
       await load();
-      trackBox.replaceChildren(h('div', { class: 'notice ok' }, 'Tracking. The server will check it within a minute.'));
-      setTimeout(() => void load(), 25_000);
+      refreshWatch();
+      const domain = domainOf(host);
+      const allowed = await canRead(domain);
+      trackBox.replaceChildren(h('div', { class: 'notice ok', id: 'tracking' },
+        browseOnly.checked ? 'Tracking. Its price updates whenever you open this page.' : 'Tracking. The server will check it within a minute.',
+        allowed ? null : h('div.allow', null,
+          h('div', null, browseOnly.checked ? `Brave needs your OK for pricewatch to read ${r.store ?? domain} pages, or it can’t update:` : `Also update it when you open the page?`),
+          allowButton(domain, r.store ?? domain, () => trackBox.querySelector('.allow')?.remove()))));
+      if (!browseOnly.checked) setTimeout(() => void load(), 25_000);
     } catch (e) {
       go.disabled = false; go.textContent = 'Track it';
       if (e instanceof ApiError && e.kind === 'exists') { trackBox.replaceChildren(h('div', { class: 'notice warn' }, 'You’re already tracking this page.')); await load(); return; }
@@ -174,7 +215,9 @@ function renderConfirm(r: PageProduct, suggestions: Suggestion[] = []) {
       h('label', null, 'Big-drop alert (high priority) at'), h('label', null, threshold, '%'),
       h('label', null, backInStock, 'Alert when back in stock'), h('span'),
       h('label', null, 'Alert at or below (target)'), h('label', null, '$', target.el),
+      h('label.wide', null, browseOnly, 'Only update when I visit (no server checks)'),
     ),
+    blocked ? h('div.full.hint.browse-note', null, `${blocked.store} blocks pricewatch’s server, so its price can only update when you open this page in Brave.`) : null,
     choice.el ? h('div.full', null, choice.el) : null,
     h('div.full', null, err),
     h('div.full.buttons', null, h('button', { type: 'button', onclick: () => renderTrack() }, 'Cancel'), go),
@@ -223,6 +266,7 @@ function itemEl(it: Item): HTMLLIElement {
         it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
         stockBadge(it),
         targetBadge(it),
+        browseBadge(it),
         h('span.store', null, it.store),
       ),
       problemLine(it),
@@ -260,6 +304,7 @@ function groupEl(g: Group, its: Item[]): HTMLLIElement {
         it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
         stockBadge(it),
         targetBadge(it),
+        browseBadge(it),
         isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
         problemLine(it),
       ),
@@ -334,7 +379,12 @@ function details(it: Item, groupSize: number): HTMLElement {
   const back = h('input', { type: 'checkbox', checked: it.settings.alertBackInStock, onchange: () => void save({ settings: { alertBackInStock: back.checked } }) });
   const target = targetInput(it.settings.targetPriceCents, (c) => void save({ settings: { targetPriceCents: c } }).then(renderList));
 
-  const checkBtn = h('button', null, 'Check now');
+  const browseOnly = h('input', { type: 'checkbox', checked: it.browseOnly, onchange: () => void save({ browseOnly: browseOnly.checked }).then(() => { refreshWatch(); renderList(); }) });
+  const allow = h('div.allow');
+  void canRead(it.domain).then((yes) => {
+    if (!yes) allow.replaceChildren(h('span.hint', null, it.browseOnly ? 'Brave hasn’t allowed pricewatch to read this store’s pages, so it can’t update. ' : ''), allowButton(it.domain, it.store, () => allow.replaceChildren()));
+  });
+  const checkBtn = h('button', { hidden: it.browseOnly }, 'Check now');
   checkBtn.addEventListener('click', async () => {
     checkBtn.disabled = true; checkBtn.textContent = 'Checking…';
     msg.replaceChildren();
@@ -351,7 +401,7 @@ function details(it: Item, groupSize: number): HTMLElement {
   const del = h('button.danger', null, 'Delete');
   del.addEventListener('click', async () => {
     if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Really delete?'; return; }
-    try { await api.deleteItem(it.id); items = items.filter((x) => x.id !== it.id); openItemId = null; renderList(); renderTrack(); }
+    try { await api.deleteItem(it.id); items = items.filter((x) => x.id !== it.id); openItemId = null; renderList(); renderTrack(); refreshWatch(); }
     catch (e) { msg.replaceChildren(h('div', { class: 'notice error' }, (e as Error).message)); }
   });
 
@@ -369,9 +419,11 @@ function details(it: Item, groupSize: number): HTMLElement {
       h('label', null, 'Big-drop alert (high priority) at'), h('label', null, threshold, '%'),
       h('label', null, back, 'Alert when back in stock'), h('span'),
       h('label', null, 'Alert at or below (target)'), h('label', null, '$', target.el),
+      h('label.wide', null, browseOnly, 'Only update when I visit (no server checks)'),
     ),
     it.stats?.summary ? h('div.stats', null, it.stats.note ? h('strong', null, `${it.stats.note}. `) : null, it.stats.summary) : null,
-    h('div.when', null, `Checked ${ago(it.lastCheckedAt)}${it.lastError ? ` · ${it.lastError}` : ''} · next check ${new Date(it.nextCheckAt).toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`),
+    h('div.when', null, whenText(it)),
+    allow,
     h('div.actions', null,
       checkBtn,
       h('button', { onclick: () => openHistory(it.groupId, it.id) }, 'History'),

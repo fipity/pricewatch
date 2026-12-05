@@ -21,6 +21,7 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
 - **Stores:**
   - Site-specific extractors for 18 Australian stores (table below).
   - Any other shop works through schema.org JSON-LD, then microdata, OpenGraph tags and heuristics.
+- **Prices from your browsing.** When you open a tracked product's page in Brave, the extension reads it and sends the price to your server, like a check (at most once per listing every 10 minutes). Stores that block the server can be tracked this way only: their listings are **browse-only**. See [Prices from your browsing](#prices-from-your-browsing).
 - **Checks:**
   - Every 6 h ± 30 min, in headless Chromium.
   - At least 60 s between requests to the same store.
@@ -172,6 +173,22 @@ docker compose logs -f pricewatch        # what the checker is doing
 git pull && docker compose up -d --build # update the server
 ```
 
+### Prices from your browsing
+
+When a tab finishes loading the page of a listing you track, the extension reads it with the same extractor the server uses and sends what it saw (`POST /api/items/:id/observe`). It counts like a server check for the price history, charts, stats and alerts:
+- **Alerts.** A drop you were the first to see is alerted ("Seen while you were on the page"), and the next server check at that price stays quiet.
+- **Different prices.** Your browser can see a different price from the server, such as a member price when you're logged in or a local store's stock. So a reading while browsing never repeats an alert the listing had in the last week (a drop to the same price or higher, back in stock, the same target). Those readings still go into the history, which then shows both prices taking turns.
+- **Limits.** At most one reading per listing every 10 minutes. A reading made while browsing isn't a server check: it doesn't reset a failing listing, and the watchdog doesn't count it.
+
+**Permission, per store.** Brave only lets the extension see and read pages of stores you allowed. Allow them in **Options → Prices from your browsing → Let pricewatch read prices on the stores you track**, or from the popup ("Allow reading <store> pages") when you track a page. Nothing else is read, and **Stop** takes a store away again. Opening the popup on a tracked page also reads it, with no store permission needed (the toolbar click allows that one tab). Options shows the last few readings, and has a switch to turn all of it off.
+
+**Browse-only listings.** Harvey Norman, Kogan, Dick Smith, eBay, Catch, Big W, Bing Lee and Kmart block the server. Track their pages from the extension and they're added **browse-only**:
+- The server never checks them, so there are no failed checks or "broken" alerts.
+- Their price changes when you visit, and the listing shows "Updated when you visit · last seen 3 days ago".
+- What you saw when you added it is the starting price.
+
+Any listing can be switched to browse-only, or back, in its settings: **Only update when I visit (no server checks)**. Their pages are read by the generic reader (JSON-LD, microdata, meta tags), which hasn't been tried on these stores from the server, because they block it. If one reads wrong, the popup says so when you track it.
+
 ### Extension updates
 
 The server image builds the extension and offers it at `/extension/build.json` (version, build id, sha256) and `/extension/pricewatch-extension.tar.gz`. These are open without the API key: it's this repository's code, nothing secret. The installer above sets up the laptop side. After that, updating the server (`git pull && docker compose up -d --build`) updates the extension too:
@@ -239,7 +256,7 @@ A store's own extractor gives its proper name, the "was" price or RRP where the 
 ./dev.sh search jbhifi "Google TV Streamer 4K"
 ```
 
-**Blocked.** These stores refuse the server's ordinary headless Chrome, and pricewatch doesn't work around bot protection (see [Be polite](#be-polite)), so they can't be tracked: Harvey Norman, Kogan, Dick Smith, eBay AU, Catch, Big W, Bing Lee and Kmart (checked 2026-12-03).
+**Browse-only.** These stores refuse the server's ordinary headless Chrome, and pricewatch doesn't work around bot protection (see [Be polite](#be-polite)): Harvey Norman, Kogan, Dick Smith, eBay AU, Catch, Big W, Bing Lee and Kmart (checked 2026-12-03). The server never loads them. You can still track them from the extension, and their prices update when you visit the page (see [Prices from your browsing](#prices-from-your-browsing)).
 
 ## Adding a store
 

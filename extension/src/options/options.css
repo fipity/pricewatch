@@ -6,3 +6,10 @@ label { display: block; font-weight: 600; margin: 16px 0 4px; }
 .row { display: flex; gap: 6px; }
 .buttons { display: flex; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
 code { background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
+label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+ul.stores, ul.recent { list-style: none; padding: 0; margin: 12px 0 0; }
+ul.stores li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+ul.stores .name { font-weight: 600; margin-right: auto; }
+ul.recent li { font-size: 12px; color: var(--text-secondary); padding: 2px 0; }
+button.link { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: 12px; }
+details { margin-top: 12px; }
