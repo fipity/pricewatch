@@ -830,6 +830,10 @@ guides were used only to find the pages.
   produced the only live hint ("Bunnings beats Officeworks by 10%"), which
   Bunnings' policy excludes. Hence the marketplace flag.
 - formatCents writes whole dollars without cents ("$399").
+- The new fixture (bunnings-marketplace.html) was scanned for IP-guessed
+  location (VIC, postcodes, "your/my/nearest/selected store", location JSON
+  keys): none. Bunnings product pages carry no store or suburb without a
+  chosen store.
 
 **Live (2026-12-05).** DB backed up (backups/pricewatch-20261205-214405.db),
 migration 6 applied, listing 21 re-checked (marketplace = 1). No hint fires on
