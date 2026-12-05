@@ -1,7 +1,7 @@
 // Small display pieces shared by the extension popup and the web dashboard.
 import { h } from './dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from './format.ts';
-import type { Item } from './types.ts';
+import type { Group, Item, PolicyKind } from './types.ts';
 
 /** Product image, or a plain placeholder if there's none or it fails to load. */
 export const productImg = (src: string | null | undefined) => {
@@ -64,3 +64,41 @@ export function targetInput(cents: number | null, onChange?: (c: number | null) 
   });
   return { el, value: () => read() ?? null };
 }
+
+// ---------- price-match hints ----------
+
+const readDate = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+
+/** The product's best hint, one line for its card: "Officeworks beats JB Hi-Fi by 5%: about $379.05". */
+export function hintSummary(g: Group) {
+  const best = g.priceMatch?.[0];
+  if (!best) return null;
+  return h('div.pm-summary', { title: 'A price-match hint, not a promise: open a store to see the conditions' }, best.text);
+}
+
+/**
+ * Hints for one listing, in its details: as the store that would match, and as
+ * the cheaper listing another store would match. With how to claim, the
+ * conditions, what to check, and the policy page it came from.
+ * `policiesHref`: where the list of all stores' policies is (the dashboard).
+ */
+export function hintBlock(it: Item, g: Group, policiesHref: string | null) {
+  const mine = (g.priceMatch ?? []).filter((x) => x.matcherItemId === it.id || x.competitorItemId === it.id);
+  if (!mine.length) return null;
+  return h('div.pm', { role: 'note' },
+    ...mine.map((x) => h('div.pm-hint', null,
+      h('div.pm-text', null, x.matcherItemId === it.id ? x.text : x.competitorText),
+      x.policy.claim ? h('div.pm-claim', null, x.policy.claim) : null,
+      h('ul.pm-checks', null, ...[...x.caveats, ...x.policy.conditions].map((c) => h('li', null, c))),
+      h('div.pm-source', null,
+        x.policy.source ? h('a', { href: x.policy.source, target: '_blank', rel: 'noopener noreferrer' }, `${x.policy.store} policy page`) : `${x.policy.store} policy`,
+        ` (read ${readDate(x.policy.checked)}). A hint, not a promise: the store decides on the day.`),
+    )),
+    policiesHref ? h('a.pm-all', { href: policiesHref, target: policiesHref.startsWith('#') ? null : '_blank', rel: 'noopener' }, 'All stores’ price-match policies') : null,
+  );
+}
+
+export const KIND_LABEL: Record<PolicyKind, string> = {
+  beat: 'Beats', beat_unstated: 'Beats (amount not stated)', match: 'Matches', may_match: 'May match', none: 'No policy found', unknown: 'Couldn’t read',
+};
+export { readDate };

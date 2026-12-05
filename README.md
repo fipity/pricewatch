@@ -55,6 +55,7 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
   - How long it has been at today's price, and when it was last this low.
   - Drop and target alerts say "Lowest in 90 days" or "Lowest since tracking began (12 days)". A period is only claimed once that much has been tracked, so a new listing never says "lowest in a year".
   - Shown on the history page and in each listing's details in the popup. `GET /api/items/:id/stats` returns them.
+- **Price-match hints:** "JB Hi-Fi has it for $399: Officeworks beats that by 5%, about $379.05", on the product, the store's listing and in drop and target alerts, when a store you track the product at has a price-match or price-beat policy and another store is cheaper. Hints, not promises: see [Price-match hints](#price-match-hints).
 
 - **Nightly backups** of the database into `./backups`, the newest 14 kept (see [Backups](#backups)).
 - **Phone app:** the dashboard installs to your home screen from the Tailscale address (see [Web dashboard](#5-web-dashboard)).
@@ -188,6 +189,31 @@ When a tab finishes loading the page of a listing you track, the extension reads
 - What you saw when you added it is the starting price.
 
 Any listing can be switched to browse-only, or back, in its settings: **Only update when I visit (no server checks)**. Their pages are read by the generic reader (JSON-LD, microdata, meta tags), which hasn't been tried on these stores from the server, because they block it. If one reads wrong, the popup says so when you track it.
+
+### Price-match hints
+
+Some stores match or beat a competitor's lower price. When you track a product at one of them and another store you track it at is cheaper, pricewatch says so: on the product card ("JB Hi-Fi has it for $399: Officeworks beats that by 5%, about $379.05"), in the store's listing (with how to claim it, the conditions and a link to the store's policy page), on the cheaper listing ("Officeworks beats this by 5%: show them $399 at JB Hi-Fi"), and as one extra line in drop and target alerts. A hint never sends an alert by itself. The dashboard's **Price-match policies** page (footer link, `#/price-match`; `GET /api/price-match`) lists every store's policy.
+
+| Store | Policy (read 5 Dec 2026 from the store's own page) |
+|---|---|
+| Officeworks | Beats by 5%. In store or 1300 633 423, not online. Australian retailers and AU websites with local stock; not marketplace sellers it can't verify, or prices not open to the public. |
+| Bunnings | Beats by 10% (with GST and delivery). In store, or online chat. Not for Bunnings Marketplace items. |
+| Anaconda | Beats by 10%. In store, before buying. The competitor needs an Australian retail store; not marketplaces, warehouses or clearance. |
+| Supercheap Auto | Says it beats; the page doesn't say by how much, so hints say "under $X". |
+| BCF, Rebel | Match. Australian businesses with an ABN; not marketplace sellers. |
+| Myer | *May* match, in person at a store, before buying. The competitor needs an Australian store; not online-only shops, memberships or warehouses. |
+| Appliances Online | Matches Australian retailers' prices advertised in the last 14 days, by phone or chat. Not agency brands (Miele, ASKO, Liebherr, Weber and others). |
+| Umart | Matches select Australian retailers; not Amazon, eBay or other marketplaces. |
+
+No hints from: Scorptec (no official policy), The Good Guys (no match policy; its 30-day guarantee is store credit with Gold Service Extras), Big W (its Black Friday 2026 promise was a one-off), PLE, Centre Com, Mwave, Target, Costco, Amazon AU and Kmart (no policy on their pages), and JB Hi-Fi, Harvey Norman and Bing Lee (their policy pages couldn't be read from the server, or weren't found). Every store can still be the cheaper store a hint names.
+
+A hint needs:
+- the cheaper listing **in stock** (unknown isn't enough), with a price read in the last 3 days (a visit counts, for browse-only stores);
+- your listing at the matching store priced and not out of stock;
+- **the same model**: a different barcode or model number, or titles naming two models of one family (WH-1000XM5 vs WH-1000XM6), means no hint. With nothing to compare, the hint says "check it's the same model";
+- the store's own rules: physical store, marketplace, membership, named exclusions and brands. Where pricewatch can't tell (is this Amazon listing sold by Amazon itself?), the hint says what to check.
+
+**Hints, not promises.** Policies change and each store decides on the day. pricewatch can't see clearance, bundles, delivery costs or who the marketplace seller is. The policies live in `server/src/pricematch.ts` with the page and the date they were read; after 6 months, hints say the reading is old. To update one, read the store's page again and change its entry and date.
 
 ### Extension updates
 

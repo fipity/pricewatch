@@ -169,6 +169,9 @@ const MIGRATIONS: string[] = [
    ALTER TABLE items ADD COLUMN last_seen_at TEXT;
    DROP INDEX items_due;
    CREATE INDEX items_due ON items(next_check_at) WHERE paused = 0 AND browse_only = 0;`,
+  // 6: sold by a marketplace seller rather than the store (1), by the store (0),
+  // or not known (NULL). Price-match policies leave marketplace items out.
+  `ALTER TABLE items ADD COLUMN marketplace INTEGER;`,
 ];
 
 export function openDb(path: string): DB {

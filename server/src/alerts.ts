@@ -4,6 +4,7 @@ import type { Config } from './config.ts';
 import { lastReadAt, type ItemRow, type Repo } from './repo.ts';
 import type { CheckEvent } from './record.ts';
 import { priceStats } from './stats.ts';
+import { alertHint, hintsFor } from './pricematch.ts';
 
 export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'broken' | 'found' | 'unwell' | 'recovered' | 'backup_failed' | 'test';
 
@@ -20,6 +21,7 @@ export interface Alert {
 }
 
 const PRIORITY_NUM = { default: 3, high: 4 } as const;
+const PRICE_KINDS: AlertKind[] = ['drop', 'big_drop', 'target'];
 /** Readings while browsing don't repeat an alert from this long ago or less. */
 export const REPEAT_WINDOW_MS = 7 * 86_400_000;
 const money = (c: number) => formatCents(c);
@@ -174,6 +176,12 @@ export class Alerter {
     const decided = decideAlerts(ev, this.cfg, { note });
     const { refCents, targetAlerted } = decided;
     let alerts = decided.alerts;
+    // A price-match hint goes on drop and target alerts as one more line: it
+    // never makes or stops an alert, and the dedupe key stays the same.
+    if (alerts.some((a) => PRICE_KINDS.includes(a.kind))) {
+      const hint = alertHint(ev.item.id, hintsFor(this.repo.itemsInGroup(ev.item.group_id), new Date(lastReadAt(ev.item) ?? Date.now())));
+      if (hint) alerts = alerts.map((a) => (PRICE_KINDS.includes(a.kind) ? { ...a, message: `${a.message}\n${hint}` } : a));
+    }
     // Held, not sent: broken_alerted stays 0, so the listing's next failed check
     // alerts if it's still failing once pricewatch is well again.
     if (alerts.some((a) => a.kind === 'broken') && await this.holdBroken().catch(() => false)) {

@@ -7,8 +7,8 @@ import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
-import { browseBadge, clickable, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
-import type { BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Suggestion } from '../../extension/src/lib/types.ts';
+import { browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
+import type { BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
 const app = document.getElementById('app')!;
@@ -38,7 +38,7 @@ function shell(...content: (Node | null)[]) {
       h('button.link.signout', { onclick: () => { clearKey(); void start(); } }, 'Sign out'),
     ),
     ...[healthBanner(), ...content].filter((c): c is Node => c !== null),
-    h('footer.foot', null, version ? `pricewatch ${version}` : ''),
+    h('footer.foot', null, version ? `pricewatch ${version} · ` : '', h('a', { href: '#/price-match' }, 'Price-match policies')),
   );
 }
 
@@ -125,6 +125,7 @@ function productCard(g: Group, its: Item[]) {
           its.length > 1 ? h('span.muted', null, `· ${its.length} stores`) : null,
           h('button.link.edit-product', { 'aria-expanded': String(openGroupId === g.id), onclick: () => { openGroupId = openGroupId === g.id ? null : g.id; renderList(); } }, openGroupId === g.id ? 'Close' : 'Edit product'),
           findLink(g)),
+        hintSummary(g),
       ),
       h('a.spark-link', { href: historyHref(g.id, cheapest.id), title: 'Price history', 'aria-label': `Price history for ${g.name}` }, sparkline(cheapest.spark ?? [], { days: SPARK_DAYS, width: 120, height: 34 })),
     ),
@@ -207,6 +208,7 @@ function details(it: Item, g: Group, groupSize: number) {
       h('label.wide', { title: 'For stores that block the server: the extension reads the page when you open it in Brave.' }, browseOnly, 'Only update when I visit (no server checks)'),
     ),
     it.stats?.summary ? h('div.stats', null, it.stats.note ? h('strong', null, `${it.stats.note}. `) : null, it.stats.summary) : null,
+    hintBlock(it, g, '#/price-match'),
     h('div.when', null, `${it.title} · ${whenText(it)}`),
     h('div.actions', null,
       checkBtn,
@@ -610,6 +612,39 @@ function storeLine(s: FindStore) {
 
 // ---------- alerts ----------
 
+// ---------- price-match policies ----------
+
+const offerLabel = (p: Policy) => (p.kind === 'beat' ? `Beats by ${p.pct}%` : KIND_LABEL[p.kind]);
+const OFFERS = ['beat', 'beat_unstated', 'match', 'may_match'];
+
+/** What each store says it does, where that was read and when: the facts behind the hints. */
+async function renderPolicies() {
+  shell(h('p.muted.loading', null, 'Loading…'));
+  let data;
+  try { data = await api.policies(); } catch (e) { handle(e); return; }
+  if (route() !== 'price-match') return;
+  const offering = data.policies.filter((p) => OFFERS.includes(p.kind));
+  const rest = data.policies.filter((p) => !OFFERS.includes(p.kind));
+  const card = (p: Policy) => h('li.policy', { dataset: { store: p.domain } },
+    h('div.policy-head', null, h('strong', null, p.store), h(`span.badge.pm-kind.${p.kind}`, null, offerLabel(p))),
+    h('p', null, p.summary),
+    p.claim ? h('p', null, h('strong', null, 'How: '), p.claim) : null,
+    p.conditions?.length ? h('ul', null, ...p.conditions.map((c) => h('li', null, c))) : null,
+    h('p.muted', null,
+      p.source ? h('a', { href: p.source, target: '_blank', rel: 'noopener noreferrer' }, OFFERS.includes(p.kind) ? 'Policy page' : 'Page checked') : 'No page',
+      ` · read ${readDate(p.checked)}${p.pageDated ? ` · the page says “last updated ${p.pageDated}”` : ''}`));
+  shell(
+    h('h1', null, 'Price-match policies'),
+    h('p', null, `When a product you track at one of these stores is cheaper at another, in stock and read in the last ${data.freshDays} days, pricewatch shows a hint: on the store’s listing, on the product, and in drop and target alerts. Each policy below was read from the store’s own page on the date shown.`),
+    notice('warn', h('strong', null, 'Hints, not promises. '), 'Stores change these policies and decide each claim on the day: they check the model number, stock, delivery cost and their exclusions. pricewatch can’t see clearance, bundles or who the marketplace seller is.'),
+    h('h2', null, 'Stores that match or beat'),
+    h('ul.policies', null, ...offering.map(card)),
+    h('h2', null, 'No hints from these'),
+    h('p.muted', null, 'They’re still compared as the cheaper store: a hint can name them as the price to show.'),
+    h('ul.policies', null, ...rest.map(card)),
+  );
+}
+
 async function renderAlerts() {
   shell(h('p.muted', null, 'Loading…'));
   try {
@@ -689,6 +724,7 @@ function show() {
   if (r === 'add') renderAdd(new URLSearchParams(location.hash.split('?')[1] ?? '').get('url') ?? '');
   else if (r === 'alerts') void renderAlerts();
   else if (r === 'compare') renderCompare();
+  else if (r === 'price-match') void renderPolicies();
   else { renderList(); if (openItemId) document.querySelector(`li.listing[data-item="${openItemId}"]`)?.scrollIntoView({ block: 'center' }); }
 }
 

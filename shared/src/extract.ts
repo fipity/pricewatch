@@ -8,7 +8,7 @@ import type { ExtractResult, Field, Partial_, ProductData } from './types.ts';
 
 export const VERSION = '2';
 
-const FIELDS: Field[] = ['title', 'priceCents', 'wasPriceCents', 'currency', 'stock', 'imageUrl', 'canonicalUrl', 'gtin', 'mpn', 'brand', 'sku'];
+const FIELDS: Field[] = ['title', 'priceCents', 'wasPriceCents', 'currency', 'stock', 'imageUrl', 'canonicalUrl', 'gtin', 'mpn', 'brand', 'sku', 'marketplace'];
 
 /**
  * Read a product from a page. Order: the site extractor for the URL (if any),

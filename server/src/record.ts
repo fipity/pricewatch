@@ -73,10 +73,12 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
           title = CASE WHEN title = '' THEN COALESCE(?, title) ELSE title END,
           store = CASE WHEN ? IS NOT NULL AND store IN (domain, 'www.' || domain) THEN ? ELSE store END,
           image_url = COALESCE(image_url, ?), gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?), sku = COALESCE(sku, ?), brand = COALESCE(brand, ?),
+          marketplace = COALESCE(?, marketplace),
           last_status = 'ok', last_error = NULL, last_checked_at = ?, last_ok_at = ?, baseline_at = COALESCE(baseline_at, ?),
           retry_attempt = 0, fail_streak = 0, broken_alerted = 0, next_check_at = ?
         WHERE id = ?`).run(
         price, p.wasPriceCents ?? null, stock, p.title ?? null, siteStore, siteStore, p.imageUrl ?? null, p.gtin ?? null, p.mpn ?? null, p.sku ?? null, p.brand ?? null,
+        p.marketplace === undefined ? null : p.marketplace ? 1 : 0,
         at, at, at, nextCheckAt(cfg, now), itemId);
     } else {
       const error = outcome.error ?? outcome.result?.error ?? status;

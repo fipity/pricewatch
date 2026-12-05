@@ -13,6 +13,7 @@ import { recordCheck, recordObservation } from './record.ts';
 import type { CheckOutcome } from './checker/types.ts';
 import { suggestGroups } from './match.ts';
 import { priceStats, statsLine } from './stats.ts';
+import { hintsFor, policiesOut } from './pricematch.ts';
 import { normaliseUrl } from './urls.ts';
 import type { Finder } from './finder.ts';
 import type { Watchdog } from './watchdog.ts';
@@ -121,11 +122,12 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   }));
   const statsOut = (r: ItemRow) => { const s = priceStats(repo.history(r.id), lastReadAt(r)); return { ...s, summary: statsLine(s) }; };
   const groupOut = (g: { id: number; name: string; gtin: string | null; mpn: string | null }) => {
-    const items = repo.itemsInGroup(g.id).map(pub);
+    const rows = repo.itemsInGroup(g.id);
+    const items = rows.map(pub);
     const priced = items.filter((i) => i.priceCents !== null);
     const pool = priced.filter((i) => i.stock !== 'out_of_stock');
     const cheapest = (pool.length ? pool : priced).sort((a, b) => a.priceCents! - b.priceCents!)[0];
-    return { id: g.id, name: g.name, gtin: g.gtin, mpn: g.mpn, items, cheapestItemId: cheapest?.id ?? null, lastFind: getFinder?.().lastFor(g.id) ?? null };
+    return { id: g.id, name: g.name, gtin: g.gtin, mpn: g.mpn, items, cheapestItemId: cheapest?.id ?? null, priceMatch: hintsFor(rows), lastFind: getFinder?.().lastFor(g.id) ?? null };
   };
   const mustFinder = () => { const f = getFinder?.(); if (!f) throw new HttpError(503, 'finding at other stores is not available'); return f; };
   const mustFind = (id: number) => { const f = mustFinder().get(id); if (!f) throw new HttpError(404, 'find not found'); return f; };
@@ -146,6 +148,9 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     const origin = cfg.PUBLIC_URL?.replace(/\/+$/, '') ?? `${(req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0] ?? req.protocol}://${req.headers.host}`;
     return reply.type('text/plain; charset=utf-8').send(readFileSync(extFile('install.sh'), 'utf8').replaceAll('@PRICEWATCH_URL@', origin));
   });
+
+  /** The stores' price-match policies behind the hints, with where and when they were read. */
+  app.get('/api/price-match', async () => policiesOut());
 
   app.get('/api/health', { logLevel: 'warn' }, async () => ({ ok: true, version: VERSION }));
 

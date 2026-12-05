@@ -14,13 +14,44 @@ export interface Item {
   browseOnly: boolean;
   /** The last time the extension read the page while you were on it. */
   lastSeenAt: string | null;
+  /** Sold by a marketplace seller (true), by the store (false), or not known (null). */
+  marketplace?: boolean | null;
   /** Sale-pattern stats, when requested with ?stats=1 (and on history series). */
   stats?: ItemStats;
   /** [time, cents | null (out of stock)] when requested with ?spark= */
   spark?: [string, number | null][];
 }
 
-export interface Group { id: number; name: string; gtin: string | null; mpn: string | null; items: Item[]; cheapestItemId: number | null; lastFind?: LastFind | null }
+export interface Group {
+  id: number; name: string; gtin: string | null; mpn: string | null; items: Item[]; cheapestItemId: number | null; lastFind?: LastFind | null;
+  /** Price-match hints between this product's listings, best first. */
+  priceMatch?: PriceMatchHint[];
+}
+
+// ---- price-match hints (GET /api/groups, GET /api/price-match) ----
+export type PolicyKind = 'beat' | 'beat_unstated' | 'match' | 'may_match' | 'none' | 'unknown';
+export interface PriceMatchHint {
+  matcherItemId: number; matcherStore: string; matcherPriceCents: number;
+  competitorItemId: number; competitorStore: string; competitorPriceCents: number;
+  kind: 'beat' | 'beat_unstated' | 'match' | 'may_match'; pct: number | null;
+  /** What you'd pay at the matcher. */
+  resultCents: number;
+  identity: 'confirmed' | 'unconfirmed';
+  caveats: string[];
+  competitorReadAt: string; competitorBrowseOnly: boolean;
+  policy: { store: string; source: string | null; checked: string; claim: string | null; conditions: string[] };
+  /** On the matcher's listing. */
+  text: string;
+  /** On the cheaper listing. */
+  competitorText: string;
+}
+export interface Policy {
+  domain: string; store: string; kind: PolicyKind; pct?: number; source: string | null; checked: string; pageDated?: string;
+  summary: string; claim?: string; conditions?: string[];
+  rules: { physicalStore?: boolean; noMarketplace?: boolean; noMembersOnly?: boolean; excludes?: string[] };
+  excludedBrands?: string[]; ownMarketplaceExcluded?: string;
+}
+export interface Policies { checked: string; freshDays: number; policies: Policy[] }
 
 // ---- find at other stores ----
 export type FindStatus = 'queued' | 'running' | 'done' | 'cancelled';

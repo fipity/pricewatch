@@ -255,6 +255,26 @@ describe('sale patterns in the popup', () => {
   });
 });
 
+describe('price-match hints in the popup', () => {
+  test('the product card and the store that would beat it say so, with how to claim it', async () => {
+    const ok = (priceCents: number): CheckOutcome => ({ status: 'ok', durationMs: 1, result: { ok: true, extractor: 'x', store: 'x', version: '1', sources: {}, product: { priceCents, stock: 'in_stock' } } });
+    const ow = repo.createItem({ url: 'https://www.officeworks.com.au/shop/officeworks/p/sony-wh1000xm6', store: 'Officeworks', domain: 'officeworks.com.au', title: 'Sony WH-1000XM6', gtin: '4548736162624' });
+    const jb = repo.createItem({ url: 'https://www.jbhifi.com.au/products/sony-wh-1000xm6', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Sony WH-1000XM6', gtin: '4548736162624', groupId: ow.group_id });
+    recordCheck(repo, cfg, ow.id, ok(41800), 'schedule', new Date(), new Date());
+    recordCheck(repo, cfg, jb.id, ok(39900), 'schedule', new Date(), new Date());
+    const popup = await popupFor('https://news.example.com/2026/budget');
+    const card = popup.locator(`li.group[data-group="${ow.group_id}"]`);
+    expect(await card.locator('.group-head .pm-summary').textContent()).toBe('JB Hi-Fi has it for $399: Officeworks beats that by 5%, about $379.05');
+    await card.locator(`.store-row[data-item="${ow.id}"] .store-line`).click();
+    const pm = popup.locator('.details .pm');
+    expect(await pm.locator('.pm-claim').textContent()).toMatch(/^In an Officeworks store or by phone on 1300 633 423/);
+    expect(await pm.locator('.pm-all').getAttribute('href')).toMatch(/\/#\/price-match$/);
+    await popup.screenshot({ path: `${SHOTS}/popup-price-match.png` });
+    repo.deleteItem(ow.id); repo.deleteItem(jb.id);
+    await popup.close();
+  });
+});
+
 describe('history chart', () => {
   test('three stores, gaps, legend toggle, tooltip and summary; light and dark', async () => {
     const day = (n: number) => new Date(Date.now() - n * 86_400_000);

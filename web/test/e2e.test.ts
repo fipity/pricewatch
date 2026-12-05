@@ -431,4 +431,38 @@ describe('web dashboard', () => {
     noErrors(page);
     await ctx.close();
   });
+  test('phone: price-match hint on the product and the listing, and the policies page', async () => {
+    const mk = (url: string, store: string, groupId?: number) => repo.createItem({ url, store, domain: new URL(url).hostname.replace(/^www\./, ''), title: 'Sony WH-1000XM6 Wireless Headphones', gtin: '4548736162624', groupId });
+    const ow = mk('https://www.officeworks.com.au/shop/officeworks/p/sony-wh1000xm6', 'Officeworks');
+    const jb = mk('https://www.jbhifi.com.au/products/sony-wh-1000xm6', 'JB Hi-Fi', ow.group_id);
+    const now = new Date();
+    recordCheck(repo, cfg, ow.id, ok(41800), 'schedule', now, now);
+    recordCheck(repo, cfg, jb.id, ok(39900), 'schedule', now, now);
+
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    const card = page.locator('li.product', { hasText: 'WH-1000XM6' });
+    expect(await card.locator('.pm-summary').textContent()).toBe('JB Hi-Fi has it for $399: Officeworks beats that by 5%, about $379.05');
+    await card.locator(`li.listing[data-item="${ow.id}"] .listing-row`).click();
+    const pm = page.locator('li.listing.open .pm');
+    expect(await pm.locator('.pm-text').textContent()).toBe('JB Hi-Fi has it for $399: Officeworks beats that by 5%, about $379.05');
+    expect(await pm.locator('.pm-claim').textContent()).toMatch(/1300 633 423/);
+    expect(await pm.locator('.pm-source a').getAttribute('href')).toBe('https://www.officeworks.com.au/information/policies/price-beat-guarantee');
+    await pm.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/web-price-match-hint.png`, fullPage: true });
+    // The cheaper listing says it the other way round.
+    await card.locator(`li.listing[data-item="${jb.id}"] .listing-row`).click();
+    expect(await page.textContent('li.listing.open .pm-text')).toBe('Officeworks beats this by 5%: show them $399 at JB Hi-Fi, about $379.05');
+
+    await page.click('li.listing.open .pm-all');
+    await page.waitForSelector('ul.policies li.policy');
+    expect(await page.textContent('li.policy[data-store="officeworks.com.au"] .policy-head')).toBe('OfficeworksBeats by 5%');
+    expect(await page.textContent('li.policy[data-store="jbhifi.com.au"] .policy-head')).toBe('JB Hi-FiCouldn’t read');
+    expect(await page.textContent('li.policy[data-store="officeworks.com.au"]')).toContain('read 5 Dec 2026');
+    await page.screenshot({ path: `${SHOTS}/web-price-match-policies.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    noErrors(page);
+    await ctx.close();
+  });
 });

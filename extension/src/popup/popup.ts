@@ -7,7 +7,7 @@ import { readTab, type PageProduct } from '../lib/page.ts';
 import { getSettings } from '../lib/settings.ts';
 import { serverBuild, serverNotices } from '../lib/updates.ts';
 import { sparkline } from '../lib/sparkline.ts';
-import { browseBadge, clickable, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
+import { browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
 import { allowStores, browseUpdatesOn, canRead, observeTab } from '../lib/browsing.ts';
 import { browseOnlyStore, domainOf, sameListing } from '../../../shared/src/urls.ts';
 import type { Group, Item, Suggestion } from '../lib/types.ts';
@@ -23,6 +23,8 @@ let openGroupId: number | null = null;
 let defaultThreshold = 10;
 let openItemId: number | null = null;
 let tab: chrome.tabs.Tab | undefined;
+/** The dashboard's address, for links to it (set on load). */
+let serverUrl: string | null = null;
 
 const countEl = h('span.count');
 const trackBox = h('div.track');
@@ -81,6 +83,7 @@ async function load() {
     items = list_;
     groups = groups_;
     if (status?.config) defaultThreshold = status.config.defaultDropThreshold ?? 10;
+    serverUrl = settings.serverUrl;
     notices.replaceChildren(...serverNotices(status, build, settings.serverUrl, (hash) => void chrome.tabs.create({ url: settings.serverUrl + '/' + hash })));
     banner.replaceChildren();
     renderList();
@@ -283,6 +286,7 @@ function groupEl(g: Group, its: Item[]): HTMLLIElement {
         cheapest?.priceCents != null ? h('span', null, 'from ', h('span.price', null, money(cheapest.priceCents, cheapest.currency)), ` at ${cheapest.store}`) : h('span.price', null, 'Checking…'),
         h('span.store', null, `· ${its.length} stores`),
       ),
+      hintSummary(g),
     ),
     cheapest ? sparkBtn(g.name, cheapest, g.id) : h('span'),
   );
@@ -302,7 +306,7 @@ function groupEl(g: Group, its: Item[]): HTMLLIElement {
         isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
         problemLine(it),
       ),
-      sopen ? details(it, its.length) : null);
+      sopen ? details(it, its.length, g) : null);
   }));
   return h('li.item.group', { dataset: { group: String(g.id) } }, head, open ? groupDetails(g) : null, stores);
 }
@@ -357,7 +361,7 @@ function openHistory(groupId: number, itemId?: number) {
 }
 
 /** Listing settings and actions. `groupSize` > 1: it shares a product with other stores. */
-function details(it: Item, groupSize: number): HTMLElement {
+function details(it: Item, groupSize: number, g?: Group): HTMLElement {
   const msg = h('div', { role: 'status', 'aria-live': 'polite' });
   const save = async (body: object) => {
     try { const u = await api.updateItem(it.id, body); items = items.map((x) => (x.id === u.id ? { ...u, spark: x.spark, stats: x.stats } : x)); }
@@ -416,6 +420,7 @@ function details(it: Item, groupSize: number): HTMLElement {
       h('label.wide', null, browseOnly, 'Only update when I visit (no server checks)'),
     ),
     it.stats?.summary ? h('div.stats', null, it.stats.note ? h('strong', null, `${it.stats.note}. `) : null, it.stats.summary) : null,
+    g ? hintBlock(it, g, serverUrl ? `${serverUrl}/#/price-match` : null) : null,
     h('div.when', null, whenText(it)),
     allow,
     h('div.actions', null,

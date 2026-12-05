@@ -373,3 +373,21 @@ describe('health and backups on the API', () => {
     expect((await app.inject({ method: 'POST', url: '/api/backups', headers: auth })).statusCode).toBe(503);
   });
 });
+
+describe('price-match hints', () => {
+  test('policies are listed with their source and date; a product lists its hints', async () => {
+    const pol = (await app.inject({ url: '/api/price-match', headers: auth })).json();
+    expect(pol.checked).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(pol.policies.find((p: any) => p.store === 'Officeworks')).toMatchObject({ kind: 'beat', pct: 5, source: expect.stringMatching(/^https:\/\/www\.officeworks\.com\.au\//) });
+    expect((await app.inject('/api/price-match')).statusCode).toBe(401);
+
+    const ow = repo.createItem({ url: 'https://www.officeworks.com.au/shop/x', store: 'Officeworks', domain: 'officeworks.com.au', title: 'Google TV Streamer 4K', gtin: '810037291247' });
+    const j = repo.createItem({ url: 'https://www.jbhifi.com.au/products/x', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Google TV Streamer 4K', gtin: '810037291247', groupId: ow.group_id });
+    const now = new Date();
+    recordCheck(repo, cfg, ow.id, ok({ priceCents: 15900 }), 'schedule', now, now);
+    recordCheck(repo, cfg, j.id, ok({ priceCents: 14900 }), 'schedule', now, now);
+    const g = (await app.inject({ url: `/api/groups/${ow.group_id}`, headers: auth })).json().group;
+    expect(g.priceMatch).toHaveLength(1);
+    expect(g.priceMatch[0]).toMatchObject({ matcherItemId: ow.id, competitorItemId: j.id, resultCents: 14155, text: 'JB Hi-Fi has it for $149: Officeworks beats that by 5%, about $141.55' });
+  });
+});

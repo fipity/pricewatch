@@ -38,6 +38,11 @@ export const bunnings: Extractor = {
     const button = [...doc.querySelectorAll('button')]
       .filter((b) => /add to cart|add to trolley|unavailable|out of stock|sold out/i.test(clean(b.textContent)) && !inOtherCard(b))
       .map((b) => clean(b.textContent))[0];
-    return { isProduct: true, stock: stockFromText(button) };
+    // Bunnings Marketplace items (other sellers, online only) have a fulfilment
+    // card titled "Marketplace | Online only". Bunnings' own items have no such
+    // card, which can't be told apart from a redesign: not known.
+    const card = doc.querySelector('[data-locator="fulfilment-info-card-title"]');
+    const marketplace = card ? /^marketplace\b/i.test(clean(card.textContent)) : undefined;
+    return { isProduct: true, stock: stockFromText(button), marketplace };
   },
 };

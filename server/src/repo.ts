@@ -11,6 +11,8 @@ export interface ItemRow {
   baseline_at: string | null; alert_ref_cents: number | null;
   next_check_at: string; retry_attempt: number; fail_streak: number; broken_alerted: number; paused: number; created_at: string;
   browse_only: number; last_seen_at: string | null;
+  /** 1 = a marketplace seller's item, 0 = the store's own, null = not known. */
+  marketplace: number | null;
 }
 export interface GroupRow { id: number; name: string; gtin: string | null; mpn: string | null; created_at: string }
 export interface HistoryRow { id: number; item_id: number; observed_at: string; price_cents: number | null; was_price_cents: number | null; stock: Stock; source: string }
@@ -44,6 +46,7 @@ export const itemPublic = (r: ItemRow, defaultThreshold: number) => ({
   lastStatus: r.last_status, lastError: r.last_error, lastCheckedAt: r.last_checked_at, lastOkAt: r.last_ok_at,
   nextCheckAt: r.next_check_at, failStreak: r.fail_streak, paused: !!r.paused, createdAt: r.created_at,
   browseOnly: !!r.browse_only, lastSeenAt: r.last_seen_at,
+  marketplace: r.marketplace === null ? null : !!r.marketplace,
 });
 export type ItemPublic = ReturnType<typeof itemPublic>;
 

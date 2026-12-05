@@ -769,3 +769,77 @@ link is read and
 alerted, not again within 10 minutes, untracked pages ignored, Options
 listing; tracking a Kogan page is browse-only; no store permission: nothing
 read). 245 shared, 165 server, 13 extension, 8 web.
+
+## Phase 17: price-match hints (done 2026-12-05)
+
+**Research (2026-12-05).** Each store's own policy page was loaded in the
+server's browser (honest profile, like the checks) and read in full; third-party
+guides were used only to find the pages.
+- Offer hints: Officeworks (beats 5%, page "last updated Sep 2026"), Bunnings
+  (beats 10%), Anaconda (beats 10%, in store only), Supercheap Auto (says it
+  beats, no amount on the page: hints say "under $X", never a made-up %), BCF
+  and Rebel (match, ABN, no marketplace), Myer ("may" match, in person, needs
+  a competitor with Australian stores), Appliances Online (match, 14 days,
+  agency brands listed on the page), Umart (match, names Amazon and eBay as
+  excluded).
+- No policy on their own pages: Scorptec (help centre: "no official price
+  matching policy"), The Good Guys (only the 30-day guarantee: store credit,
+  Gold Service Extras), Big W (the Woolworths newsroom called its Black
+  Friday 2026 promise its first ever), PLE, Centre Com, Mwave, Target, Costco
+  (FAQ and terms pages), Amazon AU, Kmart (/pricematch now opens the home page).
+- Couldn't read: JB Hi-Fi (no policy page anywhere on its site: help pages
+  and the Shopify sitemap searched; widely reported to match, so it may be
+  worth a re-read if JB publishes one), Harvey Norman and Bing Lee (block the
+  server and WebFetch; their policy pages exist). Kogan, Dick Smith, eBay,
+  Catch not checked.
+- Raw page texts and the probe script: ~/.cache/pricewatch-research
+  (probe.mjs, out/*.txt). Not in the repo (they carry an IP-guessed suburb).
+
+**Built.**
+- server/src/pricematch.ts: POLICIES (kind, %, source, date read, summary, how
+  to claim, conditions, competitor rules, excluded brands), TRAITS per store
+  (physical stores, marketplace all/some, members only), `identity()` and
+  `hintsFor()`. A hint needs the cheaper listing in stock (exactly), read in
+  the last 3 days (visits count), the matcher's listing priced and not out of
+  stock, the same model, and the policy's rules. Caveats say what pricewatch
+  couldn't check (same model, "if Amazon AU sells it itself", Bunnings
+  Marketplace, a browse-only price's age, a policy read over 6 months ago).
+- `identity()`: barcodes decide; else a model number (MPN or a letters+digits
+  title token, store suffixes allowed) confirms; two model numbers that
+  differ, or titles naming two models of one family (shared start of 4+
+  characters, then different: WH1000XM5/WH1000XM6), are a conflict: no hint.
+- GET /api/groups: `priceMatch` (best first). GET /api/price-match: the table.
+- Alerts: drop, big drop and target alerts get one more line (as the cheaper
+  listing first, else as the matcher). Message only: dedupe keys and which
+  alerts are sent don't change. Freshness is judged at the reading's time.
+- Bunnings Marketplace: ProductData.marketplace, set by the Bunnings reader
+  from the "Marketplace | Online only" fulfilment card (own items have no
+  card: not known, so their hint keeps the caveat). Migration 6
+  `items.marketplace` (1/0/NULL). A marketplace listing never beats, and isn't
+  a competitor where the policy leaves marketplace sellers out.
+- Popup: best hint under the product name; the store's details show the hint,
+  how to claim, conditions, caveats, the policy page and the date read, and a
+  link to the dashboard's list. Dashboard: the same, plus `#/price-match`
+  (footer link). Extension 0.4.0.
+
+**Found on the way.**
+- The live "Sony WH-1000XM6" product holds two Myer listings (18, 19) that
+  are WH-1000XM5 pages (no barcode or model number on Myer's pages, so
+  nothing vetoed them). Hints skip them; the user should Separate them.
+- The Bunnings Sony listing is a Marketplace item (online only): it would have
+  produced the only live hint ("Bunnings beats Officeworks by 10%"), which
+  Bunnings' policy excludes. Hence the marketplace flag.
+- formatCents writes whole dollars without cents ("$399").
+
+**Live (2026-12-05).** DB backed up (backups/pricewatch-20261205-214405.db),
+migration 6 applied, listing 21 re-checked (marketplace = 1). No hint fires on
+the live data right now, correctly: Officeworks ($418) is the only XM6
+listing at a store with a policy, and no in-stock XM6 listing is cheaper
+(the $389.95 Myer listings are XM5s; Bunnings is a Marketplace item).
+
+**Tests.** server/test/pricematch.test.ts (policy table shape, every known
+store has a policy and traits, identity, every hint rule, marketplace, alerts
+carry the line without changing what's sent), api test for the endpoints,
+Bunnings marketplace fixture, popup and dashboard e2e (hint texts, claim,
+policy link, policies page; screenshots in .shots). 247 shared, 191 server,
+14 extension, 9 web.

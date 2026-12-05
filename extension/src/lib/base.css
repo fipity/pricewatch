@@ -74,3 +74,18 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .notice button { background: var(--surface-1); }
 s.was { color: var(--text-secondary); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* price-match hints (popup and dashboard) */
+.pm-summary { font-size: 12px; color: var(--good); margin-top: 2px; }
+.pm { display: grid; gap: 8px; font-size: 12px; border-left: 3px solid var(--good); padding: 4px 0 4px 8px; }
+.pm-hint { display: grid; gap: 2px; }
+.pm-text { font-weight: 600; color: var(--good); }
+.pm-checks { margin: 0; padding-left: 16px; color: var(--text-secondary); }
+.pm-source, .pm-all { color: var(--text-secondary); }
+.badge.pm-kind.beat, .badge.pm-kind.beat_unstated, .badge.pm-kind.match, .badge.pm-kind.may_match { background: var(--good-bg); color: var(--good); }
+.badge.pm-kind.none { background: var(--surface-3); color: var(--text-secondary); }
+.policies { list-style: none; padding: 0; display: grid; gap: 10px; }
+.policy { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+.policy p { margin: 4px 0; }
+.policy ul { margin: 4px 0; padding-left: 18px; }
+.policy-head { display: flex; gap: 8px; align-items: center; }

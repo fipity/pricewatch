@@ -14,6 +14,11 @@ export interface ProductData {
   mpn?: string;
   brand?: string;
   sku?: string;
+  /**
+   * Sold by a marketplace seller, not the store itself (only where the page says
+   * so, e.g. Bunnings Marketplace). Store price-match policies leave these out.
+   */
+  marketplace?: boolean;
 }
 
 export type Field = Exclude<keyof ProductData, 'stock'> | 'stock';

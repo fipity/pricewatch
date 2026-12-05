@@ -74,6 +74,14 @@ describe('stock comes from the main product, not carousels', () => {
     buttons[0]!.remove();
     expect(extract(doc, url).product.stock).toBe('unknown');
   });
+  test('Bunnings: a Marketplace seller’s item says so; other items are not known', () => {
+    const mp = extractFixture('bunnings-marketplace');
+    expect(mp.product).toMatchObject({ marketplace: true, priceCents: expect.any(Number) });
+    expect(mp.product.title).toMatch(/WH-1000XM6/);
+    // Bunnings' own items have no fulfilment card (checked live 2026-12-05): not known.
+    expect(extractFixture('bunnings-drill').product.marketplace).toBeUndefined();
+    expect(extractFixture('bunnings-bbq').product.marketplace).toBeUndefined();
+  });
   test('The Good Guys: uses the add-to-cart-button test id', () => {
     const r = extractFixture('goodguys-sale');
     expect(r.product.stock).toBe('in_stock');

@@ -1,5 +1,5 @@
 import { getSettings, originPattern } from './settings.ts';
-import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, ServerStatus, StoreSection, Suggestion, BackupStatus } from './types.ts';
+import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, ServerStatus, StoreSection, Suggestion, BackupStatus, Policies } from './types.ts';
 
 export type ApiErrorKind = 'not_configured' | 'no_permission' | 'unreachable' | 'unauthorized' | 'exists' | 'http';
 
@@ -71,6 +71,7 @@ export const api = {
   backupNow: () => call<{ backup: { at: string; file: string; bytes: number }; status: BackupStatus }>('POST', '/api/backups', undefined, { timeoutMs: 60_000 }),
   items: (sparkDays = 60) => call<{ items: Item[] }>('GET', `/api/items?spark=${sparkDays}&stats=1`).then((r) => r.items),
   groups: () => call<{ groups: Group[] }>('GET', '/api/groups').then((r) => r.groups),
+  policies: () => call<Policies>('GET', '/api/price-match'),
   addItem: (body: unknown) => call<{ item: Item }>('POST', '/api/items', body).then((r) => r.item),
   updateItem: (id: number, body: unknown) => call<{ item: Item }>('PATCH', `/api/items/${id}`, body).then((r) => r.item),
   deleteItem: (id: number) => call<void>('DELETE', `/api/items/${id}`),
