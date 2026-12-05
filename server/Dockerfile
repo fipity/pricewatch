@@ -17,6 +17,12 @@ COPY extension/src extension/src
 COPY extension/icon.svg extension/
 COPY web/ web/
 RUN npm run build -w web
+# The extension too, packed for the laptop updater (served at /extension/).
+COPY extension/public extension/public
+COPY extension/*.html extension/vite.config.ts extension/tsconfig.json extension/
+COPY extension/updater extension/updater
+COPY tools/pack-extension.mjs tools/
+RUN npm run build -w extension && node tools/pack-extension.mjs extension/dist extension/pack
 
 FROM mcr.microsoft.com/playwright:v1.64.0-noble
 ENV NODE_ENV=production DB_PATH=/data/pricewatch.db
@@ -29,6 +35,7 @@ COPY web/package.json web/
 RUN npm ci --omit=dev --workspace server --include-workspace-root && npm cache clean --force
 COPY --from=build /app/shared/dist shared/dist
 COPY --from=build /app/web/dist web/dist
+COPY --from=build /app/extension/pack extension/pack
 COPY shared/src shared/src
 COPY server/src server/src
 RUN mkdir -p /data /backups && chown pwuser:pwuser /data /backups

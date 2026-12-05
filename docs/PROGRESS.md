@@ -635,3 +635,61 @@ manifest parse errors none, Chromium's installability verdict (with the
 negative control). 239 shared, 142 server, 8 extension, 8 web.
 
 Round 3 complete.
+
+## Phase 15: extension updates and popup health (done 2026-12-05)
+
+**Built.**
+- Build id: every extension build gets one (`PRICEWATCH_BUILD`, or time +
+  random), baked in as `__BUILD_ID__` (`lib/build.ts`) and written to
+  `dist/build.json` with the version and build time.
+- Background service worker (`src/background/background.ts`, fixed name
+  `background.js`, `alarms` permission): every 15 minutes, and at browser
+  start, re-reads its own `build.json` from disk (unpacked extensions' files
+  are read from disk) and calls `chrome.runtime.reload()` when it isn't the
+  running build. Also answers `{type:'check-build'}` (Options → Updates →
+  Check for an update now).
+- Server: the image builds the extension and packs it
+  (`tools/pack-extension.mjs`: tarball, build.json + sha256 + size, the
+  scripts) into `extension/pack`; served open at `/extension/build.json`,
+  `/extension/pricewatch-extension.tar.gz`,
+  `/extension/pricewatch-extension-update` and `/extension/install.sh` (the
+  server's address filled in: PUBLIC_URL, else the address it was fetched
+  from).
+- Laptop: `extension/updater/install.sh` (no root) installs
+  `~/.local/bin/pricewatch-extension-update` and a systemd user timer
+  (1 min after login, every 15 min), then runs it once. The updater downloads
+  a new build, checks sha256 and the build id, unpacks beside the folder and
+  swaps it in with two renames; nothing left behind.
+- Popup: red "pricewatch is unwell" (watchdog details), yellow "the last
+  backup failed" (with a dashboard button), yellow "this extension is out of
+  date" when the server's build differs and is over an hour old, with the
+  install command and a Copy button. Options: this build, the server's build,
+  the install command, Check for an update now. Manifest 0.2.0.
+
+**Found on the way.**
+- `chrome.runtime.reload()` turned the extension **off** in test Chromium
+  ("can't verify where this extension comes from"), headless or headed,
+  loaded by command line or by CDP `Extensions.loadUnpacked`. The cause:
+  Developer mode off in the test profile. With
+  `extensions.ui.developer_mode: true` in the profile's Preferences (as in
+  Brave, where Load unpacked needs it), reload works. The e2e test uses such
+  a profile; the README says to keep Developer mode on.
+- A test of a reload must ask the background worker what it is running: a
+  newly opened extension page loads the new files from disk anyway.
+- The installer's served-address placeholder also rewrote the `sed` line
+  meant to fill in the updater, leaving the updater pointing at a literal
+  placeholder: the installer now has its own (`@PRICEWATCH_URL@`).
+- `spawnSync` of a script that curls the test server in the same process
+  deadlocks (the event loop is blocked): the test spawns asynchronously.
+
+**Live (2026-12-05).** Deployed; `/extension/build.json` serves build
+`…-0ee5a1`, the installer has the Tailscale address filled in, and the
+served updater, run on the server against the Tailscale address into a
+temporary folder, installed it and then reported up to date. Not yet run on
+the laptop.
+
+**Tests.** `extension-updater.test.ts` (real pack tool, real server, the
+real scripts under sh with systemctl stubbed: install, up to date, swap,
+sha256 refused, unreachable, installer and its timer, PUBLIC_URL), extension
+e2e (popup notices shown and hidden; the worker reloads into a new build put
+on disk). 239 shared, 149 server, 10 extension, 8 web.

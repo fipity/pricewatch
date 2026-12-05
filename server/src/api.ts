@@ -1,5 +1,6 @@
 import { timingSafeEqual, createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
@@ -113,6 +114,23 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   };
   const mustFinder = () => { const f = getFinder?.(); if (!f) throw new HttpError(503, 'finding at other stores is not available'); return f; };
   const mustFind = (id: number) => { const f = mustFinder().get(id); if (!f) throw new HttpError(404, 'find not found'); return f; };
+
+  // ---- the extension, for the laptop updater (open: it's the public repo's code) ----
+  const extFile = (name: string) => { const p = join(cfg.EXTENSION_DIR, name); if (!existsSync(p)) throw new HttpError(404, 'the extension is not built on this server'); return p; };
+  app.get('/extension/build.json', { logLevel: 'warn' }, async (_req, reply) => {
+    reply.header('Cache-Control', 'no-store').type('application/json');
+    return readFileSync(extFile('build.json'), 'utf8');
+  });
+  app.get('/extension/pricewatch-extension.tar.gz', async (_req, reply) => {
+    const p = extFile('pricewatch-extension.tar.gz');
+    return reply.header('Cache-Control', 'no-store').type('application/gzip').send(createReadStream(p));
+  });
+  app.get('/extension/pricewatch-extension-update', async (_req, reply) => reply.type('text/plain; charset=utf-8').send(readFileSync(extFile('pricewatch-extension-update'), 'utf8')));
+  /** The installer, with this server's address filled in (PUBLIC_URL, else the address it was fetched from). */
+  app.get('/extension/install.sh', async (req, reply) => {
+    const origin = cfg.PUBLIC_URL?.replace(/\/+$/, '') ?? `${(req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0] ?? req.protocol}://${req.headers.host}`;
+    return reply.type('text/plain; charset=utf-8').send(readFileSync(extFile('install.sh'), 'utf8').replaceAll('@PRICEWATCH_URL@', origin));
+  });
 
   app.get('/api/health', { logLevel: 'warn' }, async () => ({ ok: true, version: VERSION }));
 

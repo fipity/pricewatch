@@ -32,6 +32,8 @@ const schema = z.object({
   BACKUP_KEEP: num(14, 0, 365),
   BACKUP_TIME: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM, 24-hour').default('03:30'),
   BACKUP_TIMEZONE: z.string().refine((tz) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } }, 'unknown time zone').default('Australia/Sydney'),
+  /** The packed extension for the laptop updater (tools/pack-extension.mjs), served at /extension/. Missing = not offered. */
+  EXTENSION_DIR: z.string().default(new URL('../../extension/pack', import.meta.url).pathname),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
 

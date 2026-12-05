@@ -1,0 +1,36 @@
+#!/bin/sh
+# pricewatch extension updater (installed by install.sh; runs from a systemd
+# user timer). Downloads a new extension build from the pricewatch server into
+# the unpacked folder Brave loads; the extension notices within 15 minutes and
+# reloads itself.
+#   pricewatch-extension-update [--quiet]
+# Settings (install.sh fills them in): PRICEWATCH_SERVER, PRICEWATCH_EXTENSION_DIR.
+set -eu
+SERVER=${PRICEWATCH_SERVER:-@SERVER@}
+DIR=${PRICEWATCH_EXTENSION_DIR:-@DIR@}
+QUIET=${1:-}
+say() { [ "$QUIET" = --quiet ] || echo "$@"; }
+field() { sed -n "s/.*\"$1\": *\"\\([^\"]*\\)\".*/\\1/p"; }
+
+remote=$(curl -fsS --max-time 30 "$SERVER/extension/build.json") || { echo "Can't reach $SERVER (is this computer on Tailscale or the LAN?)" >&2; exit 1; }
+build=$(printf '%s' "$remote" | field build)
+sha=$(printf '%s' "$remote" | field sha256)
+version=$(printf '%s' "$remote" | field version)
+[ -n "$build" ] && [ -n "$sha" ] || { echo "The server's build.json doesn't look right: $remote" >&2; exit 1; }
+current=''
+if [ -f "$DIR/build.json" ]; then current=$(field build < "$DIR/build.json"); fi
+if [ "$build" = "$current" ]; then say "Up to date: $version ($build)"; exit 0; fi
+
+# Work next to the folder (same filesystem), so the swap is two renames.
+parent=$(dirname "$DIR")
+mkdir -p "$parent"
+tmp=$(mktemp -d "$parent/.pricewatch-update.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+curl -fsS --max-time 120 -o "$tmp/ext.tar.gz" "$SERVER/extension/pricewatch-extension.tar.gz"
+echo "$sha  $tmp/ext.tar.gz" | sha256sum -c --quiet - >/dev/null 2>&1 || { echo "Download didn't match its sha256: not installed" >&2; exit 1; }
+mkdir "$tmp/new"
+tar -xzf "$tmp/ext.tar.gz" -C "$tmp/new"
+[ "$(field build < "$tmp/new/build.json")" = "$build" ] && [ -f "$tmp/new/manifest.json" ] || { echo "The download isn't build $build: not installed" >&2; exit 1; }
+if [ -e "$DIR" ]; then mv "$DIR" "$tmp/old"; fi
+mv "$tmp/new" "$DIR"
+say "Updated to $version ($build) in $DIR${current:+ (was $current)}. The extension reloads itself within 15 minutes."

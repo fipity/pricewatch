@@ -1,4 +1,7 @@
-import { readFileSync, mkdirSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Health, BackupStatus } from '../src/lib/types.ts';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { chromium, type BrowserContext, type Page } from 'playwright';
@@ -30,7 +33,11 @@ let ctx: BrowserContext;
 let server: ReturnType<typeof buildApp>;
 let repo: Repo;
 let base: string;
-const cfg = loadConfig({ API_KEY: KEY, DB_PATH: ':memory:', CHECK_JITTER_MINUTES: '0' });
+// The server's packed extension (for the "out of date" notice) and its health, set by tests.
+const packDir = mkdtempSync(join(tmpdir(), 'pw-ext-pack-'));
+const cfg = loadConfig({ API_KEY: KEY, DB_PATH: ':memory:', CHECK_JITTER_MINUTES: '0', EXTENSION_DIR: packDir });
+let health: Health = { unwell: false, since: null, reasons: [], details: [], checkedAt: null };
+let backup: BackupStatus = { enabled: true, keep: 14, last: null, error: null, nextAt: null };
 const ext = (path: string) => `chrome-extension://${ID}/${path}`;
 
 beforeAll(async () => {
@@ -38,7 +45,7 @@ beforeAll(async () => {
   const check = async (): Promise<CheckOutcome> => ({ status: 'ok', httpStatus: 200, durationMs: 5, result: { ok: true, extractor: 'jbhifi', store: 'JB Hi-Fi', version: '1', sources: {}, product: { priceCents: 14900, stock: 'in_stock' } } });
   const alerter = new Alerter(repo, cfg, async () => {}, silent);
   const scheduler = new Scheduler(repo, cfg, check, silent, (ev) => alerter.onCheck(ev).then(() => {}));
-  server = buildApp({ cfg, repo, scheduler: () => scheduler, alerter: () => alerter });
+  server = buildApp({ cfg, repo, scheduler: () => scheduler, alerter: () => alerter, watchdog: () => ({ state: () => health }) as any, backups: () => ({ status: () => backup }) as any });
   await server.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`;
   ctx = await chromium.launchPersistentContext('', {
@@ -294,5 +301,75 @@ describe('history chart', () => {
     await hover(0.9);
     await page.screenshot({ path: `${SHOTS}/history-dark.png` });
     await page.close();
+  });
+});
+
+describe('updates and server notices', () => {
+  const builtBuild = () => JSON.parse(readFileSync(`${EXT}/build.json`, 'utf8')).build as string;
+
+  test('popup: unwell, failed backup and out-of-date notices; none when all is well', async () => {
+    // The server has a newer build, from 2 hours ago: the updater should have caught up.
+    writeFileSync(join(packDir, 'build.json'), JSON.stringify({ build: 'newer-build', version: '0.2.1', builtAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), sha256: 'x', size: 1 }));
+    health = { unwell: true, since: new Date().toISOString(), reasons: ['failing'], details: ['16 of the last 20 checks failed (timeout), at 4 stores.'], checkedAt: new Date().toISOString() };
+    backup = { ...backup, error: { at: new Date().toISOString(), error: "can't write to /backups: permission denied" } };
+    const popup = await popupFor('https://news.example.com/2026/budget');
+    await popup.waitForSelector('.server-notices .notice.health');
+    expect(await popup.textContent('.notice.health')).toBe('pricewatch is unwell16 of the last 20 checks failed (timeout), at 4 stores.Alerts about single listings are held until checks work again.');
+    expect(await popup.textContent('.notice.backup')).toContain("The last backup failed. can't write to /backups");
+    expect(await popup.textContent('.notice.update')).toContain('This extension is out of date (server has 0.2.1)');
+    expect(await popup.textContent('.notice.update code')).toBe(`curl -fsS ${base}/extension/install.sh | sh`);
+    await popup.screenshot({ path: `${SHOTS}/popup-notices.png` });
+
+    // A newer build from 10 minutes ago: the updater has time yet. All well: nothing shown.
+    writeFileSync(join(packDir, 'build.json'), JSON.stringify({ build: 'newer-build', version: '0.2.1', builtAt: new Date(Date.now() - 600_000).toISOString(), sha256: 'x', size: 1 }));
+    health = { unwell: false, since: null, reasons: [], details: [], checkedAt: null };
+    backup = { ...backup, error: null };
+    await popup.reload();
+    await popup.waitForSelector('li.item, .empty, .notice');
+    await popup.waitForTimeout(300);
+    expect(await popup.locator('.server-notices .notice').count()).toBe(0);
+    // Same build as this extension: never "out of date".
+    writeFileSync(join(packDir, 'build.json'), JSON.stringify({ build: builtBuild(), version: '0.2.0', builtAt: '2020-01-01T00:00:00Z', sha256: 'x', size: 1 }));
+    await popup.reload();
+    await popup.waitForTimeout(500);
+    expect(await popup.locator('.notice.update').count()).toBe(0);
+    await popup.close();
+  });
+
+  test('a new build put on disk (as the updater does) makes the extension reload into it', async () => {
+    // Its own copy of the unpacked folder, in its own browser profile.
+    const dir = mkdtempSync(join(tmpdir(), 'pw-ext-copy-'));
+    cpSync(EXT, dir, { recursive: true });
+    // Developer mode on, as in Brave (Load unpacked needs it). With it off, Chromium
+    // turns a reloaded unpacked extension off ("can't verify where it comes from").
+    const profile = mkdtempSync(join(tmpdir(), 'pw-profile-'));
+    mkdirSync(join(profile, 'Default'));
+    writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify({ extensions: { ui: { developer_mode: true } } }));
+    const own = await chromium.launchPersistentContext(profile, { channel: 'chromium', args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`] });
+    try {
+      const old = builtBuild();
+      const opts = await own.newPage();
+      await opts.goto(ext('options.html'));
+      expect(await opts.textContent('#this-build')).toBe(`This extension: 0.2.0 · build ${old}`);
+      // Nothing new on disk: no reload.
+      await opts.click('#check-update');
+      await opts.waitForSelector('#update-result .notice');
+      expect(await opts.textContent('#update-result')).toMatch(/^The files on disk are this build/);
+
+      // The updater swaps in build "b-next": build.json and the code that carries the id.
+      for (const f of ['build.json', ...readdirSync(join(dir, 'assets')).map((a) => `assets/${a}`), 'background.js']) {
+        const p = join(dir, f);
+        try { writeFileSync(p, readFileSync(p, 'utf8').replaceAll(old, 'b-next')); } catch { /* not text */ }
+      }
+      // Ask the background worker (still the old code in memory): it sees the new
+      // build on disk and reloads. (A newly opened page would load the new files
+      // anyway; only the worker shows the reload happened.)
+      const ask = async () => {
+        const p = await own.newPage();
+        try { await p.goto(ext('options.html')); return await p.evaluate(() => chrome.runtime.sendMessage({ type: 'check-build' })); } catch { return null; } finally { await p.close().catch(() => {}); }
+      };
+      expect(await ask()).toEqual({ running: old, onDisk: 'b-next', reloading: true });
+      await expect.poll(ask, { timeout: 15_000 }).toEqual({ running: 'b-next', onDisk: 'b-next', reloading: false });
+    } finally { await own.close(); }
   });
 });

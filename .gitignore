@@ -10,3 +10,4 @@ extension/dist-e2e/
 extension/test/.shots/
 backups/
 web/test/.shots/
+extension/pack/

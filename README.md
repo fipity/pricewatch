@@ -126,10 +126,12 @@ Auth is off, so anyone who can reach ntfy and knows the topic can read or post t
 The extension isn't in a web store. You load it unpacked:
 
 1. Get a build, by either:
-   - **Building it on the server:** `./scripts/build-extension.sh` writes `extension/dist/`. Copy that folder to the computer running Brave, e.g. from the laptop:
+   - **Automatic updates (Linux, recommended):** on the computer running Brave, run once:
      ```sh
-     rsync -a --delete <user>@<server>:pricewatch/extension/dist/ ~/pricewatch-extension/
+     curl -fsS https://<host>.<tailnet>.ts.net/extension/install.sh | sh
      ```
+     (or download `install.sh` from that address, read it, then `sh install.sh`). It needs no root. It installs `~/.local/bin/pricewatch-extension-update` and a systemd user timer that checks the server every 15 minutes, downloads a new build into `~/pricewatch-extension` (checking its sha256), and swaps it in. The extension notices the new files within 15 minutes and reloads itself, keeping its settings. See [Extension updates](#extension-updates).
+   - **Building it on the server:** `./scripts/build-extension.sh` writes `extension/dist/`. Copy that folder to the computer running Brave, e.g. `rsync -a --delete <user>@<server>:pricewatch/extension/dist/ ~/pricewatch-extension/`.
    - **Downloading a release:** `pricewatch-extension-vX.Y.Z.zip` from the [releases page](https://github.com/fipity/pricewatch/releases), unzipped into a folder. Tagging `v*` builds it automatically.
 2. Open `brave://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick the folder. Pin the pricewatch icon.
 3. Right-click the icon → **Options**. Enter the server address (the Tailscale `https://…ts.net` address, or `http://<LAN IP>:8096`) and the `API_KEY`. Click **Save**, allow access to that one address, and check you see *Connected*.
@@ -169,6 +171,16 @@ docker compose logs -f pricewatch        # what the checker is doing
 ./scripts/restore.sh backups/<file>.db   # put a backup back (see "Backups")
 git pull && docker compose up -d --build # update the server
 ```
+
+### Extension updates
+
+The server image builds the extension and offers it at `/extension/build.json` (version, build id, sha256) and `/extension/pricewatch-extension.tar.gz`. These are open without the API key: it's this repository's code, nothing secret. The installer above sets up the laptop side. After that, updating the server (`git pull && docker compose up -d --build`) updates the extension too:
+- Within 15 minutes, the laptop's timer downloads the new build into the folder Brave loads.
+- Within 15 more, the extension sees the new files and reloads.
+- **Options → Updates → Check for an update now** does the second step at once.
+- Keep **Developer mode** on in `brave://extensions`. Load unpacked needs it anyway, and with it off Brave would switch a reloaded unpacked extension off.
+- If the extension is more than an hour behind the server, the popup says so and shows the install command, so a stopped updater gets noticed.
+- `systemctl --user list-timers pricewatch-extension-update.timer` shows when it last ran, and `pricewatch-extension-update` runs it by hand.
 
 ### Backups
 

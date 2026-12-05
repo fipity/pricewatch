@@ -1,3 +1,5 @@
+import { BUILD_ID } from '../lib/build.ts';
+import { installCommand, serverBuild } from '../lib/updates.ts';
 import '../lib/base.css';
 import './options.css';
 import { api, ApiError } from '../lib/api.ts';
@@ -76,9 +78,34 @@ alertBtn.addEventListener('click', async () => {
   } catch (e) { say('error', (e as Error).message); }
 });
 
+// ---- updates ----
+const upd = h('div', { id: 'update-result', role: 'status', 'aria-live': 'polite' });
+const thisBuild = h('div', { id: 'this-build' }, `This extension: ${chrome.runtime.getManifest().version} · build ${BUILD_ID}`);
+const serverLine = h('div.hint', { id: 'server-build' });
+const checkNow = h('button', { type: 'button', id: 'check-update' }, 'Check for an update now');
+checkNow.addEventListener('click', async () => {
+  const r = await chrome.runtime.sendMessage({ type: 'check-build' }) as { running: string; onDisk: string | null; reloading: boolean } | undefined;
+  upd.replaceChildren(h('div', { class: `notice ${r?.reloading ? 'ok' : 'warn'}` },
+    r?.reloading ? `A new build (${r.onDisk}) is on disk: reloading…` : 'The files on disk are this build. The updater brings new ones from the server every 15 minutes.'));
+});
+async function showServerBuild() {
+  const s = await getSettings();
+  if (!s.serverUrl) return;
+  const b = await serverBuild();
+  if (!b) { serverLine.textContent = 'The server doesn’t offer extension updates (older server?).'; return; }
+  serverLine.replaceChildren(
+    `Server has: ${b.version} · build ${b.build}${b.build === BUILD_ID ? ' (this one)' : ''}. Automatic updates on this computer (Linux): `,
+    h('code', null, installCommand(s.serverUrl)), ' (once; see README “Extension updates”).');
+}
+void showServerBuild();
+
 app.append(
   h('h1', null, h('img', { src: 'icons/48.png', alt: '' }), 'pricewatch options'),
   h('p.muted', null, 'Connect the extension to your self-hosted pricewatch server.'),
   form,
   out,
+  h('h2', null, 'Updates'),
+  thisBuild, serverLine,
+  h('div.buttons', null, checkNow),
+  upd,
 );

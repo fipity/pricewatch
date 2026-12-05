@@ -5,6 +5,7 @@ import { h } from '../lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../lib/format.ts';
 import { readTab, type PageProduct } from '../lib/page.ts';
 import { getSettings } from '../lib/settings.ts';
+import { serverBuild, serverNotices } from '../lib/updates.ts';
 import { sparkline } from '../lib/sparkline.ts';
 import { clickable, problemLine, productImg, stockBadge, targetBadge, targetInput } from '../lib/bits.ts';
 import type { Group, Item, Suggestion } from '../lib/types.ts';
@@ -24,6 +25,8 @@ let tab: chrome.tabs.Tab | undefined;
 const countEl = h('span.count');
 const trackBox = h('div.track');
 const banner = h('div', { role: 'status', 'aria-live': 'polite' });
+/** Server-wide notices: pricewatch unwell, backup failed, this extension out of date. */
+const notices = h('div.server-notices');
 const list = h('ul.items', { 'aria-label': 'Tracked products' });
 
 app.append(
@@ -34,7 +37,7 @@ app.append(
     h('button.icon', { title: 'Options', 'aria-label': 'Options', onclick: () => chrome.runtime.openOptionsPage() }, '⚙'),
   ),
   trackBox,
-  h('div.scroll', null, h('div', { style: 'padding: 0 10px' }, banner), list),
+  h('div.scroll', null, h('div', { style: 'padding: 0 10px' }, notices, banner), list),
 );
 
 /** Same rule the server uses to identify a listing (enough to spot "already tracked"). */
@@ -55,10 +58,11 @@ function showError(e: unknown) {
 
 async function load() {
   try {
-    const [list_, groups_, status] = await Promise.all([api.items(SPARK_DAYS), api.groups(), api.status().catch(() => null)]);
+    const [list_, groups_, status, build, settings] = await Promise.all([api.items(SPARK_DAYS), api.groups(), api.status().catch(() => null), serverBuild(), getSettings()]);
     items = list_;
     groups = groups_;
-    if (status && 'config' in (status as any)) defaultThreshold = (status as any).config.defaultDropThreshold ?? 10;
+    if (status?.config) defaultThreshold = status.config.defaultDropThreshold ?? 10;
+    notices.replaceChildren(...serverNotices(status, build, settings.serverUrl, (hash) => void chrome.tabs.create({ url: settings.serverUrl + '/' + hash })));
     banner.replaceChildren();
     renderList();
     renderTrack();

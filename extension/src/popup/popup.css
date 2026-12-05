@@ -71,3 +71,7 @@ ul.stores { list-style: none; margin: 0 0 6px; padding: 0 10px 0 58px; }
 .full-label { display: grid; gap: 3px; font-size: 12px; color: var(--text-secondary); }
 .full-label input { width: 100%; box-sizing: border-box; }
 .details select { max-width: 100%; flex: 1; min-width: 0; }
+
+.server-notices .notice { font-size: 12px; }
+.server-notices .small { font-size: 11px; opacity: 0.85; }
+code.cmd { display: block; margin: 4px 0; padding: 4px 6px; background: var(--surface-1); color: var(--text-primary); border-radius: 4px; font-size: 11px; overflow-wrap: anywhere; user-select: all; }

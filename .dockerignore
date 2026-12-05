@@ -3,11 +3,11 @@
 .git
 .env
 data
-# The dashboard build (web/) reuses extension/src; nothing else of the extension.
+# The image builds the dashboard (web/, which reuses extension/src) and the
+# extension itself (packed for the laptop updater).
 extension/dist-e2e
 extension/test
-extension/public
-extension/*.html
+extension/pack
 web/test
 docs
 shared/test
