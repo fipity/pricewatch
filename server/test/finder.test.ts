@@ -261,3 +261,88 @@ describe('a find', () => {
     expect([st.bcf, st.rebel, st.jbhifi, st.officeworks]).toEqual([false, false, true, true]);
   });
 });
+
+describe('automatic re-search', () => {
+  const autoCfg = { ...cfg, FIND_EVERY_DAYS: 30, TIMEZONE: 'Australia/Sydney' };
+  // 02:00 in Sydney (AEDT, UTC+11) on 10 Dec 2026, and other times that night.
+  const at = (local: string) => new Date(`${local}+11:00`);
+  const NIGHT1 = at('2026-12-10T02:00:00');
+  const added = (id: number, iso: string) => repo.db.prepare('UPDATE groups SET created_at = ? WHERE id = ?').run(iso, id);
+
+  async function setup() {
+    const { AutoFinder } = await import('../src/autofind.ts');
+    const f = finder({ cfg: autoCfg });
+    // Last time you searched, you ticked only Officeworks and Amazon: that's what's searched again.
+    const seed = stapler();
+    added(seed.group_id, '2026-01-01T00:00:00.000Z');
+    const first = f.start(seed.group_id, ['officeworks', 'amazon-au']);
+    await f.idle();
+    repo.db.prepare("UPDATE find_runs SET created_at = '2026-10-01T00:00:00.000Z' WHERE id = ?").run(first);
+    sent.length = 0;
+    const auto = new AutoFinder(repo, autoCfg, () => f, silentLog);
+    return { f, auto, seed, first };
+  }
+
+  test('one a night, inside 01:00–05:00 local, the longest-waiting product first, with last time’s store ticks', async () => {
+    const { f, auto, seed } = await setup();
+    // A product added long ago and never searched waits longer than the stapler (last searched 1 Oct).
+    const old = repo.createItem(newItem({ url: 'https://www.jbhifi.com.au/products/old', title: 'Old thing' }));
+    added(old.group_id, '2026-06-01T00:00:00.000Z');
+    // Too recent: added 10 days before.
+    const fresh = repo.createItem(newItem({ url: 'https://www.jbhifi.com.au/products/new', title: 'New thing' }));
+    added(fresh.group_id, '2026-11-30T00:00:00.000Z');
+
+    expect(auto.tick(at('2026-12-10T00:59:00'))).toBeNull();   // before the window
+    expect(auto.tick(at('2026-12-10T05:00:00'))).toBeNull();   // after it
+    const id = auto.tick(NIGHT1)!;
+    const run = f.get(id)!;
+    expect(run).toMatchObject({ groupId: old.group_id, auto: true });
+    expect(run.stores.map((s) => s.id).sort()).toEqual(['amazon-au', 'officeworks']);
+    expect(auto.tick(at('2026-12-10T02:01:00'))).toBeNull();   // that's tonight's
+    await f.idle();
+    // The next night: the stapler (searched 1 Oct); the new product isn't due.
+    const next = auto.tick(at('2026-12-11T01:30:00'))!;
+    expect(f.get(next)!.groupId).toBe(seed.group_id);
+    await f.idle();
+    expect(auto.tick(at('2026-12-12T01:30:00'))).toBeNull();
+    // An automatic run doesn't change what you ticked.
+    expect(f.defaultStoresFor(fresh.group_id).sort()).toEqual(['amazon-au', 'officeworks']);
+  });
+
+  test('skipped: opted out, every listing paused, already searching, nowhere left to search, or FIND_EVERY_DAYS=0', async () => {
+    const { f, auto, seed } = await setup();
+    repo.db.prepare('UPDATE groups SET auto_find = 0 WHERE id = ?').run(seed.group_id);
+    expect(auto.tick(NIGHT1)).toBeNull();
+    repo.db.prepare('UPDATE groups SET auto_find = 1 WHERE id = ?').run(seed.group_id);
+    repo.updateItem(seed.id, { paused: 1 });
+    expect(auto.tick(NIGHT1)).toBeNull();
+    repo.updateItem(seed.id, { paused: 0 });
+    // Tracked at both stores you search: nothing left to search there.
+    repo.createItem(newItem({ url: STAPLER, store: 'Officeworks', domain: 'officeworks.com.au', title: 'Stapler', groupId: seed.group_id }));
+    repo.createItem(newItem({ url: AMZ, store: 'Amazon AU', domain: 'amazon.com.au', title: 'Stapler', groupId: seed.group_id }));
+    expect(auto.tick(NIGHT1)).toBeNull();
+    const { AutoFinder } = await import('../src/autofind.ts');
+    expect(new AutoFinder(repo, { ...autoCfg, FIND_EVERY_DAYS: 0 }, () => f, silentLog).tick(NIGHT1)).toBeNull();
+  });
+
+  test('alerts only on news: listings no earlier find turned up', async () => {
+    const { f, auto, seed } = await setup();
+    // The first find (in setup) already found the Officeworks stapler: no news.
+    const quiet = auto.tick(NIGHT1)!;
+    await f.idle();
+    expect(f.get(quiet)!.results.length).toBeGreaterThan(0); // its results page still lists it
+    expect(sent).toEqual([]);
+
+    // A month later Amazon has it too: that's news.
+    repo.db.prepare("UPDATE find_runs SET created_at = '2026-11-01T00:00:00.000Z' WHERE id = ?").run(quiet);
+    productPages[AMZ] = page({ title: 'Fellowes LX820 Classic Desktop Stapler', priceCents: 1900, gtin: '043859800070', brand: 'Fellowes' });
+    searchPages['https://www.amazon.com.au/s?k='] = results({ url: AMZ, title: 'Fellowes LX820 Classic Desktop Stapler', priceCents: 1900 });
+    const news = auto.tick(at('2026-12-11T01:00:00'))!;
+    await f.idle();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: 'found', title: 'Found at 1 more store: Fellowes LX820 Classic Desktop Stapler', url: `https://pricewatch.example.ts.net/#/find/${news}` });
+    expect(sent[0]!.message).toMatch(/^At 1 other store, cheapest \$19 at Amazon AU/);
+    expect(sent[0]!.message).toMatch(/From the automatic search every 30 days\.$/);
+    expect(f.lastFor(seed.group_id)).toMatchObject({ id: news, auto: true });
+  });
+});

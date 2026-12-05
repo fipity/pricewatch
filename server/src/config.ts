@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const num = (def: number, min: number, max: number) => z.coerce.number().min(min).max(max).default(def);
+const timeZone = z.string().refine((tz) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } }, 'unknown time zone');
 
 const schema = z.object({
   API_KEY: z.string().min(16, 'API_KEY must be at least 16 characters (try: openssl rand -hex 24)'),
@@ -31,13 +32,21 @@ const schema = z.object({
   BACKUP_DIR: z.string().default('/backups'),
   BACKUP_KEEP: num(14, 0, 365),
   BACKUP_TIME: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM, 24-hour').default('03:30'),
-  BACKUP_TIMEZONE: z.string().refine((tz) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; } }, 'unknown time zone').default('Australia/Sydney'),
+  /** Optional; defaults to TIMEZONE. */
+  BACKUP_TIMEZONE: z.preprocess((v) => (v === '' ? undefined : v), timeZone.optional()),
+  /** Your local time zone: night-time jobs (backups, automatic searches) follow it. */
+  TIMEZONE: timeZone.default('Australia/Sydney'),
+  /**
+   * Search each product again at the stores it isn't at, every this many days
+   * (0 = never). One automatic search a night, between 01:00 and 05:00 local.
+   */
+  FIND_EVERY_DAYS: num(30, 0, 365),
   /** The packed extension for the laptop updater (tools/pack-extension.mjs), served at /extension/. Missing = not offered. */
   EXTENSION_DIR: z.string().default(new URL('../../extension/pack', import.meta.url).pathname),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
 });
 
-export type Config = z.infer<typeof schema>;
+export type Config = Omit<z.infer<typeof schema>, 'BACKUP_TIMEZONE'> & { BACKUP_TIMEZONE: string };
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
   const r = schema.safeParse(env);
@@ -45,5 +54,5 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     const msg = r.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n');
     throw new Error(`Invalid configuration:\n${msg}`);
   }
-  return r.data;
+  return { ...r.data, BACKUP_TIMEZONE: r.data.BACKUP_TIMEZONE ?? r.data.TIMEZONE };
 }

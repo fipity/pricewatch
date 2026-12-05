@@ -465,4 +465,30 @@ describe('web dashboard', () => {
     noErrors(page);
     await ctx.close();
   });
+  test('phone: automatic re-search can be turned off per product; an automatic find says what it is', async () => {
+    const it = repo.createItem({ url: 'https://www.jbhifi.com.au/products/auto-demo', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Auto Demo Speaker' });
+    recordCheck(repo, cfg, it.id, ok(9900), 'schedule', new Date(), new Date());
+    const runId = Number(repo.db.prepare("INSERT INTO find_runs (group_id, status, created_at, started_at, finished_at, auto) VALUES (?, 'done', ?, ?, ?, 1)")
+      .run(it.group_id, new Date().toISOString(), new Date().toISOString(), new Date().toISOString()).lastInsertRowid);
+
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    const card = page.locator('li.product', { hasText: 'Auto Demo Speaker' });
+    await card.locator('button.edit-product').click();
+    const field = page.locator('.group-panel .auto-find');
+    expect(await field.locator('label').textContent()).toBe('Search other stores again automatically (every 30 days, at night)');
+    expect(await field.textContent()).toMatch(/Next: the first night after \d+ \w+\./);
+    expect(await field.locator('input').isChecked()).toBe(true);
+    await field.locator('input').uncheck();
+    await expect.poll(() => repo.group(it.group_id)!.auto_find).toBe(0);
+    await page.waitForSelector('.group-panel .auto-find input:not(:checked)');
+    await page.screenshot({ path: `${SHOTS}/web-auto-find.png`, fullPage: true });
+
+    await page.goto(`${base}/#/find/${runId}`);
+    await page.waitForSelector('.auto-note');
+    expect(await page.textContent('.auto-note')).toBe('An automatic search (every 30 days). It only alerts when it finds a listing no earlier search turned up.');
+    noErrors(page);
+    await ctx.close();
+  });
 });

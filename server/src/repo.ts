@@ -14,7 +14,7 @@ export interface ItemRow {
   /** 1 = a marketplace seller's item, 0 = the store's own, null = not known. */
   marketplace: number | null;
 }
-export interface GroupRow { id: number; name: string; gtin: string | null; mpn: string | null; created_at: string }
+export interface GroupRow { id: number; name: string; gtin: string | null; mpn: string | null; created_at: string; auto_find: number }
 export interface HistoryRow { id: number; item_id: number; observed_at: string; price_cents: number | null; was_price_cents: number | null; stock: Stock; source: string }
 
 export interface NewItem {

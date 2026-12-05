@@ -102,3 +102,26 @@ export const KIND_LABEL: Record<PolicyKind, string> = {
   beat: 'Beats', beat_unstated: 'Beats (amount not stated)', match: 'Matches', may_match: 'May match', none: 'No policy found', unknown: 'Couldn’t read',
 };
 export { readDate };
+
+// ---------- automatic re-search ----------
+
+/**
+ * "Search other stores again automatically" for a product, with when it's next
+ * due. `everyDays` 0 (or unknown): the server has it off, so just say that.
+ */
+export function autoFindField(g: Group, everyDays: number | undefined, onChange: (on: boolean) => Promise<void>) {
+  if (!everyDays) return h('div.auto-find.muted', null, 'Automatic searches of other stores are off on the server (FIND_EVERY_DAYS=0).');
+  const box = h('input', { type: 'checkbox', checked: g.autoFind !== false });
+  const when = h('span.muted', null, autoFindWhen(g, everyDays));
+  box.addEventListener('change', async () => {
+    box.disabled = true;
+    try { await onChange(box.checked); } finally { box.disabled = false; }
+  });
+  return h('div.auto-find', null, h('label', null, box, `Search other stores again automatically (every ${everyDays} days, at night)`), when);
+}
+
+export function autoFindWhen(g: Group, everyDays: number): string {
+  if (g.autoFind === false || !g.autoFindAt) return '';
+  const due = new Date(g.autoFindAt);
+  return due.getTime() <= Date.now() ? 'Due: tonight, or the next free night.' : `Next: the first night after ${due.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}.`;
+}

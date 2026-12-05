@@ -7,7 +7,7 @@ import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
-import { browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
+import { autoFindField, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
 import type { BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
@@ -21,6 +21,8 @@ let filter = '';
 let defaultThreshold = 10;
 let version = '';
 let status: ServerStatus | null = null;
+/** The server's FIND_EVERY_DAYS (0 = automatic searches off). */
+const findEveryDays = () => status?.config?.findEveryDays;
 
 const notice = (kind: 'ok' | 'warn' | 'error', ...c: (Node | string)[]) => h('div', { class: `notice ${kind}`, role: kind === 'error' ? 'alert' : 'status' }, ...c);
 const errText = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
@@ -270,6 +272,9 @@ function groupPanel(g: Group) {
   return h('div.group-panel', null,
     h('div.picker', null, name, rename),
     g.lastFind ? h('div.actions', null, h('a.button', { href: `#/find?group=${g.id}` }, 'Search other stores again')) : null,
+    autoFindField(g, findEveryDays(), async (on) => {
+      try { await api.setAutoFind(g.id, on); await load(); renderList(); } catch (e) { fail(e); }
+    }),
     merge,
     merge ? h('div.muted', null, 'Merging moves its stores here, keeping this name. Undo with Separate on a store.') : null,
     msg);
@@ -554,6 +559,7 @@ function findView(f: Find): HTMLElement {
   const view: HTMLElement = h('section.find-view', { dataset: { find: String(f.id) } },
     h('div.toolbar', null, h('h1', null, 'Other stores'), h('span.spacer'), cancel),
     h('p', null, h('strong', null, f.groupName)),
+    f.auto ? h('p.muted.auto-note', null, `An automatic search (every ${findEveryDays() ?? 30} days). It only alerts when it finds a listing no earlier search turned up.`) : null,
     h('div.find-status', null,
       running ? h('progress', { max: String(f.progress.total), value: String(f.progress.done), 'aria-label': 'Stores searched' }) : null,
       h('span', null, status)),

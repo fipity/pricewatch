@@ -172,6 +172,10 @@ const MIGRATIONS: string[] = [
   // 6: sold by a marketplace seller rather than the store (1), by the store (0),
   // or not known (NULL). Price-match policies leave marketplace items out.
   `ALTER TABLE items ADD COLUMN marketplace INTEGER;`,
+  // 7: automatic re-search. auto_find = 0: the product opted out. find_runs.auto
+  // = 1: started by the nightly re-search (it alerts only on news).
+  `ALTER TABLE groups ADD COLUMN auto_find INTEGER NOT NULL DEFAULT 1;
+   ALTER TABLE find_runs ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openDb(path: string): DB {

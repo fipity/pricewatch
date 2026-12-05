@@ -24,7 +24,7 @@ export interface FinderDeps {
   pollMs?: number;
 }
 
-interface RunRow { id: number; group_id: number; status: string; created_at: string; started_at: string | null; finished_at: string | null }
+interface RunRow { id: number; group_id: number; status: string; created_at: string; started_at: string | null; finished_at: string | null; auto: number }
 interface StoreRow { run_id: number; store_id: string; store: string; status: string; query_kind: string | null; query: string | null; searches: number; opened: number; error: string | null }
 interface ResultRow {
   id: number; run_id: number; store_id: string; store: string; url: string; title: string; price_cents: number | null; was_price_cents: number | null;
@@ -96,11 +96,17 @@ export class Finder {
     return estimateSeconds(remaining, this.timing);
   }
 
+  /** The stores ticked by default for a product: all searchable ones, minus last time's unticked ones and the ones it's at. */
+  defaultStoresFor(groupId: number): string[] {
+    return defaultStores(storesOf(this.repo.itemsInGroup(groupId)), this.off());
+  }
+
   /**
    * Queue a find for a product. A find already queued or running for it is
-   * returned instead of starting another. Remembers what was left unticked.
+   * returned instead of starting another. Remembers what was left unticked
+   * (not for automatic ones: they use what you ticked last).
    */
-  start(groupId: number, storeIds: string[]): number {
+  start(groupId: number, storeIds: string[], opts: { auto?: boolean } = {}): number {
     const live = this.db.prepare("SELECT id FROM find_runs WHERE group_id = ? AND status IN ('queued', 'running') ORDER BY id DESC LIMIT 1").get(groupId) as { id: number } | undefined;
     if (live) return live.id;
     const all = searchable();
@@ -109,8 +115,8 @@ export class Finder {
     const inGroup = storesOf(this.repo.itemsInGroup(groupId));
     const off = all.map((e) => e.id).filter((id) => !ids.includes(id) && !inGroup.has(id));
     const id = tx(this.db, () => {
-      this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(SETTING_OFF, JSON.stringify(off));
-      const r = this.db.prepare('INSERT INTO find_runs (group_id, created_at) VALUES (?, ?)').run(groupId, nowIso());
+      if (!opts.auto) this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(SETTING_OFF, JSON.stringify(off));
+      const r = this.db.prepare('INSERT INTO find_runs (group_id, created_at, auto) VALUES (?, ?, ?)').run(groupId, nowIso(), opts.auto ? 1 : 0);
       const runId = Number(r.lastInsertRowid);
       const ins = this.db.prepare('INSERT INTO find_stores (run_id, store_id, store) VALUES (?, ?, ?)');
       for (const sid of ids) ins.run(runId, sid, searchableById(sid)!.store);
@@ -298,7 +304,22 @@ export class Finder {
     if (!f) return;
     const failed = f.stores.filter((s) => s.status === 'failed').map((s) => s.store);
     const searched = f.stores.filter((s) => s.status === 'done' || s.status === 'not_found').length;
-    const { title, message } = foundText(f.groupName, f.results.map((r) => ({ store: r.store, priceCents: r.priceCents, match: r.match as 'strong' | 'possible', flags: r.flags, tracked: r.trackedItemId !== null })), searched, failed);
+    let results = f.results;
+    if (f.auto) {
+      // An automatic re-search only alerts on news: listings no earlier find of
+      // this product turned up (ones you saw and left unticked aren't news).
+      const earlier = new Set((this.db.prepare('SELECT r.url FROM find_results r JOIN find_runs f ON f.id = r.run_id WHERE f.group_id = ? AND f.id < ?')
+        .all(f.groupId, runId) as { url: string }[]).map((r) => r.url));
+      results = results.filter((r) => r.trackedItemId === null && !earlier.has(r.url));
+      if (!results.length) { this.log.info({ run: runId, group: f.groupId }, 'automatic find: nothing new, no alert'); return; }
+    }
+    const found = foundText(f.groupName, results.map((r) => ({ store: r.store, priceCents: r.priceCents, match: r.match as 'strong' | 'possible', flags: r.flags, tracked: r.trackedItemId !== null })), searched, failed);
+    let { title, message } = found;
+    if (f.auto) {
+      const n = new Set(results.map((r) => r.store)).size;
+      title = `Found at ${n} more store${n === 1 ? '' : 's'}: ${f.groupName.length > 60 ? f.groupName.slice(0, 57) + '…' : f.groupName}`;
+      message = `${message}\nFrom the automatic search every ${this.cfg.FIND_EVERY_DAYS} days.`;
+    }
     const base = this.cfg.PUBLIC_URL?.replace(/\/+$/, '');
     const a: Alert = { kind: 'found', itemId: null, dedupeKey: `find:${runId}`, priority: 'default', title, message, tags: ['mag'], url: base ? `${base}/#/find/${runId}` : undefined };
     await this.alerter().sendNow(a);
@@ -314,7 +335,7 @@ export class Finder {
     const results = this.db.prepare("SELECT * FROM find_results WHERE run_id = ? ORDER BY match = 'strong' DESC, price_cents IS NULL, price_cents, id").all(runId) as unknown as ResultRow[];
     const groupUrls = new Set(this.repo.itemsInGroup(run.group_id).map((i) => i.url));
     return {
-      id: run.id, groupId: run.group_id, groupName: run.group_name, status: run.status,
+      id: run.id, groupId: run.group_id, groupName: run.group_name, status: run.status, auto: !!run.auto,
       createdAt: run.created_at, startedAt: run.started_at, finishedAt: run.finished_at,
       progress: { done: stores.filter((s) => !['pending', 'searching'].includes(s.status)).length, total: stores.length },
       /** Rough seconds until it's done (this find's own work; a queued one also waits for the one before it). Null once finished. */
@@ -334,10 +355,10 @@ export class Finder {
 
   /** Latest find for a product, for its card: `found` = stores with listings not tracked yet (as the alert counts them). */
   lastFor(groupId: number) {
-    const r = this.db.prepare('SELECT id, status, created_at, finished_at FROM find_runs WHERE group_id = ? ORDER BY id DESC LIMIT 1').get(groupId) as { id: number; status: string; created_at: string; finished_at: string | null } | undefined;
+    const r = this.db.prepare('SELECT id, status, created_at, finished_at, auto FROM find_runs WHERE group_id = ? ORDER BY id DESC LIMIT 1').get(groupId) as { id: number; status: string; created_at: string; finished_at: string | null; auto: number } | undefined;
     if (!r) return null;
     const n = this.db.prepare('SELECT COUNT(DISTINCT f.store_id) AS n FROM find_results f LEFT JOIN items i ON i.url = f.url WHERE f.run_id = ? AND i.id IS NULL').get(r.id) as { n: number };
-    return { id: r.id, status: r.status, createdAt: r.created_at, finishedAt: r.finished_at, found: n.n };
+    return { id: r.id, status: r.status, createdAt: r.created_at, finishedAt: r.finished_at, found: n.n, auto: !!r.auto };
   }
 
   /**

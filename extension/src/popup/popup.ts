@@ -7,7 +7,7 @@ import { readTab, type PageProduct } from '../lib/page.ts';
 import { getSettings } from '../lib/settings.ts';
 import { serverBuild, serverNotices } from '../lib/updates.ts';
 import { sparkline } from '../lib/sparkline.ts';
-import { browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
+import { autoFindField, browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
 import { allowStores, browseUpdatesOn, canRead, observeTab } from '../lib/browsing.ts';
 import { browseOnlyStore, domainOf, sameListing } from '../../../shared/src/urls.ts';
 import type { Group, Item, Suggestion } from '../lib/types.ts';
@@ -25,6 +25,8 @@ let openItemId: number | null = null;
 let tab: chrome.tabs.Tab | undefined;
 /** The dashboard's address, for links to it (set on load). */
 let serverUrl: string | null = null;
+/** The server's FIND_EVERY_DAYS (0 = automatic searches off). */
+let findEveryDays: number | undefined;
 
 const countEl = h('span.count');
 const trackBox = h('div.track');
@@ -84,6 +86,7 @@ async function load() {
     groups = groups_;
     if (status?.config) defaultThreshold = status.config.defaultDropThreshold ?? 10;
     serverUrl = settings.serverUrl;
+    findEveryDays = status?.config?.findEveryDays;
     notices.replaceChildren(...serverNotices(status, build, settings.serverUrl, (hash) => void chrome.tabs.create({ url: settings.serverUrl + '/' + hash })));
     banner.replaceChildren();
     renderList();
@@ -325,6 +328,9 @@ function groupDetails(g: Group): HTMLElement {
   return h('div.details.group-details', null,
     h('label.full-label', null, 'Name', name),
     h('div.actions', null, merge, h('button', { onclick: () => openHistory(g.id) }, 'History'), findBtn(g.id)),
+    autoFindField(g, findEveryDays, async (on) => {
+      try { await api.setAutoFind(g.id, on); await load(); } catch (e) { msg.replaceChildren(h('div', { class: 'notice error' }, (e as Error).message)); }
+    }),
     msg);
 }
 

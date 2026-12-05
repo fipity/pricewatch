@@ -118,3 +118,14 @@ describe('nightly backups', () => {
     expect(autos()).toEqual([]);
   });
 });
+
+describe('time zone settings', () => {
+  test('BACKUP_TIMEZONE follows TIMEZONE unless set; both are checked', async () => {
+    const { loadConfig } = await import('../src/config.ts');
+    const base = { API_KEY: 'k'.repeat(16) };
+    expect(loadConfig(base)).toMatchObject({ TIMEZONE: 'Australia/Sydney', BACKUP_TIMEZONE: 'Australia/Sydney', FIND_EVERY_DAYS: 30 });
+    expect(loadConfig({ ...base, TIMEZONE: 'Australia/Perth' }).BACKUP_TIMEZONE).toBe('Australia/Perth');
+    expect(loadConfig({ ...base, TIMEZONE: 'Australia/Perth', BACKUP_TIMEZONE: 'UTC' }).BACKUP_TIMEZONE).toBe('UTC');
+    expect(() => loadConfig({ ...base, TIMEZONE: 'Mars/Base' })).toThrow(/TIMEZONE: unknown time zone/);
+  });
+});

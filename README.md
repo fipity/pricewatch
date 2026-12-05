@@ -45,6 +45,7 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
   - You pick the stores (whole sections at once); unticked stores stay unticked next time.
   - It runs in the background (about 10 minutes for a handful of stores, up to half an hour for all of them; the store picker shows an estimate for what's ticked, and the progress page the time left), through the same per-store queue and gaps as the checks (a store needing several page loads waits a minute between them), and sends an alert when done: "At 3 other stores, cheapest $149 at Officeworks".
   - It only suggests. Nothing is tracked until you tick results and press **Track**.
+  - **Automatic re-search:** every 30 days (`FIND_EVERY_DAYS`, 0 = off) each product is searched again at the stores it isn't at, with the stores you ticked last time. One product a night, between 01:00 and 05:00 (`TIMEZONE`), whichever has waited longest since its last search (or since it was added, if it's never been searched), through the same queue and gaps. It alerts only when it turns up a listing no earlier search found ("Found at 2 more stores"); otherwise it just leaves its results page. Products whose listings are all paused are skipped. Turn it off for one product under **Edit product** on the dashboard (or the product's details in the popup): **Search other stores again automatically**, which also says when it's next due.
 - **History chart:**
   - Stepped lines, one per store, with gaps while a store is out of stock.
   - Hover to see every store's price that day, cheapest first.
@@ -227,7 +228,7 @@ The server image builds the extension and offers it at `/extension/build.json` (
 
 ### Backups
 
-The server backs up its database every night at 03:30 (`BACKUP_TIME`, `BACKUP_TIMEZONE`) into `./backups` as `pricewatch-auto-<date>-<time>.db`, and keeps the newest 14 (`BACKUP_KEEP`; 0 turns it off). If the server was off at 03:30, it backs up when it next runs that day. Each copy is made with SQLite's online backup (safe while checks are running), checked, and is a single self-contained file. A failed backup sends a high-priority alert saying why. The dashboard's **Alerts** tab shows the last backup and the next one, and has **Back up now**.
+The server backs up its database every night at 03:30 (`BACKUP_TIME`, in `TIMEZONE` unless `BACKUP_TIMEZONE` is set) into `./backups` as `pricewatch-auto-<date>-<time>.db`, and keeps the newest 14 (`BACKUP_KEEP`; 0 turns it off). If the server was off at 03:30, it backs up when it next runs that day. Each copy is made with SQLite's online backup (safe while checks are running), checked, and is a single self-contained file. A failed backup sends a high-priority alert saying why. The dashboard's **Alerts** tab shows the last backup and the next one, and has **Back up now**.
 
 The server runs as user 1001 in its container. To write to `./backups` it joins your group (`BACKUP_GID` in `.env`, from `id -g`), so the folder must be group-writable. `chmod 2775 backups` does that; the setgid bit gives the backups your group, so you can read and delete them. The copies are readable by you and your group only (mode 640).
 

@@ -79,6 +79,7 @@ export const api = {
   groupHistory: (groupId: number, days: Range) => call<GroupHistory>('GET', `/api/groups/${groupId}/history?days=${days}`),
   suggest: (body: { title: string; gtin?: string | null; mpn?: string | null; url?: string | null }) => call<{ suggestions: Suggestion[] }>('POST', '/api/groups/suggest', body).then((r) => r.suggestions),
   renameGroup: (id: number, name: string) => call<{ group: Group }>('PATCH', `/api/groups/${id}`, { name }).then((r) => r.group),
+  setAutoFind: (id: number, on: boolean) => call<{ group: Group }>('PATCH', `/api/groups/${id}`, { autoFind: on }).then((r) => r.group),
   mergeGroups: (intoId: number, fromGroupId: number) => call<{ group: Group }>('POST', `/api/groups/${intoId}/merge`, { fromGroupId }).then((r) => r.group),
   splitItem: (itemId: number) => call<{ group: Group }>('POST', `/api/items/${itemId}/split`).then((r) => r.group),
   testAlert: () => call<{ ok: boolean; topic: string }>('POST', '/api/alerts/test'),

@@ -275,6 +275,21 @@ describe('price-match hints in the popup', () => {
   });
 });
 
+describe('automatic re-search in the popup', () => {
+  test('a product’s details have the switch, and it saves', async () => {
+    const a = repo.createItem({ url: 'https://www.jbhifi.com.au/products/auto-pop', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Auto Pop' });
+    const b = repo.createItem({ url: 'https://www.officeworks.com.au/shop/officeworks/p/auto-pop', store: 'Officeworks', domain: 'officeworks.com.au', title: 'Auto Pop', groupId: a.group_id });
+    const popup = await popupFor('https://news.example.com/2026/budget');
+    await popup.click(`li.group[data-group="${a.group_id}"] .group-head`);
+    const field = popup.locator('.group-details .auto-find');
+    expect(await field.locator('label').textContent()).toBe('Search other stores again automatically (every 30 days, at night)');
+    await field.locator('input').uncheck();
+    await expect.poll(() => repo.group(a.group_id)!.auto_find).toBe(0);
+    repo.deleteItem(a.id); repo.deleteItem(b.id);
+    await popup.close();
+  });
+});
+
 describe('history chart', () => {
   test('three stores, gaps, legend toggle, tooltip and summary; light and dark', async () => {
     const day = (n: number) => new Date(Date.now() - n * 86_400_000);

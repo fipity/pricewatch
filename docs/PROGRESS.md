@@ -847,3 +847,45 @@ carry the line without changing what's sent), api test for the endpoints,
 Bunnings marketplace fixture, popup and dashboard e2e (hint texts, claim,
 policy link, policies page; screenshots in .shots). 247 shared, 191 server,
 14 extension, 9 web.
+
+## Phase 18: automatic re-search (done 2026-12-05)
+
+**Built.**
+- server/src/autofind.ts: `dueProducts()` (opted in, a listing not paused,
+  nothing queued or running, last find of any kind, else when the product
+  was added, at least FIND_EVERY_DAYS ago; longest waiting first) and
+  `AutoFinder.tick()` (every minute from the maintenance interval; inside
+  01:00-05:00 in TIMEZONE, once a night: settings key `autofind.night` = the
+  local date, set only when a find was started; skips products with no store
+  left to search).
+- Finder: `start(..., { auto: true })` queues like any find (same per-store
+  slots and gaps) but leaves the remembered ticks (`find.off`) alone;
+  `defaultStoresFor()`; finds and `lastFind` carry `auto`. Its end alert:
+  only listings no earlier find of the product turned up, and not tracked,
+  count as news; none → no alert (logged), the results page stays. Title
+  "Found at N more stores: <name>", message ends "From the automatic search
+  every 30 days."
+- Migration 7: `groups.auto_find` (default 1), `find_runs.auto`.
+- Config: FIND_EVERY_DAYS (30, 0 = off), TIMEZONE (Australia/Sydney);
+  BACKUP_TIMEZONE now optional and defaults to TIMEZONE (.env.example
+  updated). /api/status config has findEveryDays.
+- API: groups have `autoFind` and `autoFindAt` (due from; null when off);
+  PATCH /api/groups/:id takes `autoFind` (and name is now optional).
+- Dashboard Edit product and popup product details: "Search other stores
+  again automatically (every 30 days, at night)" with "Next: the first night
+  after 2 Jan" (or the server-off note). Automatic finds' results page says
+  what it is. Extension 0.5.0.
+
+**Live (2026-12-05).** DB backed up (backups/pricewatch-20261205-220236.db),
+migration 7 applied, startup log says autoFind every 30 days 01:00-05:00
+Australia/Sydney. Nothing is due yet: every product was added or searched
+2-4 Dec, so the first (Fellowes stapler) is due from 1 Jan 2027, then one
+product a night.
+
+**Tests.** finder.test.ts "automatic re-search" (night window edges, one a
+night, longest waiting first, last time's ticks used and kept, opted out /
+all paused / nowhere left / FIND_EVERY_DAYS=0 skipped, quiet run sends
+nothing but keeps results, news alerts with the tap link), api test
+(autoFind, autoFindAt, PATCH), config test (time zones), popup and
+dashboard e2e (switch saves, automatic find note). 247 shared, 196 server,
+15 extension, 10 web.

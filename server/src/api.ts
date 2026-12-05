@@ -6,7 +6,7 @@ import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
 import { browseOnlyStore, storeNameFor } from '@pricewatch/shared';
 import type { Config } from './config.ts';
-import { itemPublic, lastReadAt, type ItemRow, type Repo } from './repo.ts';
+import { itemPublic, lastReadAt, type GroupRow, type ItemRow, type Repo } from './repo.ts';
 import type { Scheduler } from './scheduler.ts';
 import { testAlert, type Alerter } from './alerts.ts';
 import { recordCheck, recordObservation } from './record.ts';
@@ -14,6 +14,7 @@ import type { CheckOutcome } from './checker/types.ts';
 import { suggestGroups } from './match.ts';
 import { priceStats, statsLine } from './stats.ts';
 import { hintsFor, policiesOut } from './pricematch.ts';
+import { dueAt } from './autofind.ts';
 import { normaliseUrl } from './urls.ts';
 import type { Finder } from './finder.ts';
 import type { Watchdog } from './watchdog.ts';
@@ -121,13 +122,19 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     t: h.observed_at, priceCents: h.price_cents, wasPriceCents: h.was_price_cents, stock: h.stock, source: h.source,
   }));
   const statsOut = (r: ItemRow) => { const s = priceStats(repo.history(r.id), lastReadAt(r)); return { ...s, summary: statsLine(s) }; };
-  const groupOut = (g: { id: number; name: string; gtin: string | null; mpn: string | null }) => {
+  const groupOut = (g: GroupRow) => {
     const rows = repo.itemsInGroup(g.id);
     const items = rows.map(pub);
     const priced = items.filter((i) => i.priceCents !== null);
     const pool = priced.filter((i) => i.stock !== 'out_of_stock');
     const cheapest = (pool.length ? pool : priced).sort((a, b) => a.priceCents! - b.priceCents!)[0];
-    return { id: g.id, name: g.name, gtin: g.gtin, mpn: g.mpn, items, cheapestItemId: cheapest?.id ?? null, priceMatch: hintsFor(rows), lastFind: getFinder?.().lastFor(g.id) ?? null };
+    const lastFind = getFinder?.().lastFor(g.id) ?? null;
+    return {
+      id: g.id, name: g.name, gtin: g.gtin, mpn: g.mpn, items, cheapestItemId: cheapest?.id ?? null, priceMatch: hintsFor(rows), lastFind,
+      /** Searched again automatically (FIND_EVERY_DAYS); autoFindAt: from when it's due (a night after that), null when off. */
+      autoFind: !!g.auto_find,
+      autoFindAt: g.auto_find ? dueAt(lastFind?.createdAt ?? g.created_at, cfg.FIND_EVERY_DAYS) : null,
+    };
   };
   const mustFinder = () => { const f = getFinder?.(); if (!f) throw new HttpError(503, 'finding at other stores is not available'); return f; };
   const mustFind = (id: number) => { const f = mustFinder().get(id); if (!f) throw new HttpError(404, 'find not found'); return f; };
@@ -156,7 +163,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
 
   app.get('/api/status', async () => ({
     ok: true, version: VERSION, items: repo.items().length, scheduler: getScheduler().stats,
-    config: { checkIntervalHours: cfg.CHECK_INTERVAL_HOURS, defaultDropThreshold: cfg.DEFAULT_DROP_THRESHOLD },
+    config: { checkIntervalHours: cfg.CHECK_INTERVAL_HOURS, defaultDropThreshold: cfg.DEFAULT_DROP_THRESHOLD, findEveryDays: cfg.FIND_EVERY_DAYS },
     /** The watchdog's view: is pricewatch itself working? */
     health: getWatchdog?.().state() ?? null,
     backup: getBackups?.().status() ?? null,
@@ -352,8 +359,9 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   app.patch('/api/groups/:id', async (req) => {
     const { id } = idParam.parse(req.params);
     mustGroup(id);
-    const b = z.object({ name: z.string().trim().min(1).max(500) }).parse(req.body);
-    repo.db.prepare('UPDATE groups SET name = ? WHERE id = ?').run(b.name, id);
+    const b = z.object({ name: z.string().trim().min(1).max(500).optional(), autoFind: z.boolean().optional() }).parse(req.body);
+    if (b.name !== undefined) repo.db.prepare('UPDATE groups SET name = ? WHERE id = ?').run(b.name, id);
+    if (b.autoFind !== undefined) repo.db.prepare('UPDATE groups SET auto_find = ? WHERE id = ?').run(b.autoFind ? 1 : 0, id);
     return { group: groupOut(repo.group(id)!) };
   });
 

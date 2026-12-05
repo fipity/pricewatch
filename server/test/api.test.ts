@@ -391,3 +391,17 @@ describe('price-match hints', () => {
     expect(g.priceMatch[0]).toMatchObject({ matcherItemId: ow.id, competitorItemId: j.id, resultCents: 14155, text: 'JB Hi-Fi has it for $149: Officeworks beats that by 5%, about $141.55' });
   });
 });
+
+describe('automatic re-search settings', () => {
+  test('a product says when it is next searched; opting out clears it; renaming leaves it alone', async () => {
+    const it = repo.createItem({ url: 'https://www.jbhifi.com.au/products/y', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Thing' });
+    repo.db.prepare("UPDATE groups SET created_at = '2026-11-01T00:00:00.000Z' WHERE id = ?").run(it.group_id);
+    const get = async () => (await app.inject({ url: `/api/groups/${it.group_id}`, headers: auth })).json().group;
+    expect(await get()).toMatchObject({ autoFind: true, autoFindAt: '2026-12-01T00:00:00.000Z' });
+    const patch = (payload: object) => app.inject({ method: 'PATCH', url: `/api/groups/${it.group_id}`, headers: auth, payload });
+    expect((await patch({ autoFind: false })).json().group).toMatchObject({ autoFind: false, autoFindAt: null });
+    expect((await patch({ name: 'Renamed' })).json().group).toMatchObject({ name: 'Renamed', autoFind: false });
+    expect((await patch({ autoFind: 'yes' })).statusCode).toBe(400);
+    expect((await app.inject({ url: '/api/status', headers: auth })).json().config.findEveryDays).toBe(30);
+  });
+});

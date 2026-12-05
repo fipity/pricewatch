@@ -89,3 +89,7 @@ s.was { color: var(--text-secondary); }
 .policy p { margin: 4px 0; }
 .policy ul { margin: 4px 0; padding-left: 18px; }
 .policy-head { display: flex; gap: 8px; align-items: center; }
+
+/* automatic re-search */
+.auto-find { display: grid; gap: 2px; font-size: 13px; }
+.auto-find label { display: flex; gap: 6px; align-items: center; }

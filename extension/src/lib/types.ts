@@ -26,6 +26,10 @@ export interface Group {
   id: number; name: string; gtin: string | null; mpn: string | null; items: Item[]; cheapestItemId: number | null; lastFind?: LastFind | null;
   /** Price-match hints between this product's listings, best first. */
   priceMatch?: PriceMatchHint[];
+  /** Searched again automatically every FIND_EVERY_DAYS (false: opted out). */
+  autoFind?: boolean;
+  /** Due from then (the next night after it); null when off. */
+  autoFindAt?: string | null;
 }
 
 // ---- price-match hints (GET /api/groups, GET /api/price-match) ----
@@ -56,7 +60,7 @@ export interface Policies { checked: string; freshDays: number; policies: Policy
 // ---- find at other stores ----
 export type FindStatus = 'queued' | 'running' | 'done' | 'cancelled';
 /** A product's latest find: `found` = other stores with listings that aren't tracked yet. */
-export interface LastFind { id: number; status: FindStatus; createdAt: string; finishedAt: string | null; found: number }
+export interface LastFind { id: number; status: FindStatus; createdAt: string; finishedAt: string | null; found: number; auto?: boolean }
 export interface StoreChoice { id: string; name: string; inGroup: boolean; checked: boolean; loads: number }
 /** For estimating a find's time on the dashboard (the server's estimateSeconds). */
 export interface FindTiming { loadSeconds: number; gapSeconds: number; concurrency: number }
@@ -70,7 +74,7 @@ export interface FindResult {
   trackedItemId: number | null; trackedHere: boolean;
 }
 export interface Find {
-  id: number; groupId: number; groupName: string; status: FindStatus; createdAt: string; startedAt: string | null; finishedAt: string | null;
+  id: number; groupId: number; groupName: string; status: FindStatus; auto?: boolean; createdAt: string; startedAt: string | null; finishedAt: string | null;
   progress: { done: number; total: number }; etaSeconds: number | null; stores: FindStore[]; results: FindResult[];
 }
 
@@ -120,7 +124,7 @@ export interface BackupStatus {
 }
 export interface ServerStatus {
   ok: boolean; version: string; items: number;
-  config?: { checkIntervalHours: number; defaultDropThreshold: number };
+  config?: { checkIntervalHours: number; defaultDropThreshold: number; findEveryDays?: number };
   health?: Health | null; backup?: BackupStatus | null;
 }
 
