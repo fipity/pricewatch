@@ -95,4 +95,4 @@ export interface ServerStatus {
 
 /** A tracked listing, for recognising its page as you browse. */
 export interface Watched { id: number; url: string; domain: string; store?: string; browseOnly: boolean; lastSeenAt: string | null }
-export interface ObserveResult { recorded: boolean; skipped?: 'recent' | 'paused' | 'no_price' | 'gone'; changed?: boolean; alerts?: string[]; item: Item }
+export interface ObserveResult { recorded: boolean; skipped?: 'recent' | 'paused' | 'no_price' | 'gone' | 'different_product'; changed?: boolean; alerts?: string[]; item: Item }

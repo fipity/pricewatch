@@ -16,6 +16,24 @@ export function normaliseUrl(href: string): string {
 }
 
 /**
+ * Is the page you're on (`visited`) the tracked listing (`tracked`, as stored:
+ * normalised)? Tracking parameters and #hash never count. A listing stored
+ * without a query also matches the same page with other parameters (eBay's
+ * ?_trkparms=… from a search) and with or without the trailing slash; one
+ * stored with a query (a Shopify ?variant=) must match exactly, and a page
+ * with ?variant= isn't the plain listing. Amazon: by ASIN (normaliseUrl).
+ */
+export function sameListing(tracked: string, visited: string): boolean {
+  let a: URL, b: URL;
+  try { a = new URL(normaliseUrl(tracked)); b = new URL(normaliseUrl(visited)); } catch { return false; }
+  if (a.href === b.href) return true;
+  if (domainOf(a.hostname.toLowerCase()) !== domainOf(b.hostname.toLowerCase())) return false;
+  if (a.search || b.searchParams.has('variant')) return false;
+  const path = (u: URL) => u.pathname.replace(/\/+$/, '');
+  return path(a) === path(b);
+}
+
+/**
  * Stores that block pricewatch's server (probed 2026-12-03, docs/PLAN.md round 2).
  * Their listings are browse-only: no server checks, prices from your own visits.
  */

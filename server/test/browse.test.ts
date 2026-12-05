@@ -174,6 +174,17 @@ describe('browse-only listings', () => {
     expect((await app.inject({ method: 'POST', url: `/api/items/${it.id}/observe`, payload: {} })).statusCode).toBe(401);
   });
 
+  test('observe: a page showing a different barcode or model number is another product, not a reading', async () => {
+    const it = (await app.inject({ method: 'POST', url: '/api/items', headers: auth, payload: { ...kogan, gtin: '09312345678907', mpn: 'KA50UHD' } })).json().item;
+    repo.db.prepare('UPDATE items SET last_seen_at = ? WHERE id = ?').run(new Date(Date.now() - 11 * MIN).toISOString(), it.id);
+    const obs = (body: object) => app.inject({ method: 'POST', url: `/api/items/${it.id}/observe`, headers: auth, payload: { url: kogan.url, priceCents: 9900, stock: 'in_stock', ...body } }).then((r) => r.json());
+    expect(await obs({ gtin: '9312345678914' })).toMatchObject({ recorded: false, skipped: 'different_product' });
+    expect(await obs({ mpn: 'KA65UHD' })).toMatchObject({ recorded: false, skipped: 'different_product' });
+    expect(sent).toEqual([]);
+    // The same codes written differently are the same product.
+    expect(await obs({ gtin: '9312345678907', mpn: 'ka-50uhd' })).toMatchObject({ recorded: true, changed: true });
+  });
+
   test('the watch list: what the extension needs to recognise tracked pages (paused ones left out)', async () => {
     const k = (await app.inject({ method: 'POST', url: '/api/items', headers: auth, payload: kogan })).json().item;
     const j = repo.createItem(newItem({ url: 'https://www.jbhifi.com.au/products/x' })).id;

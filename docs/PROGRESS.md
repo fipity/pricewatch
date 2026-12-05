@@ -742,6 +742,16 @@ on disk). 239 shared, 149 server, 10 extension, 8 web.
 - A test that clears the extension's storage turned the watcher back on (it
   defaults on), and later tests' pages got read: tests keep it off until the
   browsing tests.
+- Recognising a tracked page needed one rule everywhere. The popup ignored
+  the query, while the worker wanted the normalised URL exactly, so a visit
+  from a search result (eBay's `?_trkparms=…`, a missing trailing slash)
+  showed "Tracked" and was never read. Now `sameListing` in shared/src/urls.ts
+  is used by both: tracking parameters never count, a listing stored without
+  a query matches the page with other parameters and either trailing slash,
+  one stored with `?variant=` must match exactly, and Amazon matches by ASIN.
+- A reading whose page shows a different barcode or model number than the
+  listing is refused (`different_product`): a wrong page must not send a
+  false "big drop".
 - Popup item details overflowed with a long "Same product as…" list (grid
   column sized by the select): `minmax(0, 1fr)`.
 
@@ -750,10 +760,12 @@ deployed, migration 5 applied, `/api/items/watch` lists the 20 listings,
 extension 0.3.0 published for the updater. Not yet used from the laptop, and
 the generic reader hasn't been tried on a real blocking store's page.
 
-**Tests.** `browse.test.ts` (15: dedupe both ways, no checks row, the
+**Tests.** `browse.test.ts` (16: dedupe both ways, no checks row, the
 10-minute rule, baseline, the member-price flip for drops, stock and target,
 stats, browse-only add/alerts/check-now/switching, observe validation, watch
-list, add-by-URL, watchdog), extension e2e (a tracked page opened is read and
+list, add-by-URL, watchdog, different product), `shared/test/urls.test.ts`
+(the matching rule), extension e2e (a tracked page opened from a search-style
+link is read and
 alerted, not again within 10 minutes, untracked pages ignored, Options
 listing; tracking a Kogan page is browse-only; no store permission: nothing
-read). 239 shared, 164 server, 13 extension, 8 web.
+read). 245 shared, 165 server, 13 extension, 8 web.

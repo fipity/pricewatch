@@ -1,0 +1,51 @@
+import { describe, expect, test } from 'vitest';
+import { browseOnlyStore, normaliseUrl, sameListing } from '../src/urls.ts';
+
+// Recognising a tracked listing's page as you browse (phase 16).
+describe('sameListing', () => {
+  const stored = (u: string) => normaliseUrl(u);
+
+  test('eBay: the page from a search result carries its own parameters', () => {
+    const ebay = stored('https://www.ebay.com.au/itm/123456789012');
+    expect(sameListing(ebay, 'https://www.ebay.com.au/itm/123456789012?_trkparms=amclksrc%3DITM&_trksid=p4375194.c101800&hash=item1cbe#vi-desc')).toBe(true);
+    expect(sameListing(ebay, 'https://www.ebay.com.au/itm/123456789013?_trkparms=x')).toBe(false);
+  });
+
+  test('a trailing slash either way; www or not; tracking parameters and #hash', () => {
+    const kogan = stored('https://www.kogan.com/au/buy/kogan-50-4k-tv/');
+    expect(sameListing(kogan, 'https://www.kogan.com/au/buy/kogan-50-4k-tv')).toBe(true);
+    expect(sameListing(kogan, 'https://kogan.com/au/buy/kogan-50-4k-tv/?utm_source=x#reviews')).toBe(true);
+    expect(sameListing(stored('https://www.bigw.com.au/product/x/p/123'), 'https://www.bigw.com.au/product/x/p/123/')).toBe(true);
+    expect(sameListing(kogan, 'https://www.kogan.com/au/buy/kogan-55-4k-tv/')).toBe(false);
+    expect(sameListing(kogan, 'https://www.dicksmith.com.au/au/buy/kogan-50-4k-tv/')).toBe(false);
+  });
+
+  test('a variant is its own listing: exact when stored with one; a ?variant= page isn\'t the plain listing', () => {
+    const blue = stored('https://shop.example.com.au/products/mug?variant=111');
+    expect(sameListing(blue, 'https://shop.example.com.au/products/mug?variant=111&utm_source=x')).toBe(true);
+    expect(sameListing(blue, 'https://shop.example.com.au/products/mug?variant=222')).toBe(false);
+    expect(sameListing(blue, 'https://shop.example.com.au/products/mug')).toBe(false);
+    expect(sameListing(stored('https://shop.example.com.au/products/mug'), 'https://shop.example.com.au/products/mug?variant=222')).toBe(false);
+  });
+
+  test('Amazon: by ASIN, whatever the path around it', () => {
+    const a = stored('https://www.amazon.com.au/Some-Thing/dp/B0ABCDEFGH/ref=sr_1_1?keywords=x');
+    expect(sameListing(a, 'https://www.amazon.com.au/gp/product/B0ABCDEFGH?psc=1')).toBe(true);
+    expect(sameListing(a, 'https://www.amazon.com.au/dp/B0ZZZZZZZZ')).toBe(false);
+  });
+
+  test('not a URL: no match', () => {
+    expect(sameListing('https://www.kogan.com/x', 'about:blank')).toBe(false);
+    expect(sameListing('nope', 'https://www.kogan.com/x')).toBe(false);
+  });
+});
+
+describe('stores that block the server', () => {
+  test('by domain, subdomains included', () => {
+    expect(browseOnlyStore('www.harveynorman.com.au')?.store).toBe('Harvey Norman');
+    expect(browseOnlyStore('m.ebay.com.au')?.store).toBe('eBay');
+    expect(browseOnlyStore('kogan.com')?.store).toBe('Kogan');
+    expect(browseOnlyStore('notkogan.com')).toBeUndefined();
+    expect(browseOnlyStore('www.jbhifi.com.au')).toBeUndefined();
+  });
+});

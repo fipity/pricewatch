@@ -9,7 +9,7 @@ import { serverBuild, serverNotices } from '../lib/updates.ts';
 import { sparkline } from '../lib/sparkline.ts';
 import { browseBadge, clickable, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
 import { allowStores, browseUpdatesOn, canRead, observeTab } from '../lib/browsing.ts';
-import { browseOnlyStore, domainOf } from '../../../shared/src/urls.ts';
+import { browseOnlyStore, domainOf, sameListing } from '../../../shared/src/urls.ts';
 import type { Group, Item, Suggestion } from '../lib/types.ts';
 
 const SPARK_DAYS = 60;
@@ -42,12 +42,6 @@ app.append(
   h('div.scroll', null, h('div', { style: 'padding: 0 10px' }, notices, banner), list),
 );
 
-/** Same rule the server uses to identify a listing (enough to spot "already tracked"). */
-const sameListing = (a: string, b: string) => {
-  const norm = (u: string) => { try { const x = new URL(u); return x.host.replace(/^www\./, '') + x.pathname.replace(/\/$/, ''); } catch { return u; } };
-  const asin = (u: string) => u.match(/amazon\.[^/]+\/.*?(?:dp|gp\/product)\/([A-Z0-9]{10})/)?.[1];
-  return asin(a) && asin(a) === asin(b) ? true : norm(a) === norm(b);
-};
 
 function showError(e: unknown) {
   const err = e instanceof ApiError ? e : new ApiError('http', String((e as Error)?.message ?? e));

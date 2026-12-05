@@ -298,6 +298,12 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     const host = (u: string) => new URL(u).hostname.replace(/^www\./, '');
     if (host(b.url) !== host(item.url)) throw new HttpError(400, `that page isn't on ${item.domain}`);
     if (b.currency && b.currency.toUpperCase() !== item.currency) throw new HttpError(400, `prices are in ${item.currency}, not ${b.currency}`);
+    // A different barcode or model number is a different product (a page that
+    // changed under the extension): never a reading of this listing.
+    const differs = (x: string | null | undefined, y: string | null, n: (v: string) => string) => !!x && !!y && n(x) !== n(y);
+    if (differs(b.gtin, item.gtin, (v) => v.replace(/\D/g, '').replace(/^0+/, '')) || differs(b.mpn, item.mpn, (v) => v.toLowerCase().replace(/[^a-z0-9]/g, ''))) {
+      return { recorded: false, skipped: 'different_product', item: pub(item) };
+    }
     const r = recordObservation(repo, id, { ...b, wasPriceCents: b.wasPriceCents ?? null });
     if ('skipped' in r) return { recorded: false, skipped: r.skipped, item: pub(repo.item(id) ?? item) };
     const alerts = await getAlerter().onCheck(r);

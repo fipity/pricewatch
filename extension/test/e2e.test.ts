@@ -62,8 +62,8 @@ beforeAll(async () => {
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   });
   await ctx.route(/^https:\/\/(www\.jbhifi\.com\.au|news\.example\.com|shop\.example\.com\.au|www\.kogan\.com)\//, (r) => {
-    const u = r.request().url();
-    const body = PAGES[u] ?? PAGES[u.split('?')[0]!];
+    const u = r.request().url().split('?')[0]!;
+    const body = PAGES[u] ?? PAGES[u + '/'];
     return body ? r.fulfill({ body, contentType: 'text/html' }) : r.abort();
   });
   mkdirSync(SHOTS, { recursive: true });
@@ -407,7 +407,8 @@ describe('prices from your browsing', () => {
     sentAlerts.length = 0;
 
     const shop = await ctx.newPage();
-    await shop.goto(KOGAN + '?utm_source=newsletter#reviews'); // tracking bits don't matter
+    // As from a search result: the store's own parameters, no trailing slash.
+    await shop.goto(KOGAN.replace(/\/$/, '') + '?_trkparms=amclksrc%3DITM&utm_source=newsletter#reviews');
     await expect.poll(() => browseRows(id), { timeout: 10_000 }).toEqual([39900, 34900]);
     expect(repo.item(id)).toMatchObject({ price_cents: 34900, browse_only: 1 });
     expect(sentAlerts.map((a) => a.title)).toEqual(['Big price drop: Kogan 50" 4K TV']);
@@ -419,7 +420,7 @@ describe('prices from your browsing', () => {
     await shop.waitForTimeout(1500);
     expect(browseRows(id)).toEqual([39900, 34900]);
     const recent = await onExtPage(() => chrome.storage.local.get('recent').then((r) => r.recent as { url: string; outcome: string }[]));
-    expect(recent.map((r) => [new URL(r.url).pathname, r.outcome])).toEqual([['/au/buy/kogan-50-4k-tv/', 'recorded']]); // nothing while it was off
+    expect(recent.map((r) => [new URL(r.url).pathname, r.outcome])).toEqual([['/au/buy/kogan-50-4k-tv', 'recorded']]); // nothing while it was off
 
     // Options: the store, allowed (this test build has every site), and the reading.
     const opts = await ctx.newPage();

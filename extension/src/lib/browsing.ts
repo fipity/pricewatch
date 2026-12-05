@@ -2,7 +2,7 @@
 // it with the shared extractor and send what it showed to the server. Brave
 // only lets the extension see (and read) pages of stores you allowed, one
 // permission per store; nothing else is looked at.
-import { normaliseUrl } from '../../../shared/src/urls.ts';
+import { sameListing } from '../../../shared/src/urls.ts';
 import { ApiError, call } from './api.ts';
 import { readTab, type PageProduct } from './page.ts';
 import type { ObserveResult, Watched } from './types.ts';
@@ -54,12 +54,9 @@ export async function watched(refresh = false): Promise<Watched[]> {
   }
 }
 
-const norm = (u: string) => { try { return normaliseUrl(u); } catch { return u; } };
-
-/** The tracked listing this page is (same rule as the server's: tracking parameters and #hash don't count). */
+/** The tracked listing this page is (shared/src/urls.ts sameListing). */
 export function listingFor(url: string, items: Watched[]): Watched | undefined {
-  const n = norm(url);
-  return items.find((i) => i.url === n);
+  return items.find((i) => sameListing(i.url, url));
 }
 
 // ---------- reading a page ----------
@@ -95,7 +92,7 @@ export async function observeTab(tabId: number, item: Watched, opts: { force?: b
   const base = { itemId: item.id, url: r.url ?? item.url, at: new Date().toISOString() };
   if (!usable(r)) return remember({ ...base, outcome: 'unreadable', detail: r.error ?? 'cant_read' });
   // Navigated to another page meanwhile: not this listing's reading.
-  if (r.url && norm(r.url) !== item.url) return null;
+  if (r.url && !sameListing(item.url, r.url)) return null;
   const p = r.product!;
   await markSent(item.id);
   try {
