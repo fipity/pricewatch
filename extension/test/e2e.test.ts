@@ -365,6 +365,14 @@ describe('updates and server notices', () => {
     await popup.waitForSelector('li.item, .empty, .notice');
     await popup.waitForTimeout(300);
     expect(await popup.locator('.server-notices .notice').count()).toBe(0);
+    // Options' "Check for an update now" only reloads from disk: it says the server
+    // has something newer and that the updater fetches it (or run it now).
+    const opts = await ctx.newPage();
+    await opts.goto(ext('options.html'));
+    await opts.click('#check-update');
+    await opts.waitForSelector('#update-result .notice');
+    expect(await opts.textContent('#update-result')).toBe('The server has a newer build (0.2.1 · newer-build), but this computer’s updater hasn’t fetched it yet (it checks every 15 minutes). To get it now, run pricewatch-extension-update in a terminal, then press this again.');
+    await opts.close();
     // Same build as this extension: never "out of date".
     writeFileSync(join(packDir, 'build.json'), JSON.stringify({ build: builtBuild(), version: '0.2.0', builtAt: '2020-01-01T00:00:00Z', sha256: 'x', size: 1 }));
     await popup.reload();
@@ -391,7 +399,7 @@ describe('updates and server notices', () => {
       // Nothing new on disk: no reload.
       await opts.click('#check-update');
       await opts.waitForSelector('#update-result .notice');
-      expect(await opts.textContent('#update-result')).toMatch(/^The files on disk are this build/);
+      expect(await opts.textContent('#update-result')).toMatch(/^Nothing new on disk/); // no server set up in this profile
 
       // The updater swaps in build "b-next": build.json and the code that carries the id.
       for (const f of ['build.json', ...readdirSync(join(dir, 'assets')).map((a) => `assets/${a}`), 'background.js']) {

@@ -87,8 +87,15 @@ const serverLine = h('div.hint', { id: 'server-build' });
 const checkNow = h('button', { type: 'button', id: 'check-update' }, 'Check for an update now');
 checkNow.addEventListener('click', async () => {
   const r = await chrome.runtime.sendMessage({ type: 'check-build' }) as { running: string; onDisk: string | null; reloading: boolean } | undefined;
-  upd.replaceChildren(h('div', { class: `notice ${r?.reloading ? 'ok' : 'warn'}` },
-    r?.reloading ? `A new build (${r.onDisk}) is on disk: reloading…` : 'The files on disk are this build. The updater brings new ones from the server every 15 minutes.'));
+  if (r?.reloading) { upd.replaceChildren(h('div.notice.ok', null, `A new build (${r.onDisk}) is on disk: reloading…`)); return; }
+  // This button only reloads from the folder on disk; the updater on this
+  // computer is what fetches new files from the server.
+  const b = await serverBuild().catch(() => null);
+  upd.replaceChildren(!b
+    ? h('div.notice.warn', null, 'Nothing new on disk, and the server couldn’t be asked what it has.')
+    : b.build !== BUILD_ID
+      ? h('div.notice.warn', null, `The server has a newer build (${b.version} · ${b.build}), but this computer’s updater hasn’t fetched it yet (it checks every 15 minutes). To get it now, run `, h('code', null, 'pricewatch-extension-update'), ' in a terminal, then press this again.')
+      : h('div.notice.ok', null, 'Up to date: this is the server’s build.'));
 });
 async function showServerBuild() {
   const s = await getSettings();
