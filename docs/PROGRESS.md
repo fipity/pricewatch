@@ -1206,3 +1206,42 @@ House and Ted's. Extension 0.10.0 (reader bundle).
 search per new store from the server's host, all returning results (Chemist
 Warehouse's card titles fixed after it: a badge's alt text won). No listings
 added.
+
+## Phase 26: research, location, JB policy and titles (done 2026-12-06 Sydney time)
+
+**Location setting.** Dashboard → Settings (footer link): postcode and
+suburb, kept in the `settings` table under `location`, with the state worked
+out from Australia Post's postcode ranges (`server/src/location.ts`).
+`GET`/`PUT /api/settings/location` (body only; `null` clears it). Validation
+errors never echo the value; Fastify logs only method and URL. Not used by
+anything yet: phases 27 and 28 will.
+
+**Research.** One product page per store (32), then the store picker by hand
+for chains showing store stock, always with postcode 2000. Verified store
+choice: Repco (cookie `repco-au-myStore`), Officeworks (`OW_STORE_*`), IKEA
+(`nav_state`), Supercheap (`preferredStore_supercheap-au` on the www host,
+geo flags preset; BCF and Rebel share the platform). Bunnings refuses its
+stock request from the server (403). Pickers not verified: Chemist
+Warehouse, Priceline, Autobarn, Camera House, Macpac, Good Guys, PLE,
+Scorptec, Umart, MSY. Centre Com and Ted's list every store's stock on the
+page. Many stores already choose a store from the server's IP. The report
+table is in PLAN.md (Phase 26 findings); raw captures stay in
+`~/.cache/pricewatch-research/r6`.
+
+**JB Hi-Fi policy.** No written policy on its site (sitemap's 660 pages,
+help pages, terms of sale); every product page says "Seen it cheaper? Ask
+for a JB Deal!" (live chat, 13 52 44). Now `may_match`, no rules or
+conditions; price-match tests use Scorptec as the no-policy competitor.
+
+**Titles.** Microdata reads only a Product scope's own properties (an
+`itemprop` whose nearest item scope is the product), so a breadcrumb's
+"Home" inside the Product scope no longer names it (fixture
+`generic/tommy-tshirt`). Migration 11: `items.title_edited`. A title is
+yours when you typed or changed it when adding (the add forms send the
+page's `readTitle`; the same text means it's the page's) or renamed it
+since; finds add titles as the page's. Checks update the page's titles and
+never yours. Existing listings count as yours (nobody recorded whether the
+add form's title was changed). The Amazon "/Audio and HiFi/" is Amazon's own
+title, so the reader is unchanged. Extension 0.11.0.
+
+**Tests.** 402 shared, 256 server, 17 extension, 16 web.

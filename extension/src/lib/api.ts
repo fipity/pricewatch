@@ -1,5 +1,5 @@
 import { getSettings, originPattern } from './settings.ts';
-import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, ServerStatus, StoreSection, Suggestion, BackupStatus, Policies, WeekSummary, SummarySchedule } from './types.ts';
+import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, ServerStatus, StoreSection, Suggestion, BackupStatus, Policies, WeekSummary, SummarySchedule, UserLocation } from './types.ts';
 
 export type ApiErrorKind = 'not_configured' | 'no_permission' | 'unreachable' | 'unauthorized' | 'exists' | 'http';
 
@@ -72,6 +72,9 @@ export const api = {
   items: (sparkDays = 60) => call<{ items: Item[] }>('GET', `/api/items?spark=${sparkDays}&stats=1`).then((r) => r.items),
   groups: () => call<{ groups: Group[] }>('GET', '/api/groups').then((r) => r.groups),
   policies: () => call<Policies>('GET', '/api/price-match'),
+  /** Your location (private, on your server): for delivery costs and home stores. */
+  location: () => call<{ location: UserLocation | null }>('GET', '/api/settings/location').then((r) => r.location),
+  setLocation: (loc: { postcode: string; suburb: string } | null) => call<{ location: UserLocation | null }>('PUT', '/api/settings/location', loc).then((r) => r.location),
   summary: (days = 7) => call<{ summary: WeekSummary; schedule: SummarySchedule | null }>('GET', `/api/summary?days=${days}`),
   addItem: (body: unknown) => call<{ item: Item }>('POST', '/api/items', body).then((r) => r.item),
   updateItem: (id: number, body: unknown) => call<{ item: Item }>('PATCH', `/api/items/${id}`, body).then((r) => r.item),

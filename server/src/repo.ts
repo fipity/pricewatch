@@ -17,6 +17,8 @@ export interface ItemRow {
   identity_ok: string | null;
   /** The buy box, where the page says: seller ("Amazon AU", "Prismtek"), shipper when someone else, availability line. */
   seller: string | null; ships_from: string | null; availability: string | null;
+  /** 1 once the title was edited by hand: checks then leave it alone. */
+  title_edited: number;
 }
 export interface PurchaseRow { id: number; item_id: number; price_cents: number; bought_on: string; window: string; alerted_cents: number | null; created_at: string }
 export interface GroupRow { id: number; name: string; gtin: string | null; mpn: string | null; created_at: string; auto_find: number }
@@ -29,6 +31,8 @@ export interface NewItem {
   targetPriceCents?: number | null;
   /** No server checks: prices come from your visits (stores that block the server). */
   browseOnly?: boolean;
+  /** The title is the page's own (default: yours, kept as given). */
+  titleFromPage?: boolean;
   /** What the extension saw when the item was added; stored as history, never alerted on. */
   seen?: { priceCents?: number | null; wasPriceCents?: number | null; stock?: Stock };
 }
@@ -95,11 +99,11 @@ export class Repo {
       if (n.groupId) this.db.prepare('UPDATE groups SET gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?) WHERE id = ?').run(n.gtin ?? null, n.mpn ?? null, n.groupId);
       const r = this.db.prepare(`INSERT INTO items
         (group_id, url, store, domain, title, image_url, currency, gtin, mpn, sku, brand,
-         alert_any_drop, drop_threshold_pct, alert_back_in_stock, target_price_cents, next_check_at, browse_only)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+         alert_any_drop, drop_threshold_pct, alert_back_in_stock, target_price_cents, next_check_at, browse_only, title_edited)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         groupId, n.url, n.store, n.domain, n.title, n.imageUrl ?? null, n.currency ?? 'AUD', n.gtin ?? null, n.mpn ?? null,
         n.sku ?? null, n.brand ?? null, n.alertAnyDrop === false ? 0 : 1, n.dropThresholdPct ?? null,
-        n.alertBackInStock === false ? 0 : 1, n.targetPriceCents ?? null, nowIso(now), n.browseOnly ? 1 : 0);
+        n.alertBackInStock === false ? 0 : 1, n.targetPriceCents ?? null, nowIso(now), n.browseOnly ? 1 : 0, n.titleFromPage ? 0 : 1);
       const id = Number(r.lastInsertRowid);
       const seen = n.seen && (n.seen.priceCents != null || n.seen.stock) ? n.seen : null;
       if (seen && n.browseOnly) {
@@ -117,7 +121,7 @@ export class Repo {
   }
 
   updateItem(id: number, patch: Partial<Pick<ItemRow, 'title' | 'alert_any_drop' | 'drop_threshold_pct' | 'alert_back_in_stock' | 'target_price_cents' | 'target_alerted' | 'group_id' | 'paused' | 'next_check_at'
-    | 'browse_only' | 'identity_ok' | 'retry_attempt' | 'fail_streak' | 'broken_alerted' | 'last_status' | 'last_error'>>) {
+    | 'browse_only' | 'identity_ok' | 'title_edited' | 'retry_attempt' | 'fail_streak' | 'broken_alerted' | 'last_status' | 'last_error'>>) {
     const keys = Object.keys(patch) as (keyof typeof patch)[];
     if (!keys.length) return;
     this.db.prepare(`UPDATE items SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => patch[k] ?? null), id);

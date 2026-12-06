@@ -70,7 +70,7 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
       }
       repo.db.prepare(`UPDATE items SET
           price_cents = COALESCE(?, price_cents), was_price_cents = ?, stock = ?,
-          title = CASE WHEN title = '' THEN COALESCE(?, title) ELSE title END,
+          title = CASE WHEN title = '' OR title_edited = 0 THEN COALESCE(?, title) ELSE title END,
           store = CASE WHEN ? IS NOT NULL AND store IN (domain, 'www.' || domain) THEN ? ELSE store END,
           image_url = COALESCE(image_url, ?), gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?), sku = COALESCE(sku, ?), brand = COALESCE(brand, ?),
           marketplace = CASE WHEN ? THEN ? ELSE COALESCE(?, marketplace) END,

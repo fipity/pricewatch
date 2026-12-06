@@ -464,7 +464,8 @@ describe('web dashboard', () => {
     await page.click('li.listing.open .pm-all');
     await page.waitForSelector('ul.policies li.policy');
     expect(await page.textContent('li.policy[data-store="officeworks.com.au"] .policy-head')).toBe('OfficeworksBeats by 5%');
-    expect(await page.textContent('li.policy[data-store="jbhifi.com.au"] .policy-head')).toBe('JB Hi-FiCouldn’t read');
+    expect(await page.textContent('li.policy[data-store="jbhifi.com.au"] .policy-head')).toBe('JB Hi-FiMay match');
+    expect(await page.textContent('li.policy[data-store="harveynorman.com.au"] .policy-head')).toBe('Harvey NormanCouldn’t read');
     expect(await page.textContent('li.policy[data-store="officeworks.com.au"]')).toContain('read 5 Dec 2026');
     await page.screenshot({ path: `${SHOTS}/web-price-match-policies.png`, fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -657,5 +658,28 @@ describe('I bought this', () => {
     noErrors(page);
     await ctx.close();
     repo.deleteItem(it.id);
+  });
+
+  test('phone: settings: save a location from the footer link, see it again, clear it', async () => {
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    await page.click('footer.foot a:has-text("Settings")');
+    await page.waitForSelector('form.location');
+    await page.fill('form.location input[name="postcode"]', '2000');
+    await page.fill('form.location input[name="suburb"]', 'haymarket');
+    await page.click('form.location button:has-text("Save")');
+    await page.waitForSelector('.notice.ok');
+    expect(await page.textContent('.notice.ok')).toBe('Saved: Haymarket 2000 (NSW).');
+    await page.reload();
+    await page.waitForSelector('form.location');
+    expect(await page.inputValue('form.location input[name="suburb"]')).toBe('Haymarket');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: `${SHOTS}/web-settings.png`, fullPage: true });
+    await page.click('form.location button:has-text("Clear")');
+    await page.waitForSelector('.notice.ok:has-text("Cleared.")');
+    expect(await page.inputValue('form.location input[name="postcode"]')).toBe('');
+    noErrors(page);
+    await ctx.close();
   });
 });

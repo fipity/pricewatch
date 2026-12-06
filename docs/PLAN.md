@@ -267,7 +267,52 @@ per 100 mL is what matters.
 ### Phases
 
 26. **Probe, JB policy and titles.** Location setting (private). For every supported store: can the server choose a store honestly (and how), and where are the delivery rules (fee, threshold, click-and-collect, postcode zones)? Report table; the user confirms which home stores to pick. JB Hi-Fi policy search, the two title fixes.
-27. **Home store per chain.** Store choice per chain (nearest suggested), the readers read store stock where the page has it, Repco stock, UI ("at Doncaster · online"), alerts unchanged except back-in-stock says where.
+27. **Home store per chain.** Store choice per chain (nearest suggested), the readers read store stock where the page has it, Repco stock, UI ("at Parramatta · online"), alerts unchanged except back-in-stock says where.
 28. **Delivery costs.** Delivery rules table (dated, linked), with-delivery prices on listings, cards and compare, hints with delivery where the policy counts it, README.
 29. **Member prices.** Ask which programs; member price field in readers and history (migration), "your price" in drops, targets, cheapest, summary; hints unchanged.
 30. **Unit prices.** Size parsing with fixtures from the pharmacy, pet and outdoor stores; unit prices on listings, cards and find results.
+
+### Phase 26 findings (2026-12-06)
+
+Probed from the server: one product page per store (all 32), then the store
+picker by hand for the chains that show store stock, always with the Sydney
+placeholder postcode 2000, never yours. "Verified" means choosing another
+store changed what the page says.
+
+| Store | Store stock on the product page | How a store is chosen | Verified | Delivery (headline on the page; rules read in phase 28) | Postcode needed? |
+|---|---|---|---|---|---|
+| Repco | Nothing without a store; with one: "My Store · In Stock · collect tomorrow", nearby stores | Cookie `repco-au-myStore` = store id (`AU_007`); its store finder gives ids | **Yes** (cookie alone works) | No headline; same-day delivery within 5 km of the store | No |
+| Officeworks | Collect quantity and dates for the store | Cookies `OW_STORE_*` (store code `W253`); availability is read per store and postcode | **Yes** | Free metro delivery over $65 | The store's own postcode works |
+| IKEA | "In stock in IKEA Tempe", click and collect there | Cookie `nav_state`: postcode and store id | **Yes** | Delivery & collection options page | The store's own postcode works |
+| Supercheap Auto (BCF, Rebel: same platform) | "(Your store) In Stock", nearby stores with stock | Cookie `preferredStore_<site>` on the www host, with the geo-lookup flags set | **Yes** (Supercheap; BCF and Rebel not separately) | BCF free over $120 (not bulky), Rebel free over $150; Supercheap asks a postcode | For delivery options |
+| Bunnings | Per-store stock after choosing | Store picker | **No: its stock request is refused (403) from the server** | Free delivery on eligible tool orders over $99 | For a delivery estimate |
+| Chemist Warehouse | "Select your location to check stock" | Picker (`selectedStore` in local storage) | No (the picker didn't open for the server) | Shipping & delivery help page | – |
+| Priceline | "Click & Collect at / Standard Delivery to: set your location" | Picker | No | Free standard delivery over $60 for members | For delivery |
+| Autobarn, Camera House, Macpac, The Good Guys, PLE, Scorptec, Umart, MSY | A "set / select your store" control (PLE: "In stock at 4 stores") | Picker; Umart/MSY `region_*` cookies | No (pass 1 only) | Autobarn and Scorptec shipping pages; Camera House free over $99; Macpac free over $100; Good Guys help centre; PLE shipping guide; Umart/MSY delivery help | – |
+| Centre Com, Ted's Cameras | Every store's stock listed on the page | None needed: pick yours from the list | n/a | Centre Com: shipping page, free with its club; Ted's free over $500 | No |
+| Myer | None shown to the server | A store is kept in local storage | No | Payment & delivery page | – |
+| JB Hi-Fi | None shown to the server | – | – | Delivery options help page | – |
+| Amazon AU, Mwave, Kathmandu, David Jones, Target, Petbarn, Sydney Tools, Appliances Online, Costco, Anaconda, Spotlight | None | – | – | Amazon per item on the page; Mwave free, no minimum; Kathmandu $5 for members; David Jones free on appliances over $100; Sydney Tools free over $99; Anaconda and Spotlight free over $120; Costco online prices include delivery; Appliances Online by postcode | Appliances Online, Amazon (delivery by postcode) |
+
+Also found:
+- **Many stores already pick a store or postcode from the server's IP
+  address**, with no input from us (Supercheap, BCF, Rebel, IKEA, Officeworks,
+  Myer, Bunnings, Petbarn, Sydney Tools, Appliances Online). So some stock
+  readings today may be stock at a guessed store, not online stock. Phase 27
+  checks which readers take stock from "In stock at …" text and pins either a
+  chosen store or a neutral default.
+- Alerts mustn't name your store (ntfy has no auth: a store name is an
+  approximate location). The dashboard can.
+- "Nearest store" needs a distance: store finders give it, but only for a
+  postcode sent to them. Without sending yours, phase 27 lists the chain's
+  stores in your state to pick from.
+- JB Hi-Fi: no written price-match policy anywhere on its site (660 pages in
+  its sitemap, help pages, terms of sale), but every product page says "Seen
+  it cheaper? Ask for a JB Deal!" (live chat, 13 52 44). Recorded as *may
+  match*, with no known conditions.
+- Titles: the au.tommy.com "Home" was a breadcrumb inside the page's Product
+  microdata (fixed: only the product's own properties count). The Amazon
+  "/Audio and HiFi/" is Amazon's own product title, in the title element, the
+  page title and image text alike, so the reader is unchanged; rename the
+  listing (renames now stick).
+

@@ -384,7 +384,7 @@ export class Finder {
       const u = new URL(r.url);
       const item = this.repo.createItem({
         url: r.url, store: r.store, domain: u.hostname.replace(/^www\./, ''), title: r.title, imageUrl: r.image_url, currency: r.currency ?? 'AUD',
-        gtin: r.gtin, mpn: r.mpn, sku: r.sku, brand: r.brand, groupId: run.group_id,
+        gtin: r.gtin, mpn: r.mpn, sku: r.sku, brand: r.brand, groupId: run.group_id, titleFromPage: true,
         seen: { priceCents: r.price_cents, wasPriceCents: r.was_price_cents, stock: (r.stock as ItemRow['stock']) ?? 'unknown' },
       });
       this.db.prepare('UPDATE find_results SET item_id = ? WHERE id = ?').run(item.id, r.id);

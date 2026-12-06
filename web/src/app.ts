@@ -40,7 +40,7 @@ function shell(...content: (Node | null)[]) {
       h('button.link.signout', { onclick: () => { clearKey(); void start(); } }, 'Sign out'),
     ),
     ...[healthBanner(), ...content].filter((c): c is Node => c !== null),
-    h('footer.foot', null, version ? `pricewatch ${version} · ` : '', h('a', { href: '#/price-match' }, 'Price-match & returns policies')),
+    h('footer.foot', null, version ? `pricewatch ${version} · ` : '', h('a', { href: '#/price-match' }, 'Price-match & returns policies'), ' · ', h('a', { href: '#/settings' }, 'Settings')),
   );
 }
 
@@ -366,7 +366,7 @@ function confirmForm(r: ExtractResponse, suggestions: Suggestion[]) {
       const pct = Number(threshold.value);
       const groupId = Number((choice?.querySelector('input:checked') as HTMLInputElement | null)?.value) || undefined;
       const item = await api.addItem({
-        url, title: title.value.trim(), store: r.store ?? undefined, priceCents: p.priceCents ?? null, wasPriceCents: p.wasPriceCents ?? null, stock: p.stock,
+        url, title: title.value.trim(), readTitle: p.title ?? undefined, store: r.store ?? undefined, priceCents: p.priceCents ?? null, wasPriceCents: p.wasPriceCents ?? null, stock: p.stock,
         currency: p.currency, imageUrl: p.imageUrl ?? null, gtin: p.gtin ?? null, mpn: p.mpn ?? null, sku: p.sku ?? null, brand: p.brand ?? null,
         settings: { alertAnyDrop: anyDrop.checked, dropThresholdPct: pct === defaultThreshold ? null : pct, alertBackInStock: back.checked, targetPriceCents: target.value() },
         groupId,
@@ -641,6 +641,34 @@ const offerLabel = (p: Policy) => (p.kind === 'beat' ? `Beats by ${p.pct}%` : KI
 const OFFERS = ['beat', 'beat_unstated', 'match', 'may_match'];
 
 /** What each store says it does, where that was read and when: the facts behind the hints. */
+async function renderSettings() {
+  shell(h('p.muted.loading', null, 'Loading…'));
+  let loc;
+  try { loc = await api.location(); } catch (e) { handle(e); return; }
+  if (route() !== 'settings') return;
+  const postcode = h('input', { name: 'postcode', inputmode: 'numeric', pattern: '\\d{4}', maxlength: 4, required: true, autocomplete: 'postal-code', value: loc?.postcode ?? '' }) as HTMLInputElement;
+  const suburb = h('input', { name: 'suburb', maxlength: 40, required: true, autocomplete: 'address-level2', value: loc?.suburb ?? '' }) as HTMLInputElement;
+  const msg = h('div');
+  const save = async (next: { postcode: string; suburb: string } | null) => {
+    try {
+      const saved = await api.setLocation(next);
+      msg.replaceChildren(notice('ok', saved ? `Saved: ${saved.suburb} ${saved.postcode} (${saved.state}).` : 'Cleared.'));
+      if (!saved) { postcode.value = ''; suburb.value = ''; }
+    } catch (e) { msg.replaceChildren(notice('error', errText(e))); }
+  };
+  shell(
+    h('h1', null, 'Settings'),
+    h('section.settings', null,
+      h('h2', null, 'Your location'),
+      h('p', null, 'Used to work out delivery costs and to suggest your nearest store for each chain. It stays on your pricewatch server: it isn’t sent to any store, and alerts never mention it.'),
+      h('form.location', { onsubmit: (e: Event) => { e.preventDefault(); void save({ postcode: postcode.value.trim(), suburb: suburb.value.trim() }); } },
+        h('label', null, 'Postcode ', postcode), h('label', null, 'Suburb ', suburb),
+        h('button.primary', { type: 'submit' }, 'Save'),
+        loc ? h('button.link', { type: 'button', onclick: () => void save(null) }, 'Clear') : null),
+      msg),
+  );
+}
+
 async function renderPolicies() {
   shell(h('p.muted.loading', null, 'Loading…'));
   let data;
@@ -810,6 +838,7 @@ function show() {
   else if (r === 'alerts') void renderAlerts();
   else if (r === 'compare') renderCompare();
   else if (r === 'price-match') void renderPolicies();
+  else if (r === 'settings') void renderSettings();
   else if (r === 'summary') void renderSummary(Number(new URLSearchParams(location.hash.split('?')[1] ?? '').get('days')) || 7);
   else { renderList(); if (openItemId) document.querySelector(`li.listing[data-item="${openItemId}"]`)?.scrollIntoView({ block: 'center' }); }
 }

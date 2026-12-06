@@ -19,6 +19,16 @@ describe('recordCheck', () => {
     expect(ev.item.next_check_at).toBe(at(6).toISOString());
   });
 
+  test('checks keep a reader-set title current, never an edited one', () => {
+    const repo = testRepo();
+    const { id } = repo.createItem(newItem({ title: 'Home', titleFromPage: true }), t0);
+    recordCheck(repo, cfg, id, ok({ priceCents: 6995, title: 'Logo Interlock Knit Boxy T-Shirt' }), 'schedule', at(0), at(0));
+    expect(repo.item(id)!.title).toBe('Logo Interlock Knit Boxy T-Shirt');
+    repo.updateItem(id, { title: 'My tee', title_edited: 1 });
+    recordCheck(repo, cfg, id, ok({ priceCents: 6995, title: 'Logo Interlock Knit Boxy T-Shirt' }), 'schedule', at(6), at(6));
+    expect(repo.item(id)!.title).toBe('My tee');
+  });
+
   test('history only grows when price or stock changes', () => {
     const repo = testRepo();
     const { id } = repo.createItem(newItem(), t0);

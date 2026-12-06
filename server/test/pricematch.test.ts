@@ -19,11 +19,13 @@ function row(store: string, domain: string, price: number | null, over: Partial<
     price_cents: price, was_price_cents: null, stock: 'in_stock', last_status: 'ok', last_error: null,
     last_checked_at: hoursAgo(1), last_ok_at: hoursAgo(1), baseline_at: hoursAgo(100), alert_ref_cents: null,
     next_check_at: NOW.toISOString(), retry_attempt: 0, fail_streak: 0, broken_alerted: 0, paused: 0, created_at: hoursAgo(100),
-    browse_only: 0, last_seen_at: null, marketplace: null, identity_ok: null, seller: null, ships_from: null, availability: null, ...over,
+    browse_only: 0, last_seen_at: null, marketplace: null, identity_ok: null, seller: null, ships_from: null, availability: null, title_edited: 0, ...over,
   };
 }
 const OW = (p: number | null, o: Partial<ItemRow> = {}) => row('Officeworks', 'officeworks.com.au', p, o);
 const JB = (p: number | null, o: Partial<ItemRow> = {}) => row('JB Hi-Fi', 'jbhifi.com.au', p, o);
+/** A competitor whose own pages say it has no price-match policy. */
+const SC = (p: number | null, o: Partial<ItemRow> = {}) => row('Scorptec', 'scorptec.com.au', p, o);
 
 describe('policy table', () => {
   test('every policy is dated and either offers something with a source page, or says why not', () => {
@@ -97,36 +99,42 @@ describe('identity', () => {
 
 describe('hints', () => {
   test('Officeworks beats a cheaper in-stock competitor by 5%, both texts say so', () => {
-    const ow = OW(41800), jb = JB(39900);
+    const ow = OW(41800), jb = SC(39900);
     const [h, ...rest] = hintsFor([ow, jb], NOW);
     expect(rest).toEqual([]);
     expect(h).toMatchObject({ matcherItemId: ow.id, competitorItemId: jb.id, kind: 'beat', pct: 5, resultCents: 37905, identity: 'confirmed', caveats: [] });
-    expect(h!.text).toBe('JB Hi-Fi has it for $399: Officeworks beats that by 5%, about $379.05');
-    expect(h!.competitorText).toBe('Officeworks beats this by 5%: show them $399 at JB Hi-Fi, about $379.05');
+    expect(h!.text).toBe('Scorptec has it for $399: Officeworks beats that by 5%, about $379.05');
+    expect(h!.competitorText).toBe('Officeworks beats this by 5%: show them $399 at Scorptec, about $379.05');
     expect(h!.policy.claim).toMatch(/1300 633 423/);
   });
 
   test('no hint when the competitor is dearer, equal, not in stock, unpriced, stale or paused', () => {
-    expect(hintsFor([OW(41800), JB(41800)], NOW)).toEqual([]);
-    expect(hintsFor([OW(41800), JB(42000)], NOW)).toEqual([]);
-    expect(hintsFor([OW(41800), JB(39900, { stock: 'out_of_stock' })], NOW)).toEqual([]);
-    expect(hintsFor([OW(41800), JB(39900, { stock: 'unknown' })], NOW)).toEqual([]);
-    expect(hintsFor([OW(41800), JB(null)], NOW)).toEqual([]);
-    expect(hintsFor([OW(41800), JB(39900, { last_ok_at: hoursAgo(FRESH_DAYS * 24 + 1) })], NOW)).toEqual([]);
-    expect(hintsFor([OW(41800), JB(39900, { paused: 1 })], NOW)).toHaveLength(0);
+    expect(hintsFor([OW(41800), SC(41800)], NOW)).toEqual([]);
+    expect(hintsFor([OW(41800), SC(42000)], NOW)).toEqual([]);
+    expect(hintsFor([OW(41800), SC(39900, { stock: 'out_of_stock' })], NOW)).toEqual([]);
+    expect(hintsFor([OW(41800), SC(39900, { stock: 'unknown' })], NOW)).toEqual([]);
+    expect(hintsFor([OW(41800), SC(null)], NOW)).toEqual([]);
+    expect(hintsFor([OW(41800), SC(39900, { last_ok_at: hoursAgo(FRESH_DAYS * 24 + 1) })], NOW)).toEqual([]);
+    expect(hintsFor([OW(41800), SC(39900, { paused: 1 })], NOW)).toHaveLength(0);
   });
 
   test('no hint when the matcher can’t sell it (out of stock or no price), or for two listings at one store', () => {
-    expect(hintsFor([OW(41800, { stock: 'out_of_stock' }), JB(39900)], NOW)).toEqual([]);
-    expect(hintsFor([OW(null), JB(39900)], NOW)).toEqual([]);
+    expect(hintsFor([OW(41800, { stock: 'out_of_stock' }), SC(39900)], NOW)).toEqual([]);
+    expect(hintsFor([OW(null), SC(39900)], NOW)).toEqual([]);
     expect(hintsFor([OW(41800), OW(39900)], NOW)).toEqual([]);
   });
 
-  test('stores without a confirmed policy never offer: JB, The Good Guys, Scorptec, unknown shops', () => {
-    expect(hintsFor([JB(41800), OW(39900)], NOW)).toEqual([]);
-    expect(hintsFor([row('The Good Guys', 'thegoodguys.com.au', 41800), JB(39900)], NOW)).toEqual([]);
-    expect(hintsFor([row('Scorptec', 'scorptec.com.au', 41800), JB(39900)], NOW)).toEqual([]);
-    expect(hintsFor([row('Tommy', 'au.tommy.com', 41800), JB(39900)], NOW)).toEqual([]);
+  test('stores without a confirmed policy never offer: The Good Guys, Scorptec, unknown shops', () => {
+    expect(hintsFor([row('The Good Guys', 'thegoodguys.com.au', 41800), SC(39900)], NOW)).toEqual([]);
+    expect(hintsFor([SC(41800), row('Tommy', 'au.tommy.com', 39900)], NOW)).toEqual([]);
+    expect(hintsFor([row('Tommy', 'au.tommy.com', 41800), SC(39900)], NOW)).toEqual([]);
+  });
+
+  test('JB Hi-Fi decides case by case: “may match”, by live chat or phone', () => {
+    const [h] = hintsFor([JB(41800), OW(39900)], NOW);
+    expect(h).toMatchObject({ kind: 'may_match' });
+    expect(h!.text).toBe('Officeworks has it for $399: JB Hi-Fi may match that');
+    expect(POLICIES.find((p) => p.domain === 'jbhifi.com.au')!.claim).toMatch(/Live chat or 13 52 44/);
   });
 
   test('Petbarn matches .com.au competitors only (its own page says so)', () => {
@@ -143,14 +151,14 @@ describe('hints', () => {
   });
 
   test('nothing to compare: the hint comes with "check it’s the same model"', () => {
-    const [h] = hintsFor([OW(41800, { gtin: null, title: 'Grill press' }), JB(39900, { gtin: null, title: 'Grill press weight' })], NOW);
+    const [h] = hintsFor([OW(41800, { gtin: null, title: 'Grill press' }), SC(39900, { gtin: null, title: 'Grill press weight' })], NOW);
     expect(h!.identity).toBe('unconfirmed');
     expect(h!.caveats[0]).toMatch(/same model/);
   });
 
   test('the cheapest eligible competitor wins; several matchers are sorted by what you’d pay', () => {
     const ow = OW(45000), bun = row('Bunnings', 'bunnings.com.au', 46000);
-    const jb = JB(42000), gg = row('The Good Guys', 'thegoodguys.com.au', 40000);
+    const jb = SC(42000), gg = row('The Good Guys', 'thegoodguys.com.au', 40000);
     const hints = hintsFor([ow, bun, jb, gg], NOW);
     expect(hints.map((h) => [h.matcherStore, h.competitorStore, h.resultCents])).toEqual([
       ['Bunnings', 'The Good Guys', 36000],
@@ -199,9 +207,9 @@ describe('hints', () => {
     expect(hintsFor([myer(41800), row('Amazon AU', 'amazon.com.au', 39900)], NOW)).toEqual([]);
     expect(hintsFor([myer(41800), row('Mwave', 'mwave.com.au', 39900)], NOW)).toEqual([]);
     expect(hintsFor([myer(41800), row('Costco', 'costco.com.au', 39900)], NOW)).toEqual([]); // membership pricing
-    const [h] = hintsFor([myer(41800), JB(39900)], NOW);
+    const [h] = hintsFor([myer(41800), SC(39900)], NOW);
     expect(h).toMatchObject({ kind: 'may_match', resultCents: 39900 });
-    expect(h!.text).toBe('JB Hi-Fi has it for $399: Myer may match that');
+    expect(h!.text).toBe('Scorptec has it for $399: Myer may match that');
   });
 
   test('Supercheap says it beats but not by how much: "under" the price, never an invented %', () => {
@@ -212,9 +220,9 @@ describe('hints', () => {
 
   test('Appliances Online agency brands are left out (brand or title)', () => {
     const ao = (o: Partial<ItemRow>) => row('Appliances Online', 'appliancesonline.com.au', 300000, o);
-    expect(hintsFor([ao({ brand: 'Miele', title: 'Miele dishwasher' }), JB(280000, { title: 'Miele dishwasher' })], NOW)).toEqual([]);
-    expect(hintsFor([ao({ brand: null, title: 'Speed Queen washer' }), JB(280000, { title: 'Speed Queen washer' })], NOW)).toEqual([]);
-    expect(hintsFor([ao({ brand: 'Samsung', title: 'Samsung washer' }), JB(280000, { title: 'Samsung washer' })], NOW)).toHaveLength(1);
+    expect(hintsFor([ao({ brand: 'Miele', title: 'Miele dishwasher' }), SC(280000, { title: 'Miele dishwasher' })], NOW)).toEqual([]);
+    expect(hintsFor([ao({ brand: null, title: 'Speed Queen washer' }), SC(280000, { title: 'Speed Queen washer' })], NOW)).toEqual([]);
+    expect(hintsFor([ao({ brand: 'Samsung', title: 'Samsung washer' }), SC(280000, { title: 'Samsung washer' })], NOW)).toHaveLength(1);
   });
 
   test('a browse-only competitor counts while its last visit is fresh, with its age', () => {
@@ -226,15 +234,15 @@ describe('hints', () => {
 
   test('an old policy reading is flagged', () => {
     const later = new Date('2027-08-01T00:00:00Z');
-    const [h] = hintsFor([OW(41800, { last_ok_at: later.toISOString() }), JB(39900, { last_ok_at: later.toISOString() })], later);
+    const [h] = hintsFor([OW(41800, { last_ok_at: later.toISOString() }), SC(39900, { last_ok_at: later.toISOString() })], later);
     expect(h!.caveats.at(-1)).toMatch(/The Officeworks policy was read \d+ months ago/);
   });
 
   test('alert line: as the cheaper listing first, else as the store that would match', () => {
-    const ow = OW(41800), jb = JB(39900), gg = row('The Good Guys', 'thegoodguys.com.au', 42000);
+    const ow = OW(41800), jb = SC(39900), gg = row('The Good Guys', 'thegoodguys.com.au', 42000);
     const hints = hintsFor([ow, jb, gg], NOW);
-    expect(alertHint(jb.id, hints)).toBe('Officeworks beats this by 5%: show them $399 at JB Hi-Fi, about $379.05 (a hint, not a promise)');
-    expect(alertHint(ow.id, hints)).toBe('JB Hi-Fi has it for $399: Officeworks beats that by 5%, about $379.05 (a hint, not a promise)');
+    expect(alertHint(jb.id, hints)).toBe('Officeworks beats this by 5%: show them $399 at Scorptec, about $379.05 (a hint, not a promise)');
+    expect(alertHint(ow.id, hints)).toBe('Scorptec has it for $399: Officeworks beats that by 5%, about $379.05 (a hint, not a promise)');
     expect(alertHint(gg.id, hints)).toBeNull();
   });
 });
@@ -246,7 +254,7 @@ describe('alerts carry the hint without changing what is alerted', () => {
     const sent: Alert[] = [];
     const alerter = new Alerter(repo, cfg, async (a) => { sent.push(a); }, silentLog);
     const ow = repo.createItem(newItem({ url: 'https://www.officeworks.com.au/p/1', store: 'Officeworks', domain: 'officeworks.com.au', title: 'Sony WH-1000XM6', gtin: '4548736162624' }));
-    const jb = repo.createItem(newItem({ url: 'https://www.jbhifi.com.au/p/1', title: 'Sony WH-1000XM6', gtin: '4548736162624', groupId: ow.group_id }));
+    const jb = repo.createItem(newItem({ url: 'https://www.scorptec.com.au/p/1', store: 'Scorptec', domain: 'scorptec.com.au', title: 'Sony WH-1000XM6', gtin: '4548736162624', groupId: ow.group_id }));
     let h = 0;
     const check = async (id: number, cents: number) => {
       h++;
@@ -261,7 +269,7 @@ describe('alerts carry the hint without changing what is alerted', () => {
     const s = await setup();
     const [a] = await s.check(s.jb.id, 39900);
     expect(a!.kind).toBe('drop');
-    expect(a!.message.split('\n')).toEqual(['$419 → $399 (−4.8%) at JB Hi-Fi', 'Officeworks beats this by 5%: show them $399 at JB Hi-Fi, about $379.05 (a hint, not a promise)']);
+    expect(a!.message.split('\n')).toEqual(['$419 → $399 (−4.8%) at Scorptec', 'Officeworks beats this by 5%: show them $399 at Scorptec, about $379.05 (a hint, not a promise)']);
     expect(a!.dedupeKey).toMatch(new RegExp(`^${s.jb.id}:price:39900:\\d+$`));
   });
 
@@ -269,7 +277,7 @@ describe('alerts carry the hint without changing what is alerted', () => {
     const s = await setup();
     await s.check(s.jb.id, 39900);
     const [a] = await s.check(s.ow.id, 41000);
-    expect(a!.message).toMatch(/JB Hi-Fi has it for \$399: Officeworks beats that by 5%/);
+    expect(a!.message).toMatch(/Scorptec has it for \$399: Officeworks beats that by 5%/);
     const [b] = await s.check(s.ow.id, 39000);
     expect(b!.message).not.toMatch(/hint/);
   });

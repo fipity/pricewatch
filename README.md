@@ -65,6 +65,9 @@ It's built to stay on your own network: your LAN and/or [Tailscale](https://tail
 
 - **Weekly summary:** Sunday at 18:00 (`SUMMARY_DAY`, `SUMMARY_TIME`, `TIMEZONE`; `SUMMARY=off` turns it off), one normal-priority alert with the week's price drops, listings at a low ("lowest in 90 days", or since tracking began once tracked for two weeks), back in stock, new finds at other stores, listings the server can't check, and a health line (pricewatch unwell, a failed backup, or "All well: 312 checks this week, last backup Sun 3:30 am"). Five lines a section at most. Nothing to say: no alert. Tapping it opens the dashboard's **Week** tab (`#/summary`, `GET /api/summary?days=7`), which shows the same summary any time, for 7, 14 or 30 days, with links to each listing.
 
+- **Your location** (dashboard → Settings, in the footer): postcode and suburb, for delivery costs and choosing your nearest stores in later versions. It stays in your server's database (and its backups): it isn't logged, isn't sent to any store, and alerts never mention it.
+- **Titles:** a listing keeps a title you typed or changed. A title left as the page gave it is updated when a check reads a better one (a fixed reader, for example).
+
 - **Nightly backups** of the database into `./backups`, the newest 14 kept (see [Backups](#backups)).
 - **Phone app:** the dashboard installs to your home screen from the Tailscale address (see [Web dashboard](#5-web-dashboard)).
 - **Web dashboard:** everything the popup does, in any browser on your LAN or tailnet, phone included (see [Web dashboard](#5-web-dashboard)). It can also add a product from a pasted link.
@@ -219,10 +222,11 @@ Some stores match or beat a competitor's lower price. When you track a product a
 | Sydney Tools | Matches Australian authorised dealers with a physical store, before buying. Not online-only shops, marketplaces, Festool or Fein. |
 | David Jones | Matches Australian retailers with a physical store, before buying (in store or live chat). Not online-only shops, marketplace sellers, warehouses or member discounts. |
 | Camera House, Ted's Cameras | *May* match: Camera House stores review each request; Ted's replies to an online price enquiry with its best price (items over $100). |
+| JB Hi-Fi | *May* match: every product page says "Seen it cheaper? Ask for a JB Deal!" (live chat, 13 52 44 or in store). It has no written policy, so there are no known conditions (read 6 Dec 2026). |
 
 Policies for the stores added in phase 25 were read on 6 Dec 2026.
 
-No hints from: Scorptec (no official policy), The Good Guys (no match policy; its 30-day guarantee is store credit with Gold Service Extras), Big W (its Black Friday 2026 promise was a one-off), PLE, Centre Com, Mwave, Target, Costco, Amazon AU, Kmart, Chemist Warehouse, Priceline, Kathmandu, Repco and IKEA (no policy on their pages), and JB Hi-Fi, Harvey Norman and Bing Lee (their policy pages couldn't be read from the server, or weren't found). Every store can still be the cheaper store a hint names.
+No hints from: Scorptec (no official policy), The Good Guys (no match policy; its 30-day guarantee is store credit with Gold Service Extras), Big W (its Black Friday 2026 promise was a one-off), PLE, Centre Com, Mwave, Target, Costco, Amazon AU, Kmart, Chemist Warehouse, Priceline, Kathmandu, Repco and IKEA (no policy on their pages), and Harvey Norman and Bing Lee (their policy pages couldn't be read from the server). Every store can still be the cheaper store a hint names.
 
 A hint needs:
 - the cheaper listing **in stock** (unknown isn't enough), with a price read in the last 3 days (a visit counts, for browse-only stores);

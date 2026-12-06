@@ -24,6 +24,7 @@ import { localDate, partsIn } from './backups.ts';
 import type { Finder } from './finder.ts';
 import type { Watchdog } from './watchdog.ts';
 import type { Backups } from './backups.ts';
+import { getLocation, setLocation, stateOf } from './location.ts';
 
 export const VERSION = '0.1.0';
 
@@ -53,6 +54,8 @@ const newItem = z.object({
   settings: settings.optional(),
   /** Default: on for stores that block the server. */
   browseOnly: z.boolean().optional(),
+  /** The title the page gave (the add form shows it to edit): unchanged, checks keep it current. */
+  readTitle: z.string().optional(),
 });
 const itemPatch = z.object({
   title: z.string().trim().min(1).max(500).optional(),
@@ -221,6 +224,18 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     afterPurchase: { policies: AFTER_POLICIES, noLimitWatchDays: NO_LIMIT_WATCH_DAYS, notFoundWatchDays: NOT_FOUND_WATCH_DAYS },
   }));
 
+  /** Your location: private, for delivery costs and home stores. In the body only, never a URL. */
+  app.get('/api/settings/location', async () => ({ location: getLocation(repo.db) }));
+  app.put('/api/settings/location', async (req) => {
+    const b = z.object({
+      postcode: z.string().trim().regex(/^\d{4}$/, 'four digits').refine((p) => stateOf(p) !== null, 'not an Australian postcode'),
+      suburb: z.string().trim().min(2).max(40).regex(/^[A-Za-z][A-Za-z .'-]*$/, 'letters, spaces, hyphens and apostrophes only'),
+    }).nullable().parse(req.body ?? null);
+    const loc = b && { postcode: b.postcode, suburb: b.suburb.replace(/\s+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()), state: stateOf(b.postcode)! };
+    setLocation(repo.db, loc);
+    return { location: loc };
+  });
+
   app.get('/api/health', { logLevel: 'warn' }, async () => ({ ok: true, version: VERSION }));
 
   app.get('/api/status', async () => ({
@@ -266,6 +281,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
       groupId: b.groupId, alertAnyDrop: b.settings?.alertAnyDrop, dropThresholdPct: b.settings?.dropThresholdPct,
       alertBackInStock: b.settings?.alertBackInStock, targetPriceCents: b.settings?.targetPriceCents,
       browseOnly: b.browseOnly ?? !!browseOnlyStore(u.hostname),
+      titleFromPage: b.readTitle !== undefined && b.readTitle.trim() === b.title,
       seen: { priceCents: b.priceCents, wasPriceCents: b.wasPriceCents, stock: b.stock },
     });
     return reply.code(201).send({ item: pub(row) });
@@ -305,7 +321,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     // Only a different target re-arms (and maybe alerts); re-saving the same value is a no-op.
     const newTarget = b.settings?.targetPriceCents !== undefined && b.settings.targetPriceCents !== before.target_price_cents;
     repo.updateItem(id, {
-      ...(b.title !== undefined && { title: b.title }),
+      ...(b.title !== undefined && b.title !== before.title && { title: b.title, title_edited: 1 }),
       ...(b.groupId !== undefined && { group_id: b.groupId }),
       ...(b.paused !== undefined && { paused: b.paused ? 1 : 0 }),
       ...(b.identityOk !== undefined && { identity_ok: b.identityOk ? identitySig(before) : null }),

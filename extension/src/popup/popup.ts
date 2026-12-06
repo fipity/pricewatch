@@ -183,7 +183,7 @@ function renderConfirm(r: PageProduct, suggestions: Suggestion[] = []) {
     try {
       const pct = Number(threshold.value);
       await api.addItem({
-        url, title: title.value.trim(), store: r.store, priceCents: p.priceCents ?? null, wasPriceCents: p.wasPriceCents ?? null, stock: p.stock,
+        url, title: title.value.trim(), readTitle: p.title ?? undefined, store: r.store, priceCents: p.priceCents ?? null, wasPriceCents: p.wasPriceCents ?? null, stock: p.stock,
         currency: p.currency, imageUrl: p.imageUrl ?? null, gtin: p.gtin ?? null, mpn: p.mpn ?? null, sku: p.sku ?? null, brand: p.brand ?? null,
         settings: { alertAnyDrop: anyDrop.checked, dropThresholdPct: pct === defaultThreshold ? null : pct, alertBackInStock: backInStock.checked, targetPriceCents: target.value() },
         groupId: choice.value(), browseOnly: browseOnly.checked,

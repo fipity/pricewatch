@@ -157,8 +157,6 @@ export const POLICIES: Policy[] = [
   P({ domain: 'kmart.com.au', store: 'Kmart', kind: 'none', source: 'https://www.kmart.com.au/pricematch', summary: 'Its old price match address now opens the home page; no policy found on its help pages.' }),
 
   // Couldn't read their own page from here.
-  P({ domain: 'jbhifi.com.au', store: 'JB Hi-Fi', kind: 'unknown', source: 'https://www.jbhifi.com.au/pages/help-and-support',
-    summary: 'JB Hi-Fi is widely reported to match competitors’ prices, but no policy page was found on its site (help pages and sitemap searched), so no hints until one is.' }),
   P({ domain: 'harveynorman.com.au', store: 'Harvey Norman', kind: 'unknown', source: 'https://www.harveynorman.com.au/customer-service/price-match-guarantee',
     summary: 'Has a price guarantee page, but it blocks pricewatch’s server, so it hasn’t been read.' }),
   P({ domain: 'binglee.com.au', store: 'Bing Lee', kind: 'unknown', source: 'https://www.binglee.com.au/help/competitor-pricing-policy',
@@ -242,6 +240,14 @@ export const POLICIES: Policy[] = [
     summary: 'Online Price Enquiry: for a lower advertised price on an Australian retailer’s website, Ted’s replies with its best online price. Not a guaranteed price match.',
     claim: 'The Price Enquiry button on the product page; replies can take up to two business days.',
     conditions: ['Online orders by phone or email only, not in its stores', 'Not items under $100, pre-orders, backorders or low stock'],
+  }),
+  // Round 6: no written policy anywhere on its site (660 pages in its sitemap,
+  // help pages, terms of sale), but every product page asks for one.
+  P5({
+    domain: 'jbhifi.com.au', store: 'JB Hi-Fi', kind: 'may_match',
+    source: 'https://www.jbhifi.com.au/pages/help-and-support/terms-of-sale',
+    summary: '“Seen it cheaper? Ask for a JB Deal!” on every product page: JB decides each request itself. It has no written price-match policy (not in its help pages or terms of sale), so no conditions are known.',
+    claim: 'Live chat or 13 52 44 (the banner on the product page), or ask in store.',
   }),
   P5({ domain: 'ikea.com', store: 'IKEA', kind: 'none', source: 'https://www.ikea.com/au/en/customer-service/returns-claims/',
     summary: 'No price match policy on its Australian customer service pages.' }),

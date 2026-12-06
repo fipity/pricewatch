@@ -38,6 +38,17 @@ describe('auth', () => {
 });
 
 describe('items', () => {
+  test('a title added as the page gave it is the page’s (checks keep it current) until you rename it', async () => {
+    const asRead = (await add({ ...jb, url: 'https://www.jbhifi.com.au/products/a', readTitle: jb.title })).json().item;
+    expect(repo.item(asRead.id)!.title_edited).toBe(0);
+    const typed = (await add({ ...jb, url: 'https://www.jbhifi.com.au/products/b', readTitle: 'Something else' })).json().item;
+    expect(repo.item(typed.id)!.title_edited).toBe(1);
+    await app.inject({ method: 'PATCH', url: `/api/items/${asRead.id}`, headers: auth, payload: { title: asRead.title } });
+    expect(repo.item(asRead.id)!.title_edited).toBe(0); // re-saving the same title isn't an edit
+    await app.inject({ method: 'PATCH', url: `/api/items/${asRead.id}`, headers: auth, payload: { title: 'Lounge streamer' } });
+    expect(repo.item(asRead.id)!.title_edited).toBe(1);
+  });
+
   test('add, list, get, update, delete', async () => {
     const res = await add(jb);
     expect(res.statusCode).toBe(201);
@@ -53,6 +64,8 @@ describe('items', () => {
     expect(patched.json().item.settings).toEqual({ alertAnyDrop: false, dropThresholdPct: 25, customThreshold: true, alertBackInStock: true, targetPriceCents: null });
     const reset = await app.inject({ method: 'PATCH', url: `/api/items/${item.id}`, headers: auth, payload: { settings: { dropThresholdPct: null } } });
     expect(reset.json().item.settings).toMatchObject({ dropThresholdPct: 10, customThreshold: false });
+    // Added without the page's title: the title is yours. Renaming keeps it yours.
+    expect(repo.item(item.id)!.title_edited).toBe(1);
 
     expect((await app.inject({ method: 'DELETE', url: `/api/items/${item.id}`, headers: auth })).statusCode).toBe(204);
     expect((await app.inject({ url: `/api/items/${item.id}`, headers: auth })).statusCode).toBe(404);
@@ -465,3 +478,19 @@ describe('I bought this', () => {
     expect([r.noLimitWatchDays, r.notFoundWatchDays]).toEqual([90, 30]);
   });
 });
+
+describe('location setting', () => {
+  test('saved privately, validated without echoing the value, cleared with null', async () => {
+    const put = (payload: unknown) => app.inject({ method: 'PUT', url: '/api/settings/location', headers: { ...auth, 'content-type': 'application/json' }, payload: JSON.stringify(payload) });
+    expect((await app.inject({ url: '/api/settings/location', headers: auth })).json()).toEqual({ location: null });
+    const saved = await put({ postcode: '2000', suburb: 'sydney  south' });
+    expect(saved.json().location).toEqual({ postcode: '2000', suburb: 'Sydney South', state: 'NSW' });
+    expect((await app.inject({ url: '/api/settings/location', headers: auth })).json().location.state).toBe('NSW');
+    const bad = await put({ postcode: '0123', suburb: 'Nowhere<script>' });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.body).not.toMatch(/0123|Nowhere/);
+    expect((await put(null)).json()).toEqual({ location: null });
+    expect((await app.inject({ url: '/api/settings/location' })).statusCode).toBe(401);
+  });
+});
+

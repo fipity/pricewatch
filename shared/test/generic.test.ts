@@ -29,6 +29,11 @@ describe('generic chain', () => {
     expect(r.sources.priceCents).toBe('microdata');
   });
 
+  test('microdata: a breadcrumb inside the Product scope doesn’t name the product (au.tommy.com read "Home")', () => {
+    const r = extractFixture('generic/tommy-tshirt');
+    expect([r.product.title, r.sources.title, r.product.priceCents]).toEqual(['Logo Interlock Knit Boxy T-Shirt', 'microdata', 6995]);
+  });
+
   test('OpenGraph product meta tags', () => {
     const r = extractFixture('generic/meta-tags');
     expect(r.ok).toBe(true);

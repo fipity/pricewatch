@@ -198,6 +198,11 @@ const MIGRATIONS: string[] = [
      created_at    TEXT NOT NULL
    );
    CREATE INDEX purchases_item ON purchases(item_id, bought_on);`,
+  // 11: the title is yours (typed or confirmed when adding, or edited since).
+  // Checks keep the other titles current (a fixed reader renames "Home" to the
+  // product's name) and never touch yours. Existing listings: yours, since the
+  // add form let you change the title and nobody recorded whether you did.
+  `ALTER TABLE items ADD COLUMN title_edited INTEGER NOT NULL DEFAULT 1;`,
 ];
 
 export function openDb(path: string): DB {

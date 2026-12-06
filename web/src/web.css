@@ -191,3 +191,8 @@ li.found + li.found { border-top: 1px solid var(--border); }
   .after-table th, .after-table td { display: block; border: 0; padding: 2px 0; }
 }
 .opt-in-note { font-size: 13px; margin: 0 0 4px; }
+
+/* Settings: your location */
+form.location { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 10px; }
+form.location label { display: grid; gap: 4px; }
+form.location input[name="postcode"] { width: 6em; }

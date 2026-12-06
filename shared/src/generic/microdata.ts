@@ -11,12 +11,24 @@ function propValue(el: Element | null): string | undefined {
   return c || undefined;
 }
 
+/**
+ * A scope's own property: the first `itemprop` whose nearest enclosing item is
+ * this scope, not one nested in it. A Product scope often wraps the whole page,
+ * breadcrumbs included, and a breadcrumb's "Home" is not the product's name.
+ */
+function own(scope: Element, name: string): Element | null {
+  for (const el of scope.querySelectorAll(`[itemprop~="${name}"]`)) {
+    if (el.parentElement?.closest('[itemscope]') === scope) return el;
+  }
+  return null;
+}
+
 export function fromMicrodata(doc: Document, url: URL): Partial_ | null {
   const scope = doc.querySelector('[itemtype*="schema.org/Product"]');
   if (!scope) return null;
-  const prop = (name: string) => scope.querySelector(`[itemprop="${name}"]`);
-  const offer = scope.querySelector('[itemprop="offers"]') ?? scope;
-  const op = (name: string) => offer.querySelector(`[itemprop="${name}"]`) ?? prop(name);
+  const prop = (name: string) => own(scope, name) ?? scope.querySelector(`[itemprop="${name}"]`);
+  const offer = own(scope, 'offers') ?? scope.querySelector('[itemprop="offers"]') ?? scope;
+  const op = (name: string) => (offer === scope ? null : own(offer, name) ?? offer.querySelector(`[itemprop="${name}"]`)) ?? prop(name);
   const gtin = ['gtin13', 'gtin', 'gtin12', 'gtin14', 'gtin8'].map((g) => propValue(prop(g))).find(Boolean);
   return {
     isProduct: true,

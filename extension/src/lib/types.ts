@@ -185,3 +185,6 @@ export interface WeekSummary {
   health: { ok: boolean; lines: string[] }; empty: boolean;
 }
 export interface SummarySchedule { on: boolean; day: string; time: string; timeZone: string; nextAt: string | null }
+
+/** Your location, kept only on your server (delivery costs, home stores). */
+export interface UserLocation { postcode: string; suburb: string; state: string }
