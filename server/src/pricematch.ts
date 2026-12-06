@@ -51,6 +51,8 @@ export interface Policy {
     noMarketplace?: boolean;
     /** Membership-only prices (Costco, warehouse clubs) don't count. */
     noMembersOnly?: boolean;
+    /** Only competitors on a .com.au domain (Petbarn). */
+    auDomain?: boolean;
     /** These competitors (domains) are named as excluded. */
     excludes?: string[];
   };
@@ -60,7 +62,10 @@ export interface Policy {
   ownMarketplaceExcluded?: string;
 }
 
-const P = (p: Omit<Policy, 'checked'>): Policy => ({ checked: CHECKED, ...p });
+/** Round 5 stores were read a day later (docs/PROGRESS.md, phase 25). */
+export const CHECKED_R5 = '2026-12-06';
+const P = (p: Omit<Policy, 'checked'> & { checked?: string }): Policy => ({ checked: CHECKED, ...p });
+const P5 = (p: Omit<Policy, 'checked'>): Policy => P({ ...p, checked: CHECKED_R5 });
 
 export const POLICIES: Policy[] = [
   P({
@@ -162,6 +167,20 @@ export const POLICIES: Policy[] = [
   P({ domain: 'dicksmith.com.au', store: 'Dick Smith', kind: 'unknown', source: null, summary: 'Its own pages haven’t been checked yet.' }),
   P({ domain: 'ebay.com.au', store: 'eBay', kind: 'unknown', source: null, summary: 'Its own pages haven’t been checked yet (it is a marketplace).' }),
   P({ domain: 'catch.com.au', store: 'Catch', kind: 'unknown', source: null, summary: 'Its own pages haven’t been checked yet.' }),
+
+  // Round 5 stores (read 2026-12-06).
+  P5({
+    domain: 'petbarn.com.au', store: 'Petbarn', kind: 'match',
+    source: 'https://www.petbarn.com.au/price-guarantee',
+    summary: 'Petbarn Price Guarantee: the everyday or sale price of an identical product in stock at an Australian competitor (a store, or a .com.au website) is matched at the time you buy.',
+    claim: 'Before you buy: show a team member in store, or ask by LiveChat, on 1300 655 896 or at info@petbarn.com.au.',
+    conditions: ['The display price, without delivery', 'Not repeat-delivery or subscription prices, coupons, cashback, bundles, clearance, short-dated stock or marketplace sites', 'Not prices below Petbarn’s cost'],
+    rules: { auDomain: true, noMarketplace: true },
+  }),
+  P5({ domain: 'chemistwarehouse.com.au', store: 'Chemist Warehouse', kind: 'none', source: 'https://www.chemistwarehouse.com.au/help-centre/terms-and-policies/terms-and-conditions',
+    summary: 'No price match policy on its terms, returns or help pages.' }),
+  P5({ domain: 'priceline.com.au', store: 'Priceline', kind: 'none', source: 'https://www.priceline.com.au/priceline-policies',
+    summary: 'No price match policy on its policies, terms of sale or FAQ pages.' }),
 ];
 
 /**
@@ -185,7 +204,9 @@ export const TRAITS: Record<string, Traits> = {
   'appliancesonline.com.au': { physical: null },
   ...Object.fromEntries(['officeworks.com.au', 'jbhifi.com.au', 'thegoodguys.com.au', 'harveynorman.com.au', 'binglee.com.au', 'kmart.com.au',
     'target.com.au', 'scorptec.com.au', 'umart.com.au', 'ple.com.au', 'centrecom.com.au', 'anacondastores.com', 'bcf.com.au',
-    'rebelsport.com.au', 'supercheapauto.com.au'].map((d) => [d, { physical: true }])),
+    'rebelsport.com.au', 'supercheapauto.com.au', 'priceline.com.au', 'petbarn.com.au'].map((d) => [d, { physical: true }])),
+  // "Online Only" items are sold by Marketplace Partners.
+  'chemistwarehouse.com.au': { physical: true, marketplace: 'some' },
 };
 
 const bare = (d: string) => d.toLowerCase().replace(/^(www\d?|m)\./, '');
@@ -311,6 +332,7 @@ export function hintsFor(items: ItemRow[], now = new Date()): Hint[] {
       const r = policy.rules ?? {};
       if (r.excludes?.some((d) => bare(c.domain) === d || bare(c.domain).endsWith('.' + d))) continue;
       if (r.physicalStore && t.physical !== true) continue;
+      if (r.auDomain && !bare(c.domain).endsWith('.com.au')) continue;
       if (r.noMembersOnly && t.membersOnly) continue;
       if (r.noMarketplace && (t.marketplace === 'all' || c.marketplace === 1)) continue;
 

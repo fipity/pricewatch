@@ -62,6 +62,7 @@ function domainOfExtractor(id: string): string {
     scorptec: 'scorptec.com.au', centrecom: 'centrecom.com.au', mwave: 'mwave.com.au', ple: 'ple.com.au', umart: 'umart.com.au',
     appliancesonline: 'appliancesonline.com.au', myer: 'myer.com.au', target: 'target.com.au', costco: 'costco.com.au',
     bcf: 'bcf.com.au', rebel: 'rebelsport.com.au', supercheap: 'supercheapauto.com.au', anaconda: 'anacondastores.com',
+    chemistwarehouse: 'chemistwarehouse.com.au', priceline: 'priceline.com.au', petbarn: 'petbarn.com.au',
   };
   const d = known[id];
   if (!d) throw new Error(`new extractor ${id}: add its domain here and a policy + traits entry in pricematch.ts`);
@@ -121,6 +122,14 @@ describe('hints', () => {
     expect(hintsFor([row('The Good Guys', 'thegoodguys.com.au', 41800), JB(39900)], NOW)).toEqual([]);
     expect(hintsFor([row('Scorptec', 'scorptec.com.au', 41800), JB(39900)], NOW)).toEqual([]);
     expect(hintsFor([row('Tommy', 'au.tommy.com', 41800), JB(39900)], NOW)).toEqual([]);
+  });
+
+  test('Petbarn matches .com.au competitors only (its own page says so)', () => {
+    const pb = row('Petbarn', 'petbarn.com.au', 17599);
+    expect(hintsFor([pb, row('Kogan', 'kogan.com', 15000)], NOW)).toEqual([]);
+    expect(hintsFor([pb, row('Anaconda', 'anacondastores.com', 15000)], NOW)).toEqual([]);
+    const [h] = hintsFor([pb, row('Chemist Warehouse', 'chemistwarehouse.com.au', 15000, { marketplace: 0 })], NOW);
+    expect(h).toMatchObject({ kind: 'match', resultCents: 15000 });
   });
 
   test('a different model in the same product gets no hint (the live WH-1000XM5 at Myer)', () => {

@@ -16,6 +16,9 @@ import { target } from './sites/target.ts';
 import { costco } from './sites/costco.ts';
 import { bcf, rebel, supercheap } from './sites/superretail.ts';
 import { anaconda } from './sites/anaconda.ts';
+import { chemistWarehouse } from './sites/chemistwarehouse.ts';
+import { priceline } from './sites/priceline.ts';
+import { petbarn } from './sites/petbarn.ts';
 
 /** Site-specific extractors. To add a site: write sites/<name>.ts and list it here. */
 export const extractors: Extractor[] = [
@@ -23,6 +26,7 @@ export const extractors: Extractor[] = [
   scorptec, centreCom, mwave, ple, umart,
   appliancesOnline, myer, target, costco,
   bcf, rebel, supercheap, anaconda,
+  chemistWarehouse, priceline, petbarn,
 ];
 
 export const extractorFor = (url: URL): Extractor | undefined => extractors.find((e) => e.matches(url));

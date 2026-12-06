@@ -41,6 +41,12 @@ export type Partial_ = Partial<ProductData> & {
    * featured offer has no price): later strategies don't fill them in.
    */
   settled?: Field[];
+  /**
+   * Fields the heuristic reader must not guess on this store (structured data
+   * still fills them): an out-of-stock page with no price mustn't take a
+   * carousel's.
+   */
+  noGuess?: Field[];
 };
 
 export interface Extractor {

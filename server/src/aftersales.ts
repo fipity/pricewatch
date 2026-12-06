@@ -110,6 +110,20 @@ export const AFTER_POLICIES: AfterPolicy[] = [
     changeOfMind: { kind: 'none', conditions: [] } }),
   A({ domain: 'ple.com.au', store: 'PLE', source: 'https://www.ple.com.au/WarrantyReturns',
     changeOfMind: { kind: 'not_found', conditions: [] } }),
+
+  // Round 5 stores (read 2026-12-06).
+  A({ domain: 'chemistwarehouse.com.au', store: 'Chemist Warehouse', source: 'https://www.chemistwarehouse.com.au/help-centre/terms-and-policies/returns-policy',
+    changeOfMind: { kind: 'days', days: 7, fromDelivery: true, marketplaceToSeller: true,
+      conditions: ['Unopened, unused, in its original packaging', 'By mail only; shipping isn’t refunded', 'Not medicines, vitamins, baby formula, fragrances, food or gift cards'],
+      note: '“Online Only” items from Marketplace Partners: 30 days from delivery' } }),
+  A({ domain: 'priceline.com.au', store: 'Priceline', source: 'https://www.priceline.com.au/priceline-policies/returns-and-exchange-policy',
+    changeOfMind: { kind: 'days', days: 30, fromDelivery: true,
+      conditions: ['Unopened, unused, in its original packaging', 'Shipping isn’t refunded', 'Not medicines, vitamins, baby formula, food or items expiring within 3 months'],
+      note: 'Paid OnePass members (linked to Pulse Rewards): 365 days' } }),
+  A({ domain: 'petbarn.com.au', store: 'Petbarn', source: 'https://www.petbarn.com.au/terms-and-conditions', pageDated: '28 September 2026',
+    changeOfMind: { kind: 'days', days: 30,
+      conditions: ['Product and packaging in original condition', 'Proof of purchase', 'Delivery fees aren’t refunded for unwanted items', 'Not personalised items'],
+      note: 'Dog and cat food: 45-day Taste Guarantee (exchange, or refund if nothing suits)' } }),
 ];
 
 const bare = (d: string) => d.replace(/^www\./, '');

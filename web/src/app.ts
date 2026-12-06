@@ -496,6 +496,7 @@ async function renderFindStart(groupId: number) {
     toggles.push(toggle);
     return h('fieldset.store-section', null,
       h('legend', null, h('label', null, toggle, sec.label)),
+      sec.optIn ? h('p.muted.opt-in-note', null, 'Ticked only for products already listed at one of these stores.') : null,
       ...sec.stores.map((st) => {
         const box = h('input', { type: 'checkbox', checked: st.checked, disabled: st.inGroup, name: 'store', value: st.id, onchange: sync });
         boxes.push({ id: st.id, box, section: sec.id, loads: st.loads });

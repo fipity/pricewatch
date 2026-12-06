@@ -190,3 +190,4 @@ li.found + li.found { border-top: 1px solid var(--border); }
   .after-table tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border, #d8dee6); }
   .after-table th, .after-table td { display: block; border: 0; padding: 2px 0; }
 }
+.opt-in-note { font-size: 13px; margin: 0 0 4px; }

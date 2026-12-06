@@ -7,13 +7,22 @@ import type { GroupRow, ItemRow } from './repo.ts';
 
 // ---------- stores ----------
 
-export interface Section { id: string; label: string; stores: string[] }
+export interface Section {
+  id: string; label: string; stores: string[];
+  /**
+   * Narrow stores: ticked by default only for a product already listed at one
+   * of them. Searching a pet shop for a graphics card wastes a find's time.
+   */
+  optIn?: boolean;
+}
 
 /** Searchable stores, grouped so whole sections can be ticked or cleared. */
 export const SECTIONS: Section[] = [
   { id: 'tech', label: 'PC and tech', stores: ['scorptec', 'centrecom', 'umart', 'ple'] },
   { id: 'home', label: 'Electronics and home', stores: ['jbhifi', 'goodguys', 'officeworks', 'appliancesonline', 'bunnings', 'myer', 'target', 'costco'] },
   { id: 'outdoor', label: 'Outdoor and sport', stores: ['bcf', 'rebel', 'supercheap', 'anaconda'] },
+  { id: 'health', label: 'Health and beauty', stores: ['chemistwarehouse', 'priceline'], optIn: true },
+  { id: 'pets', label: 'Pets', stores: ['petbarn'], optIn: true },
   { id: 'general', label: 'General', stores: ['amazon-au'] },
 ];
 
@@ -39,10 +48,12 @@ export function storesOf(items: ItemRow[]): Set<string> {
 
 /**
  * Stores ticked by default: every searchable store, minus the ones the user
- * unticked last time (`off`), minus the ones this product is already at.
+ * unticked last time (`off`), minus the ones this product is already at,
+ * minus opt-in sections the product has no listing in.
  */
 export function defaultStores(inGroup: Set<string>, off: Set<string>): string[] {
-  return searchable().map((e) => e.id).filter((id) => !inGroup.has(id) && !off.has(id));
+  const optOut = new Set(SECTIONS.filter((s) => s.optIn && !s.stores.some((id) => inGroup.has(id))).flatMap((s) => s.stores));
+  return searchable().map((e) => e.id).filter((id) => !inGroup.has(id) && !off.has(id) && !optOut.has(id));
 }
 
 // ---------- the product being looked for ----------

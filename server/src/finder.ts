@@ -73,7 +73,7 @@ export class Finder {
     const inGroup = storesOf(items);
     const ticked = new Set(defaultStores(inGroup, this.off()));
     return sections().map((s) => ({
-      id: s.id, label: s.label,
+      id: s.id, label: s.label, optIn: !!s.optIn,
       stores: s.stores.map((id) => ({
         id, name: searchableById(id)!.store, inGroup: inGroup.has(id), checked: ticked.has(id),
         /** Page loads this store is expected to take, for the time estimate. */

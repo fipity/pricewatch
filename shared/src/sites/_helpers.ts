@@ -16,3 +16,13 @@ export const buttonStock = (doc: Document, sel: string): Stock | undefined =>
 
 /** Not a product page: stops the generic strategies guessing (see Extractor.extract). */
 export const NOT_PRODUCT = { isProduct: false } as const;
+
+/** Structured data is the source on these stores: the heuristic reader never guesses price, was price or stock. */
+export const NO_GUESS = ['priceCents', 'wasPriceCents', 'stock'] as const;
+
+/** The nearest ancestor (or itself) that holds an element matching `sel`: a result card around its link. */
+export function cardAround(el: Element, sel: string, maxUp = 8): Element | null {
+  let e: Element | null = el;
+  for (let i = 0; e && i < maxUp; i++, e = e.parentElement) if (e.querySelector(sel)) return e;
+  return null;
+}

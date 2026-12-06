@@ -49,3 +49,12 @@ describe('stores that block the server', () => {
     expect(browseOnlyStore('www.jbhifi.com.au')).toBeUndefined();
   });
 });
+
+describe('round 5 stores', () => {
+  test('Petbarn sizes are separate listings; the size-less page is none of them', () => {
+    const base = 'https://www.petbarn.com.au/p/advance-high-protein-chicken-adult-dog-food';
+    expect(sameListing(`${base}/150910`, `${base}/150910?utm_source=x`)).toBe(true);
+    expect(sameListing(`${base}/150910`, `${base}/150909`)).toBe(false);
+    expect(sameListing(`${base}/150910`, base)).toBe(false);
+  });
+});

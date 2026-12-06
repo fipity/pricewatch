@@ -30,17 +30,19 @@ export function extract(doc: Document, href: string): ExtractResult {
   const sources: ExtractResult['sources'] = {};
   let isProduct = false;
   const settled = new Set<Field>();
+  const noGuess = new Set<Field>();
   for (const [name, run] of strategies) {
     let part: Partial_ | null = null;
     try { part = run(); } catch (e) { console.warn(`[pricewatch] ${name} extractor failed`, e); }
     if (!part) continue;
-    if (name === 'site') for (const f of part.settled ?? []) settled.add(f);
+    if (name === 'site') { for (const f of part.settled ?? []) settled.add(f); for (const f of part.noGuess ?? []) noGuess.add(f); }
     if (name === 'site' && part.isProduct === false) {
       return { ok: false, error: 'not_product', extractor: site!.id, store: site!.store, product, sources, version: VERSION };
     }
     if (part.isProduct) isProduct = true;
     for (const f of FIELDS) {
       if (name !== 'site' && settled.has(f)) continue;
+      if (name === 'heuristic' && noGuess.has(f)) continue;
       const v = part[f];
       if (v === undefined || v === null || v === '') continue;
       if (f === 'stock' ? product.stock !== 'unknown' : product[f] !== undefined) continue;
@@ -61,7 +63,9 @@ export function extract(doc: Document, href: string): ExtractResult {
   product.imageUrl = absUrl(product.imageUrl, url);
   // Some stores (Costco) give an http:// og:image on an https page; https pages show it fine over https.
   if (url.protocol === 'https:' && product.imageUrl?.startsWith('http://')) product.imageUrl = 'https://' + product.imageUrl.slice(7);
-  product.canonicalUrl = absUrl(attr(doc, 'link[rel="canonical"]', 'href'), url) ?? product.canonicalUrl ?? stripUrl(url.href);
+  // A site extractor's canonical URL wins (Petbarn: the size's own page, where <link rel=canonical> drops the size).
+  product.canonicalUrl = (sources.canonicalUrl === 'site' ? absUrl(product.canonicalUrl, url) : undefined)
+    ?? absUrl(attr(doc, 'link[rel="canonical"]', 'href'), url) ?? product.canonicalUrl ?? stripUrl(url.href);
   if (!product.imageUrl) delete product.imageUrl;
 
   // Only trust a heuristic-only price when the page also looks like a product page.

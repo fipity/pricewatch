@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { extractors } from '@pricewatch/shared';
 import {
-  cleanTitle, defaultStores, estimateSeconds, expectedLoads, timingOf, foundText, isVariant, judge, profileOf, queriesFor, sameBrand, scoreCandidate, sections, searchableById, toOpen, type Profile,
+  cleanTitle, defaultStores, estimateSeconds, expectedLoads, timingOf, foundText, isVariant, judge, profileOf, queriesFor, sameBrand, scoreCandidate, sections, SECTIONS, searchableById, toOpen, type Profile,
 } from '../src/find.ts';
 import type { GroupRow, ItemRow } from '../src/repo.ts';
 
@@ -21,14 +21,24 @@ describe('stores', () => {
     expect(new Set(listed).size).toBe(listed.length);
     expect(listed.sort()).toEqual(extractors.filter((e) => e.search).map((e) => e.id).sort());
     expect(listed).not.toContain('mwave');
-    expect(sections().map((s) => s.id)).toEqual(['tech', 'home', 'outdoor', 'general']);
+    expect(sections().map((s) => s.id)).toEqual(['tech', 'home', 'outdoor', 'health', 'pets', 'general']);
   });
   test('default: everything except stores unticked last time and stores the product is already at', () => {
     const d = defaultStores(new Set(['jbhifi']), new Set(['bcf', 'rebel']));
     expect(d).not.toContain('jbhifi');
     expect(d).not.toContain('bcf');
     expect(d).toContain('officeworks');
-    expect(d).toHaveLength(extractors.filter((e) => e.search).length - 3);
+    const optIn = SECTIONS.filter((s) => s.optIn).flatMap((s) => s.stores).length;
+    expect(d).toHaveLength(extractors.filter((e) => e.search).length - 3 - optIn);
+  });
+  test('opt-in sections (pets, health…) are ticked only for a product already listed in one of their stores', () => {
+    expect(defaultStores(new Set(), new Set())).not.toContain('petbarn');
+    expect(defaultStores(new Set(), new Set())).toContain('amazon-au');
+    const d = defaultStores(new Set(['priceline']), new Set());
+    expect(d).toContain('chemistwarehouse');
+    expect(d).not.toContain('priceline');
+    expect(d).not.toContain('petbarn');
+    expect(SECTIONS.find((s) => s.id === 'general')?.optIn).toBeFalsy();
   });
 });
 
@@ -52,7 +62,7 @@ describe('queries', () => {
     expect(queriesFor(profile({}, { mpn: '123' }), searchableById('jbhifi')!).map((q) => q.kind)).toEqual(['title']);
   });
   test('only stores checked live accept barcodes', () => {
-    expect(extractors.filter((e) => e.search?.gtin).map((e) => e.id).sort()).toEqual(['jbhifi', 'officeworks', 'umart']);
+    expect(extractors.filter((e) => e.search?.gtin).map((e) => e.id).sort()).toEqual(['jbhifi', 'officeworks', 'petbarn', 'umart']);
   });
 });
 

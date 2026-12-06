@@ -356,11 +356,15 @@ describe('web dashboard', () => {
     // Store picker: Centre Com is already tracked; sections tick and clear together.
     await page.waitForSelector('form.find-start');
     expect(await page.isDisabled('input[value=centrecom]')).toBe(true);
-    const total = await page.locator('input[name=store]:not([disabled])').count();
+    // Opt-in sections (Pets…) start unticked for a monitor, with a note saying why.
+    expect(await page.isChecked('input[value=petbarn]')).toBe(false);
+    expect(await page.locator('fieldset.store-section', { hasText: 'Pets' }).locator('.opt-in-note').count()).toBe(1);
+    const total = await page.locator('input[name=store]:checked:not([disabled])').count();
     expect(await page.textContent('form.find-start button.primary')).toBe(`Search ${total} stores`);
+    const outdoor = await page.locator('fieldset.store-section', { hasText: 'Outdoor and sport' }).locator('input[name=store]:checked').count();
     await page.uncheck('input[aria-label="All of Outdoor and sport"]');
     expect(await page.isChecked('input[value=bcf]')).toBe(false);
-    expect(await page.textContent('form.find-start button.primary')).toBe(`Search ${total - 4} stores`);
+    expect(await page.textContent('form.find-start button.primary')).toBe(`Search ${total - outdoor} stores`);
     // The estimate follows the ticks (the e2e server's gap is the default 60 s).
     const eta = () => page.textContent('.find-eta');
     expect(await eta()).toMatch(/^Estimated time: about \d+ minutes$/);

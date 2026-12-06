@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { extractFixture, loadFixture } from './helpers.ts';
 import { fromHeuristics } from '../src/generic/heuristics.ts';
+import { extract } from '../src/extract.ts';
 
 // Saved, trimmed pages from each store (see tools/capture-fixture.mjs).
 // Expected values were read off the live pages when they were captured.
@@ -36,6 +37,12 @@ const cases = [
   { fixture: 'rebel-archery', extractor: 'rebel', store: 'Rebel', title: /^Verao Archery Target Set$/, price: 9999, was: undefined, stock: 'in_stock', gtin: '9343762344151' },
   { fixture: 'rebel-sale', extractor: 'rebel', store: 'Rebel', title: /^Garmin Forerunner 965/, price: 59900, was: 99900, stock: 'in_stock', gtin: '753759313890' },
   { fixture: 'supercheap-oil', extractor: 'supercheap', store: 'Supercheap Auto', title: /^Castrol MAGNATEC 10W-40/, price: 5389, was: 7699, stock: 'in_stock', gtin: '9310084035937' },
+  // Round 5 stores (captured 2026-12-06).
+  { fixture: 'chemistwarehouse-sunscreen', extractor: 'chemistwarehouse', store: 'Chemist Warehouse', title: /^La Roche Posay Anthelios Invisible Fluid SPF 50\+ 50ml$/, price: 3549, was: 4099, stock: 'in_stock', sku: '2693427' },
+  { fixture: 'priceline-sale', extractor: 'priceline', store: 'Priceline', title: /^Banana Boat Sport SPF 50\+ 400g$/, price: 1500, was: 3000, stock: 'in_stock', sku: '382221' },
+  // A size picker: the page shows 13kg selected; Member Price $119, Non-Member $175.99.
+  { fixture: 'petbarn-sizes', extractor: 'petbarn', store: 'Petbarn', title: /^Advance High Protein Chicken Adult Dog Food 13kg$/, price: 17599, was: undefined, stock: 'in_stock', gtin: '9334214150840', sku: '150910' },
+  { fixture: 'petbarn-single', extractor: 'petbarn', store: 'Petbarn', title: /^Big Dog Barf Allergy Kangaroo Dog Food 3kg$/, price: 3549, was: undefined, stock: 'in_stock', gtin: '9337940004104' },
 ] as const;
 
 describe.each(cases)('$fixture', (c) => {
@@ -168,5 +175,33 @@ describe('Myer Marketplace', () => {
     expect([r.product.marketplace, r.product.seller]).toEqual([true, 'My Plaza']);
     const own = extractFixture('myer-perfume').product;
     expect([own.marketplace, own.seller]).toEqual([undefined, undefined]);
+  });
+});
+
+describe('round 5 stores', () => {
+  test('Petbarn: the size in the URL wins over the page’s selected one, and the listing is pinned to that size’s page', () => {
+    const { doc } = loadFixture('petbarn-sizes');
+    const base = 'https://www.petbarn.com.au/p/advance-high-protein-chicken-adult-dog-food';
+    const selected = extract(doc, base);
+    expect(selected.product.canonicalUrl).toBe(`${base}/150910`);
+    const small = extract(doc, `${base}/150909`);
+    expect([small.product.title, small.product.priceCents, small.product.gtin, small.product.canonicalUrl]).toEqual(['Advance High Protein Chicken Adult Dog Food 2.5kg', 5099, '9334214150895', `${base}/150909`]);
+  });
+
+  test('pages that aren’t products are never read as one (category, brand, info pages)', () => {
+    const { doc } = loadFixture('petbarn-single');
+    for (const url of ['https://www.petbarn.com.au/c/brand/advance', 'https://www.chemistwarehouse.com.au/shop-online/214/sunscreen', 'https://www.priceline.com.au/join-pulserewards']) {
+      expect(extract(doc, url).error).toBe('not_product');
+    }
+  });
+
+  test('no guessed price: with the JSON-LD gone, a Chemist Warehouse page has no price rather than a carousel’s', () => {
+    const { doc, url } = loadFixture('chemistwarehouse-sunscreen');
+    doc.querySelectorAll('script[type="application/ld+json"]').forEach((s) => s.remove());
+    // A carousel item's price the heuristic reader would take.
+    doc.body.insertAdjacentHTML('beforeend', '<div class="carousel"><span class="price">$12.00</span></div>');
+    const r = extract(doc, url);
+    expect([r.ok, r.error, r.product.priceCents]).toEqual([false, 'price_not_found', undefined]);
+    expect(fromHeuristics(doc, new URL(url)).priceCents).toBeDefined(); // the guess was there to take
   });
 });

@@ -253,7 +253,9 @@ describe('a find', () => {
     const f = finder();
     const flat = (gid: number) => f.storeChoices(gid).flatMap((s) => s.stores);
     expect(flat(g).find((s) => s.id === 'jbhifi')).toMatchObject({ inGroup: true, checked: false });
-    expect(flat(g).filter((s) => s.checked)).toHaveLength(flat(g).length - 1);
+    const optIn = f.storeChoices(g).filter((s) => s.optIn).flatMap((s) => s.stores).length;
+    expect(optIn).toBeGreaterThan(0);
+    expect(flat(g).filter((s) => s.checked)).toHaveLength(flat(g).length - 1 - optIn);
     f.start(g, flat(g).filter((s) => s.checked && !['bcf', 'rebel'].includes(s.id)).map((s) => s.id));
     await f.idle();
     const other = repo.createItem(newItem({ url: 'https://www.bcf.com.au/p/x', title: 'Esky', store: 'BCF', domain: 'bcf.com.au' })).group_id;
