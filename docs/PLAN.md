@@ -196,3 +196,39 @@ for each before anything is built.
 23. **Price drop after you buy.** After-purchase policy research (own pages, dated), `purchases` table, I bought this (popup, dashboard), the alert, window display, summary section, pause after the window.
 24. **More stores: probe.** Product + search probe of the ~20 stores that load, report table, the user picks.
 25. **More stores: build.** Extractors/search adapters/fixtures/policies for the picked stores, tests, README.
+
+### Phase 24 result: more-stores probe (2026-12-06, from the server, honest profile)
+
+One search and one product page per store (probe scripts in
+~/.cache/pricewatch-research/stores). "Reads" = pricewatch's own reader got
+the price and stock from the page's structured data, not a guess.
+
+| Store | Product page | Search |
+|---|---|---|
+| Chemist Warehouse | Reads (JSON-LD) | Own search box → results page, 20 products |
+| Priceline | Reads (JSON-LD) | /search/<query>, 36 products |
+| Kathmandu | Reads (JSON-LD) | /search?q=, 28 products |
+| Macpac | Reads (microdata) | /search/go?q=, 12 products |
+| Repco | Reads (JSON-LD, barcode) | Search jumps to a category, 39 products |
+| Autobarn | Reads (JSON-LD, part number) | /ab/search?text=, 20 products |
+| Sydney Tools | Reads (JSON-LD, model number) | /search?q=, 80 products |
+| David Jones | Reads (JSON-LD) | /search?q= loads; product-link shape still to work out |
+| Spotlight | Reads (microdata, barcode) | /en-au/search?q=, 18 products (pages answer HTTP 202) |
+| IKEA | Reads (JSON-LD, article number) | /au/en/search/?q=, 78 products |
+| Petbarn | Reads (JSON-LD) | /catalogsearch/result/q/<query>, 30 products |
+| MSY | Reads (JSON-LD and microdata) | /search.php?keywords=, 21 products |
+| Camera House | Reads (JSON-LD) | /catalogsearch/result/?q=, 35 products |
+| Ted's Cameras | Reads (JSON-LD, barcode, model number) | /search?q=, 59 products |
+| Coles | Blocked (Incapsula "Request unsuccessful") | Search page loads |
+| Dan Murphy's | Blocked (Cloudflare "you have been blocked") | Category page loads |
+| Mitre 10 | Blocked (Cloudflare challenge) | Search page loads |
+| Total Tools | Blocked (Cloudflare challenge) | Search page loads |
+| Temple & Webster | Blocked (Cloudflare challenge) | Search URL not found |
+| EB Games | Blocked (Cloudflare challenge) | Search page loads |
+
+Blocked stores could still be tracked browse-only (prices from your own
+visits, phase 16), as Harvey Norman and the other blocked stores are.
+Not checked yet: each store's price-match policy and after-purchase terms
+(phase 25 reads them for the picked stores). One product per store is thin
+evidence: phase 25 captures a few more before relying on a reader.
+Waiting for the user's pick.
