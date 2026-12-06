@@ -14,7 +14,7 @@ mkdir -p "$HOME/.cache/pricewatch-npm"
 tty=(); [ -t 0 ] && [ -t 1 ] && tty=(-it)
 run() {
   docker run --rm "${tty[@]}" --user "$(id -u):$(id -g)" --ipc=host \
-    -e HOME=/tmp/home -e npm_config_cache=/npm-cache \
+    -e HOME=/tmp/home -e npm_config_cache=/npm-cache -e CAPTURE_COOKIES \
     -v "$PWD":/app -v "$HOME/.cache/pricewatch-npm":/npm-cache -w /app "$IMAGE" "$@"
 }
 case "${1:-}" in

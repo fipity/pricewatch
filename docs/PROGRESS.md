@@ -1245,3 +1245,45 @@ add form's title was changed). The Amazon "/Audio and HiFi/" is Amazon's own
 title, so the reader is unchanged. Extension 0.11.0.
 
 **Tests.** 402 shared, 256 server, 17 extension, 16 web.
+
+## Phase 27: home stores (done 2026-12-06 Sydney time)
+
+**Which chains.** Cookie-only store choice verified before building (one
+product page each, a Sydney store from a 2000 search): Repco
+(`repco-au-myStore`), Officeworks (`OW_STORE_NAME` with the store's postcode in
+`OW_STORE_POSTCODE`/`OW_DELIVER_POSTCODE`, `OW_LOCATION_SOURCE=USER_SET`),
+Supercheap, BCF and Rebel (`preferredStore_<site>-au` on the www host plus the
+`isGeoLocation*` flags, or the site replaces it from the IP). **IKEA dropped**:
+it writes its own `nav_state` (the store nearest the server's IP) over any we
+set, as a cookie or from a page script. BCF shows no store stock on products
+with options until one is chosen.
+
+**Store lists.** `tools/store-lists.mjs` writes
+`server/src/data/home-stores.json` from each chain's own store finder, queried
+by state name (Repco) or state capitals' coordinates (Super Retail Group's
+`Stores-SearchPost`), and Officeworks' full list: Repco 310, Officeworks 177,
+Supercheap 279, BCF 160, Rebel 153 (2026-12-06). States come from postcodes.
+
+**Server.** `server/src/homestores.ts`: chains, store lists, the choice
+(`settings.home_stores`), the cookies, and a BrowserPool hook so every load
+(checks and finds) carries them. `GET /api/home-stores` (your state's stores,
+or all when no location is saved), `PUT /api/home-stores/:chain`
+(`{ storeId | null }`; the chain's listings are checked again soon).
+Migration 12: `items.store_stock` (JSON `{ id, stock, note? }`), written by
+server checks only and only where you chose a store, since pages also show a
+store the site guessed; a reading for a store you've since changed isn't
+shown. Not in history; back-in-stock and every alert stay on online stock and
+never name the store (test).
+
+**Readers.** `storeStock` on ProductData: SRG from the "(Your store)" box's
+`data-products` (available / lowStock / unavailable), Officeworks from the
+store's "Find in-store" line with the collect line as the note, Repco from
+`.stock-status` with the in-store collect line. Fixtures `*-store` captured
+with `CAPTURE_COOKIES` (new in `tools/capture-fixture.mjs`, passed through by
+`dev.sh`). No other reader takes stock from store text.
+
+**UI.** Settings: Home stores, a select per chain (your state's stores, or all
+by state), saved on change. Listings (dashboard and popup): "At Sydney City:
+in stock · Low stock". Extension 0.12.0.
+
+**Tests.** 414 shared, 261 server, 17 extension, 17 web.

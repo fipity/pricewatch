@@ -22,6 +22,15 @@ export const sellerLine = (it: Item) => (it.seller
   ? h('span.seller', { title: it.marketplace ? 'A marketplace seller: store price-match policies often leave these out' : '' }, `Sold by ${it.seller}${it.shipsFrom ? ` · ships from ${it.shipsFrom}` : ''}`)
   : it.availability?.startsWith('No featured offer') ? h('span.seller', null, 'No featured offer: only other sellers’ offers (see all buying options)') : null);
 
+/** Stock at your home store: "At Sydney City: in stock · Low stock". */
+export const homeStoreLine = (it: Item) => {
+  const hs = it.homeStore;
+  if (!hs) return null;
+  const state = hs.stock === 'in_stock' ? 'in stock' : hs.stock === 'out_of_stock' ? 'not in stock' : hs.stock === null && !hs.note ? 'not checked yet' : null;
+  return h(`span.home-store${hs.stock ? `.${hs.stock}` : ''}`, { title: 'Your home store for this chain (Settings)' },
+    `At ${hs.name}: ${[state, hs.note].filter(Boolean).join(' · ')}`);
+};
+
 /** "Updates on visits": a browse-only listing (no server checks). */
 export const browseBadge = (it: Item) => (it.browseOnly
   ? h('span.badge.browse', { title: `The server doesn’t check this listing: its price updates when you open the page in Brave${it.lastSeenAt ? ` (last seen ${ago(it.lastSeenAt)})` : ''}.` }, 'Updates on visits')

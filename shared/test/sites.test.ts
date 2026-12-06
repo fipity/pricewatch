@@ -145,6 +145,39 @@ describe('not product pages', () => {
   });
 });
 
+describe('stock at your home store (Round 6): captured with a Sydney store from a 2000 search', () => {
+  test.each([
+    ['repco-store', 'repco', { stock: 'in_stock', note: 'Order today to collect in-store Tomorrow, 07 December' }, 'unknown'],
+    ['officeworks-store', 'officeworks', { stock: 'out_of_stock', note: 'Delivered to store: Est Tue 8 Dec' }, undefined],
+    ['supercheap-store', 'supercheap', { stock: 'in_stock' }, 'in_stock'],
+    ['bcf-store', 'bcf', { stock: 'in_stock' }, 'in_stock'],
+    ['rebel-store', 'rebel', { stock: 'in_stock' }, 'in_stock'],
+  ] as const)('%s', (fixture, extractor, storeStock, online) => {
+    const r = extractFixture(fixture);
+    expect(r.extractor).toBe(extractor);
+    expect(r.product.storeStock).toEqual(storeStock);
+    if (online) expect(r.product.stock).toBe(online); // the online stock is still its own
+  });
+
+  test('no store chosen: Repco and Officeworks show no store stock', () => {
+    expect(extractFixture('repco-oil').product.storeStock).toBeUndefined();
+    expect(extractFixture('officeworks-instock').product.storeStock).toBeUndefined();
+  });
+
+  test('the SRG box: low stock, unavailable, and no box at all', () => {
+    const page = (products: string) => {
+      const { doc, url } = loadFixture('bcf-store');
+      doc.querySelector('.your-store')!.closest('[data-products]')!.setAttribute('data-products', products);
+      return extract(doc, url).product.storeStock;
+    };
+    expect(page('{"available":[],"unavailable":[],"lowStock":["400450"]}')).toEqual({ stock: 'in_stock', note: 'Low stock' });
+    expect(page('{"available":[],"unavailable":["400450"],"lowStock":[]}')).toEqual({ stock: 'out_of_stock' });
+    const { doc, url } = loadFixture('bcf-store');
+    doc.querySelector('.your-store')!.remove();
+    expect(extract(doc, url).product.storeStock).toBeUndefined();
+  });
+});
+
 describe('member and club prices are not the tracked price', () => {
   test('Rebel: member price ($79.99) is ignored', () => expect(extractFixture('rebel-archery').product.priceCents).toBe(9999));
   test('Anaconda: CLUB price ($899) is ignored', () => expect(extractFixture('anaconda-tent').product.priceCents).toBe(159900));

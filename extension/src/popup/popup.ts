@@ -7,7 +7,7 @@ import { readTab, type PageProduct } from '../lib/page.ts';
 import { getSettings } from '../lib/settings.ts';
 import { serverBuild, serverNotices } from '../lib/updates.ts';
 import { sparkline } from '../lib/sparkline.ts';
-import { autoFindField, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
+import { autoFindField, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
 import { allowStores, browseUpdatesOn, canRead, observeTab } from '../lib/browsing.ts';
 import { browseOnlyStore, domainOf, sameListing } from '../../../shared/src/urls.ts';
 import type { Group, Item, Suggestion } from '../lib/types.ts';
@@ -271,6 +271,7 @@ function itemEl(it: Item): HTMLLIElement {
         h('span.store', null, it.store),
       ),
       sellerLine(it),
+      homeStoreLine(it),
       purchaseLine(it),
       problemLine(it),
     ),

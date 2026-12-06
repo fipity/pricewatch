@@ -20,6 +20,8 @@ export interface Item {
   marketplace?: boolean | null;
   /** The buy box, where the page says (Amazon AU): who sells it, who ships it when someone else, the page's availability line. */
   seller?: string | null; shipsFrom?: string | null; availability?: string | null;
+  /** Your home store for this chain (set on the dashboard) and its stock there at the last check (null: not read yet). */
+  homeStore?: { name: string; stock: 'in_stock' | 'out_of_stock' | 'unknown' | null; note: string | null } | null;
   /** "I bought this": the latest purchase and its returns window, from the store's own pages. */
   purchase?: Purchase | null;
   /** Sale-pattern stats, when requested with ?stats=1 (and on history series). */
@@ -188,3 +190,8 @@ export interface SummarySchedule { on: boolean; day: string; time: string; timeZ
 
 /** Your location, kept only on your server (delivery costs, home stores). */
 export interface UserLocation { postcode: string; suburb: string; state: string }
+
+/** GET /api/home-stores */
+export interface HomeStoreChain { id: string; name: string; choice: string | null; stores: { id: string; name: string; state: string }[] }
+export interface HomeStores { state: string | null; checked: string; chains: HomeStoreChain[] }
+

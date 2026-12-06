@@ -7,8 +7,8 @@ import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
-import { autoFindField, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
-import type { AfterPolicy, AfterPurchasePolicies, SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
+import { autoFindField, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
+import type { HomeStores, HomeStoreChain, AfterPolicy, AfterPurchasePolicies, SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
 const app = document.getElementById('app')!;
@@ -153,7 +153,7 @@ function listing(it: Item, g: Group, groupSize: number, isCheapest: boolean) {
       h('span.store', null, it.store),
       h('span.price', null, it.priceCents !== null ? money(it.priceCents, it.currency) : it.lastCheckedAt ? '–' : 'Checking…'),
       it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
-      stockBadge(it), targetBadge(it), browseBadge(it), flagBadge(it), sellerLine(it), purchaseLine(it),
+      stockBadge(it), targetBadge(it), browseBadge(it), flagBadge(it), sellerLine(it), homeStoreLine(it), purchaseLine(it),
       isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
       it.paused ? h('span.badge.unknown', null, 'Paused') : null,
       it.stats?.note ? h('span.note', null, it.stats.note) : null,
@@ -644,8 +644,8 @@ const OFFERS = ['beat', 'beat_unstated', 'match', 'may_match'];
 /** What each store says it does, where that was read and when: the facts behind the hints. */
 async function renderSettings() {
   shell(h('p.muted.loading', null, 'Loading…'));
-  let loc;
-  try { loc = await api.location(); } catch (e) { handle(e); return; }
+  let loc, homes;
+  try { [loc, homes] = await Promise.all([api.location(), api.homeStores()]); } catch (e) { handle(e); return; }
   if (route() !== 'settings') return;
   const postcode = h('input', { name: 'postcode', inputmode: 'numeric', pattern: '\\d{4}', maxlength: 4, required: true, autocomplete: 'postal-code', value: loc?.postcode ?? '' }) as HTMLInputElement;
   const suburb = h('input', { name: 'suburb', maxlength: 40, required: true, autocomplete: 'address-level2', value: loc?.suburb ?? '' }) as HTMLInputElement;
@@ -661,13 +661,40 @@ async function renderSettings() {
     h('h1', null, 'Settings'),
     h('section.settings-page', null,
       h('h2', null, 'Your location'),
-      h('p', null, 'Used to work out delivery costs and to suggest your nearest store for each chain. It stays on your pricewatch server: it isn’t sent to any store, and alerts never mention it.'),
+      h('p', null, 'Used to list the stores in your state (Home stores, below) and to work out delivery costs. It stays on your pricewatch server: it isn’t sent to any store, and alerts never mention it.'),
       h('form.location', { onsubmit: (e: Event) => { e.preventDefault(); void save({ postcode: postcode.value.trim(), suburb: suburb.value.trim() }); } },
         h('label', null, 'Postcode ', postcode), h('label', null, 'Suburb ', suburb),
         h('button.primary', { type: 'submit' }, 'Save'),
         loc ? h('button.link', { type: 'button', onclick: () => void save(null) }, 'Clear') : null),
       msg),
+    homeStoresSection(homes),
   );
+}
+
+function homeStoresSection(homes: HomeStores) {
+  const msg = h('div');
+  const row = (c: HomeStoreChain) => {
+    const opt = (s: { id: string; name: string }) => h('option', { value: s.id, selected: s.id === c.choice ? true : null }, s.name);
+    const states = [...new Set(c.stores.map((s) => s.state))].sort();
+    const select = h('select', { name: c.id, onchange: async () => {
+      const id = select.value || null;
+      try {
+        await api.setHomeStore(c.id, id);
+        const name = c.stores.find((s) => s.id === id)?.name;
+        msg.replaceChildren(notice('ok', name ? `${c.name}: ${name}. Its listings are checked again shortly.` : `${c.name}: no home store.`));
+      } catch (e) { msg.replaceChildren(notice('error', errText(e))); }
+    } },
+      h('option', { value: '' }, 'None'),
+      ...(homes.state ? c.stores.map(opt) : states.map((st) => h('optgroup', { label: st }, ...c.stores.filter((s) => s.state === st).map(opt))))) as HTMLSelectElement;
+    return h('label', null, h('span', null, c.name), select);
+  };
+  return h('section.settings-page', null,
+    h('h2', null, 'Home stores'),
+    h('p', null, 'Pick your store at these chains and their listings show stock there (“At <store>: in stock”) next to the online stock. pricewatch sets the store the way the store’s own “choose a store” does; your location isn’t sent. Alerts never name your store.'),
+    homes.state ? null : h('p.muted', null, 'Set your location above to list only the stores in your state.'),
+    h('div.home-stores', null, ...homes.chains.map(row)),
+    msg,
+    h('p.muted', null, 'Not offered: IKEA (its site always picks the store nearest to where it thinks the server is), Bunnings (its store stock isn’t available to the server), and stores whose page shows no store stock.'));
 }
 
 async function renderPolicies() {

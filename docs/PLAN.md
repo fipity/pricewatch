@@ -267,7 +267,7 @@ per 100 mL is what matters.
 ### Phases
 
 26. **Probe, JB policy and titles.** Location setting (private). For every supported store: can the server choose a store honestly (and how), and where are the delivery rules (fee, threshold, click-and-collect, postcode zones)? Report table; the user confirms which home stores to pick. JB Hi-Fi policy search, the two title fixes.
-27. **Home store per chain.** Repco, Officeworks, IKEA and Supercheap/BCF/Rebel: store lists per chain (your state), pick on the dashboard, the chain's cookie set on checks; the readers read store stock where the page has it, Repco stock, UI ("at Parramatta · online"), alerts unchanged except back-in-stock says where.
+27. **Home store per chain.** Repco, Officeworks and Supercheap/BCF/Rebel (IKEA dropped in phase 27: its site overwrites any store cookie with the one nearest the server's IP): store lists per chain (your state), pick on the dashboard, the chain's cookie set on checks; the readers read store stock where the page has it, Repco stock, UI ("at Parramatta · online"), alerts unchanged except back-in-stock says where.
 28. **Delivery costs.** Delivery rules table (dated, linked), with-delivery prices on listings, cards and compare, hints with delivery where the policy counts it, README.
 29. **Member prices.** Ask which programs; member price field in readers and history (migration), "your price" in drops, targets, cheapest, summary; hints unchanged.
 30. **Unit prices.** Size parsing with fixtures from the pharmacy, pet and outdoor stores; unit prices on listings, cards and find results.

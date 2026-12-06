@@ -10,12 +10,13 @@ import { Finder } from './finder.ts';
 import { Watchdog } from './watchdog.ts';
 import { Backups } from './backups.ts';
 import { AutoFinder } from './autofind.ts';
+import { homeStoreHook } from './homestores.ts';
 import { WeeklySummary } from './summary.ts';
 
 const cfg = loadConfig();
 const db = openDb(cfg.DB_PATH);
 const repo = new Repo(db);
-const pool = new BrowserPool();
+const pool = new BrowserPool(60_000, homeStoreHook(db));
 const check = (url: string) => checkUrl(pool, url, { navTimeoutMs: cfg.NAV_TIMEOUT_SECONDS * 1000 });
 const search = (url: string) => searchUrl(pool, url, { navTimeoutMs: cfg.NAV_TIMEOUT_SECONDS * 1000 });
 

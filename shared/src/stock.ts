@@ -19,3 +19,13 @@ export function stockFromText(text: string | null | undefined): Stock | undefine
   if (IN.test(text)) return 'in_stock';
   return undefined;
 }
+
+/** A store's own stock line ("In Stock", "Low stock", "Unavailable", "Out of Stock"). */
+export function storeStockFromText(text: string | null | undefined): Stock | undefined {
+  const t = (text ?? '').trim();
+  if (!t) return undefined;
+  if (/\b(unavailable|out of stock|no stock|sold out|not (in stock|available))\b/i.test(t)) return 'out_of_stock';
+  if (/\b(in stock|low stock|available)\b/i.test(t)) return 'in_stock';
+  return undefined;
+}
+

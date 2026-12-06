@@ -683,4 +683,32 @@ describe('I bought this', () => {
     noErrors(page);
     await ctx.close();
   });
+
+  test('phone: choose a home store in Settings; the listing shows stock there; None clears it', async () => {
+    const it = repo.createItem({ url: 'https://www.rebelsport.com.au/p/demo-ball-1.html', store: 'Rebel', domain: 'rebelsport.com.au', title: 'Demo Ball' });
+    recordCheck(repo, cfg, it.id, ok(4999), 'schedule', new Date(), new Date());
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    await page.click('header.top a.settings-link');
+    await page.waitForSelector('.home-stores select[name="rebel"]');
+    expect(await page.locator('.home-stores select[name="rebel"] optgroup[label="NSW"] option').count()).toBeGreaterThan(10);
+    await page.selectOption('.home-stores select[name="rebel"]', 'P006');
+    await page.waitForSelector('.notice.ok:has-text("Rebel: Sydney City")');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: `${SHOTS}/web-home-stores.png`, fullPage: true });
+    // A check with that store set reads its stock.
+    recordCheck(repo, cfg, it.id, ok(4999, { storeStock: { stock: 'in_stock', note: 'Low stock' } }), 'schedule', new Date(), new Date());
+    await page.goto(`${base}/#/`);
+    await page.reload();
+    await page.waitForSelector(`li.listing[data-item="${it.id}"] .home-store`);
+    expect(await page.textContent(`li.listing[data-item="${it.id}"] .home-store`)).toBe('At Sydney City: in stock · Low stock');
+    await page.click('header.top a.settings-link');
+    await page.waitForSelector('.home-stores select[name="rebel"]');
+    await page.selectOption('.home-stores select[name="rebel"]', '');
+    await page.waitForSelector('.notice.ok:has-text("Rebel: no home store.")');
+    noErrors(page);
+    await ctx.close();
+    repo.deleteItem(it.id);
+  });
 });

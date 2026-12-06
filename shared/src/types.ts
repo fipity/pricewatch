@@ -25,7 +25,16 @@ export interface ProductData {
   shipsFrom?: string;
   /** The page's own availability line, short ("Only 3 left in stock", "Currently unavailable"). */
   availability?: string;
+  /**
+   * Stock at the store the page treats as yours (a home store pricewatch set,
+   * Round 6), with a short note ("Order today to collect in-store Tomorrow").
+   * Never replaces `stock`, the online stock. Pages also show this for a store
+   * the site guessed, so the server keeps it only where you chose a store.
+   */
+  storeStock?: StoreStock;
 }
+
+export interface StoreStock { stock: Stock; note?: string }
 
 export type Field = Exclude<keyof ProductData, 'stock'> | 'stock';
 

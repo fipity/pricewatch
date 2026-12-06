@@ -19,6 +19,8 @@ export interface ItemRow {
   seller: string | null; ships_from: string | null; availability: string | null;
   /** 1 once the title was edited by hand: checks then leave it alone. */
   title_edited: number;
+  /** JSON { id, stock, note? }: stock at your home store at the last check (homestores.ts). */
+  store_stock: string | null;
 }
 export interface PurchaseRow { id: number; item_id: number; price_cents: number; bought_on: string; window: string; alerted_cents: number | null; created_at: string }
 export interface GroupRow { id: number; name: string; gtin: string | null; mpn: string | null; created_at: string; auto_find: number }

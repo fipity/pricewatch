@@ -25,6 +25,7 @@ import type { Finder } from './finder.ts';
 import type { Watchdog } from './watchdog.ts';
 import type { Backups } from './backups.ts';
 import { getLocation, setLocation, stateOf } from './location.ts';
+import { CHAINS, STORES, STORES_CHECKED, getChoices, homeStoreFor, setChoice, type Chain } from './homestores.ts';
 
 export const VERSION = '0.1.0';
 
@@ -162,7 +163,16 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   /** A listing as the API returns it, with its wrong-product warning (if any). */
   const withFlag = (r: ItemRow, flags: Map<number, { reason: string; with: number[] }>) => {
     const f = flags.get(r.id);
-    return { ...pubBase(r), identity: { flagged: !!f, reason: f?.reason ?? null, with: f?.with ?? [], ok: !!r.identity_ok && r.identity_ok === identitySig(r) } };
+    return { ...pubBase(r), identity: { flagged: !!f, reason: f?.reason ?? null, with: f?.with ?? [], ok: !!r.identity_ok && r.identity_ok === identitySig(r) }, homeStore: homeStoreOut(r) };
+  };
+  /** Your home store for this listing's chain, and its stock there at the last check (only if read for that store). */
+  const homeStoreOut = (r: ItemRow) => {
+    const home = homeStoreFor(repo.db, r.domain);
+    if (!home) return null;
+    let reading: { id?: string; stock?: string; note?: string } | null = null;
+    try { reading = r.store_stock ? JSON.parse(r.store_stock) : null; } catch { /* treated as not read */ }
+    const fresh = reading?.id === home.id;
+    return { name: home.name, stock: fresh ? reading!.stock ?? null : null, note: fresh ? reading!.note ?? null : null };
   };
   const flagsByGroup = () => {
     const by = new Map<number, ItemRow[]>();
@@ -234,6 +244,32 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     const loc = b && { postcode: b.postcode, suburb: b.suburb.replace(/\s+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()), state: stateOf(b.postcode)! };
     setLocation(repo.db, loc);
     return { location: loc };
+  });
+
+  /**
+   * Home stores: each chain's stores (in your saved location's state, else all,
+   * by state) and the one you chose. Store lists are public directory data.
+   */
+  app.get('/api/home-stores', async () => {
+    const choices = getChoices(repo.db);
+    const state = getLocation(repo.db)?.state ?? null;
+    return {
+      state, checked: STORES_CHECKED,
+      chains: CHAINS.map((c) => ({
+        id: c.id, name: c.name, choice: choices[c.id] ?? null,
+        stores: STORES[c.id].filter((s) => !state || s.state === state || s.id === choices[c.id]).map((s) => ({ id: s.id, name: s.name, state: s.state })),
+      })),
+    };
+  });
+  app.put('/api/home-stores/:chain', async (req) => {
+    const { chain } = z.object({ chain: z.enum(CHAINS.map((c) => c.id) as [Chain, ...Chain[]]) }).parse(req.params);
+    const { storeId } = z.object({ storeId: z.string().max(20).nullable() }).parse(req.body);
+    if (storeId !== null && !STORES[chain].some((s) => s.id === storeId)) throw new HttpError(400, 'Not one of that chain’s stores');
+    const choices = setChoice(repo.db, chain, storeId);
+    // Its listings get checked soon with the new store.
+    repo.db.prepare('UPDATE items SET next_check_at = ? WHERE paused = 0 AND browse_only = 0 AND (domain = ? OR domain LIKE ?)')
+      .run(new Date().toISOString(), CHAINS.find((c) => c.id === chain)!.domain, `%.${CHAINS.find((c) => c.id === chain)!.domain}`);
+    return { choice: choices[chain] ?? null };
   });
 
   app.get('/api/health', { logLevel: 'warn' }, async () => ({ ok: true, version: VERSION }));

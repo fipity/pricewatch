@@ -2,6 +2,7 @@ import type { Stock } from '@pricewatch/shared';
 import { nowIso, tx } from './db.ts';
 import type { ItemRow, Repo } from './repo.ts';
 import type { Config } from './config.ts';
+import { homeStoreFor } from './homestores.ts';
 import type { CheckOutcome, Trigger } from './checker/types.ts';
 
 /** What changed in one check, for alerting (phase 3) and logs. */
@@ -81,6 +82,11 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
         price, p.wasPriceCents ?? null, stock, p.title ?? null, siteStore, siteStore, p.imageUrl ?? null, p.gtin ?? null, p.mpn ?? null, p.sku ?? null, p.brand ?? null,
         ...buyBoxArgs(p),
         at, at, at, nextCheckAt(cfg, now), itemId);
+      // Stock at your home store: only where you chose one (pages also show a store
+      // the site guessed from the server's IP), and remembered with the store it was for.
+      const home = homeStoreFor(repo.db, before.domain);
+      repo.db.prepare('UPDATE items SET store_stock = ? WHERE id = ?')
+        .run(home && p.storeStock ? JSON.stringify({ id: home.id, ...p.storeStock }) : null, itemId);
     } else {
       const error = outcome.error ?? outcome.result?.error ?? status;
       const canRetry = trigger !== 'manual' && before.retry_attempt < cfg.RETRY_DELAYS_SECONDS.length;

@@ -203,6 +203,10 @@ const MIGRATIONS: string[] = [
   // product's name) and never touch yours. Existing listings: yours, since the
   // add form let you change the title and nobody recorded whether you did.
   `ALTER TABLE items ADD COLUMN title_edited INTEGER NOT NULL DEFAULT 1;`,
+  // 12: stock at your home store for this chain, from the last server check
+  // (JSON: { id: the store it was read for, stock, note? }); null without one.
+  // Not in price_history: online stock stays the stock that alerts and history use.
+  `ALTER TABLE items ADD COLUMN store_stock TEXT;`,
 ];
 
 export function openDb(path: string): DB {

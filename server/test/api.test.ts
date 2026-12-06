@@ -494,3 +494,30 @@ describe('location setting', () => {
   });
 });
 
+
+describe('home stores', () => {
+  test('lists stores in your state, sets and clears a choice; a listing shows stock only if read for that store', async () => {
+    const put = (chain: string, storeId: string | null) => app.inject({ method: 'PUT', url: `/api/home-stores/${chain}`, headers: auth, payload: { storeId } });
+    await app.inject({ method: 'PUT', url: '/api/settings/location', headers: auth, payload: { postcode: '2000', suburb: 'Sydney' } });
+    const list = (await app.inject({ url: '/api/home-stores', headers: auth })).json();
+    expect(list.state).toBe('NSW');
+    const rebel = list.chains.find((c: { id: string }) => c.id === 'rebel');
+    expect(rebel.stores.length).toBeGreaterThan(10);
+    expect(rebel.stores.every((s: { state: string }) => s.state === 'NSW')).toBe(true);
+    expect((await put('rebel', 'P999999')).statusCode).toBe(400);
+    expect((await put('ikea', '446')).statusCode).toBe(400);
+    expect((await put('rebel', 'P006')).json()).toEqual({ choice: 'P006' });
+
+    const it = repo.createItem({ url: 'https://www.rebelsport.com.au/p/y-2.html', store: 'Rebel', domain: 'rebelsport.com.au', title: 'Ball' });
+    const get = async () => (await app.inject({ url: `/api/items/${it.id}`, headers: auth })).json().item.homeStore;
+    expect(await get()).toEqual({ name: 'Sydney City', stock: null, note: null });
+    repo.db.prepare('UPDATE items SET store_stock = ? WHERE id = ?').run(JSON.stringify({ id: 'P006', stock: 'in_stock' }), it.id);
+    expect(await get()).toEqual({ name: 'Sydney City', stock: 'in_stock', note: null });
+    await put('rebel', 'P015'); // another store: the old reading isn't shown as this one's
+    expect((await get()).stock).toBeNull();
+    expect((await put('rebel', null)).json()).toEqual({ choice: null });
+    expect(await get()).toBeNull();
+    await app.inject({ method: 'PUT', url: '/api/settings/location', headers: { ...auth, 'content-type': 'application/json' }, payload: 'null' });
+    repo.deleteItem(it.id);
+  });
+});

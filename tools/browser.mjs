@@ -4,12 +4,14 @@ import { chromium } from 'playwright';
 
 export const USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36';
 
-export async function openPage(url, { settleMs = 6000, blockAssets = true, scroll = false } = {}) {
+/** cookies: Playwright cookie objects ({ name, value, url }), e.g. a chosen home store. */
+export async function openPage(url, { settleMs = 6000, blockAssets = true, scroll = false, cookies = [] } = {}) {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({
     locale: 'en-AU', timezoneId: 'Australia/Sydney', viewport: { width: 1366, height: 768 }, userAgent: USER_AGENT,
   });
   if (blockAssets) await ctx.route('**/*', (r) => (['image', 'font', 'media'].includes(r.request().resourceType()) ? r.abort() : r.continue()));
+  if (cookies.length) await ctx.addCookies(cookies);
   const page = await ctx.newPage();
   const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(settleMs);

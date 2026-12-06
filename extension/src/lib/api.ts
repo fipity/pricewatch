@@ -1,5 +1,5 @@
 import { getSettings, originPattern } from './settings.ts';
-import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, ServerStatus, StoreSection, Suggestion, BackupStatus, Policies, WeekSummary, SummarySchedule, UserLocation } from './types.ts';
+import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, ServerStatus, StoreSection, Suggestion, BackupStatus, Policies, WeekSummary, SummarySchedule, UserLocation, HomeStores } from './types.ts';
 
 export type ApiErrorKind = 'not_configured' | 'no_permission' | 'unreachable' | 'unauthorized' | 'exists' | 'http';
 
@@ -75,6 +75,8 @@ export const api = {
   /** Your location (private, on your server): for delivery costs and home stores. */
   location: () => call<{ location: UserLocation | null }>('GET', '/api/settings/location').then((r) => r.location),
   setLocation: (loc: { postcode: string; suburb: string } | null) => call<{ location: UserLocation | null }>('PUT', '/api/settings/location', loc).then((r) => r.location),
+  homeStores: () => call<HomeStores>('GET', '/api/home-stores'),
+  setHomeStore: (chain: string, storeId: string | null) => call<{ choice: string | null }>('PUT', `/api/home-stores/${chain}`, { storeId }),
   summary: (days = 7) => call<{ summary: WeekSummary; schedule: SummarySchedule | null }>('GET', `/api/summary?days=${days}`),
   addItem: (body: unknown) => call<{ item: Item }>('POST', '/api/items', body).then((r) => r.item),
   updateItem: (id: number, body: unknown) => call<{ item: Item }>('PATCH', `/api/items/${id}`, body).then((r) => r.item),

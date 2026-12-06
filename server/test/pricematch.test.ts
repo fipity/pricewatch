@@ -19,7 +19,7 @@ function row(store: string, domain: string, price: number | null, over: Partial<
     price_cents: price, was_price_cents: null, stock: 'in_stock', last_status: 'ok', last_error: null,
     last_checked_at: hoursAgo(1), last_ok_at: hoursAgo(1), baseline_at: hoursAgo(100), alert_ref_cents: null,
     next_check_at: NOW.toISOString(), retry_attempt: 0, fail_streak: 0, broken_alerted: 0, paused: 0, created_at: hoursAgo(100),
-    browse_only: 0, last_seen_at: null, marketplace: null, identity_ok: null, seller: null, ships_from: null, availability: null, title_edited: 0, ...over,
+    browse_only: 0, last_seen_at: null, marketplace: null, identity_ok: null, seller: null, ships_from: null, availability: null, title_edited: 0, store_stock: null, ...over,
   };
 }
 const OW = (p: number | null, o: Partial<ItemRow> = {}) => row('Officeworks', 'officeworks.com.au', p, o);
