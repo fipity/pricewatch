@@ -563,3 +563,17 @@ describe('sale-week checking', () => {
     await app.inject({ method: 'PUT', url: '/api/settings/sale-checking', headers: auth, payload: { enabled: true, hours: 2 } });
   });
 });
+
+describe('after-sale reports', () => {
+  test('the list (without lines) and the next sale; one report in full; 404 for none', async () => {
+    const report = { key: 'eofy-2026', id: 'eofy', name: 'EOFY sales', year: 2026, start: '2026-05-31', end: '2026-06-30', builtAt: '2026-07-01T08:00:00.000Z',
+      counts: { new_low: 0, matched_low: 0, dropped: 0, went_up: 0, no_change: 1, added: 0 }, lines: [] };
+    repo.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('sale_report:eofy-2026', JSON.stringify(report));
+    const list = (await app.inject({ url: '/api/sale-reports', headers: auth })).json();
+    expect(list.reports).toEqual([{ ...report, lines: undefined }].map(({ lines: _l, ...r }) => r));
+    expect(list.next).toHaveProperty('name');
+    expect((await app.inject({ url: '/api/sale-reports/eofy-2026', headers: auth })).json().report).toEqual(report);
+    expect((await app.inject({ url: '/api/sale-reports/eofy-2025', headers: auth })).statusCode).toBe(404);
+    repo.db.prepare("DELETE FROM settings WHERE key = 'sale_report:eofy-2026'").run();
+  });
+});

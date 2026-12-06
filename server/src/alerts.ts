@@ -13,7 +13,7 @@ import { salesOn } from './sales.ts';
 /** Amazon's "No featured offer: see all buying options". */
 export const noOffer = (availability: string | null | undefined) => !!availability?.startsWith('No featured offer');
 
-export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'bought_drop' | 'broken' | 'found' | 'unwell' | 'recovered' | 'backup_failed' | 'summary' | 'sale_start' | 'test';
+export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'bought_drop' | 'broken' | 'found' | 'unwell' | 'recovered' | 'backup_failed' | 'summary' | 'sale_start' | 'sale_report' | 'test';
 
 export interface Alert {
   kind: AlertKind;

@@ -1440,3 +1440,32 @@ use it so tests don't change with the date; sales.test.ts turns it on with
 fixed Sydney times.
 
 **Tests.** 453 shared, 282 server, 17 extension, 21 web.
+
+## Phase 33: after-sale report (done 2026-12-06 Sydney time; Round 8 finished)
+
+**Builder** (server/src/salereport.ts). For each sale's general window
+(sales.ts) and every unpaused listing at its stores (Prime Day: Amazon
+only), not flagged as maybe a different item: from price history (server and
+browse readings, your price), on local dates, with the store's own window
+(Myer to 10 Jan): the last price before the first day, the lowest during it
+(the price in effect at the start counts, since history only records
+changes) and the day first seen at it, the lowest before the sale, and the
+price now. Verdict: new low (under anything before), matched an earlier low,
+dropped, went up, no change, or added during the sale (no reading before).
+"Cheaper now" when today's price is under the sale's low; "still on until"
+for a store whose own dates run past the general end. Listings with no
+reading before or during are left out.
+
+**When.** `SaleReports.tick()` every minute: at or after 18:00 local the day
+after the general end, or up to 3 days later if the server was down (so the
+Black Friday 2026 report, due 3 Dec, wasn't built at this deploy: history
+only starts on 2 Dec anyway). Stored once in settings (`sale_report:<id>-<year>`),
+never rebuilt. One `sale_report` alert, only when something dropped: counts
+and the best three, linking to the report page. Never names a home store.
+Nothing with SALES=off.
+
+**Dashboard.** Week page: "Past sales" (each report with its counts, and
+when the next one comes); `#/sale/<id>-<year>`: the lines under each
+verdict, linking to the products.
+
+**Tests.** 453 shared, 286 server, 17 extension, 22 web.

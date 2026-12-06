@@ -8,7 +8,7 @@ import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
 import { autoFindField, saleBanner, unitLine, unitBaseFor, bestPerUnit, memberLine, deliveryLine, withDeliverySummary, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
-import type { SalesInfo, MemberProgram, DeliveryRule, HomeStores, HomeStoreChain, AfterPolicy, AfterPurchasePolicies, SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
+import type { SaleReport, SaleReportHead, SaleVerdict, SalesInfo, MemberProgram, DeliveryRule, HomeStores, HomeStoreChain, AfterPolicy, AfterPurchasePolicies, SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
 const app = document.getElementById('app')!;
@@ -831,8 +831,8 @@ const DAY_NAME: Record<string, string> = { sun: 'Sunday', mon: 'Monday', tue: 'T
 /** What the weekly summary alert says (or would), for the last 7 (14, 30) days. */
 async function renderSummary(days: number) {
   shell(h('p.muted.loading', null, 'Loading…'));
-  let r;
-  try { r = await api.summary(days); } catch (e) { handle(e); return; }
+  let r, past;
+  try { [r, past] = await Promise.all([api.summary(days), api.saleReports().catch(() => null)]); } catch (e) { handle(e); return; }
   if (route() !== 'summary') return;
   const s = r.summary, sch = r.schedule;
   const show = (it: SummaryEntry) => h('a', { href: '#/', onclick: () => { openItemId = it.itemId; } }, it.name);
@@ -857,14 +857,66 @@ async function renderSummary(days: number) {
     section('check', 'Check these: maybe a different item', s.check ?? [], (e) => [show(e), ` at ${e.store}: ${e.reason}`]),
     section('failing', 'Not checking', s.failing, (e) => [show(e), ` at ${e.store}: ${e.error ?? 'failing'} · ${e.lastOkAt ? `last worked ${ago(e.lastOkAt)}` : 'never worked'}`]),
     s.health.ok ? h('p.muted', null, ...s.health.lines) : null,
+    past ? pastSales(past.reports, past.next) : null,
   );
+}
+
+// ---------- after-sale reports ----------
+
+const VERDICT: Record<SaleVerdict, { head: string; badge: string }> = {
+  new_low: { head: 'New lows', badge: 'New low' },
+  matched_low: { head: 'Back to an earlier low', badge: 'Earlier low' },
+  dropped: { head: 'Dropped, not to a low', badge: 'Dropped' },
+  went_up: { head: 'Went up', badge: 'Went up' },
+  no_change: { head: 'No change', badge: 'No change' },
+  added: { head: 'Added during the sale', badge: 'Added' },
+};
+const ORDER: SaleVerdict[] = ['new_low', 'matched_low', 'dropped', 'went_up', 'no_change', 'added'];
+const shortDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-AU', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const countsText = (c: Record<SaleVerdict, number>) => ORDER.filter((v) => c[v]).map((v) => `${c[v]} ${VERDICT[v].badge.toLowerCase()}`).join(' · ') || 'nothing tracked at its stores';
+
+function pastSales(reports: SaleReportHead[], next: { name: string; start: string; end: string }) {
+  const due = new Date(Date.parse(`${next.end}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  return h('section.week-part.past-sales', { dataset: { part: 'past-sales' } },
+    h('h2', null, 'Past sales'),
+    reports.length
+      ? h('ul', null, ...reports.map((r) => h('li', null, h('a', { href: `#/sale/${r.key}` }, `${r.name} ${r.year}`), ` (${shortDay(r.start)} to ${shortDay(r.end)}): ${countsText(r.counts)}`)))
+      : null,
+    h('p.muted', null, `${reports.length ? 'Next' : 'The first'} report: ${next.name}, on ${shortDay(due)} at 6 pm, saying how each listing did.`));
+}
+
+async function renderSaleReport(key: string) {
+  shell(h('p.muted.loading', null, 'Loading…'));
+  let r: SaleReport;
+  try { r = await api.saleReport(key); } catch (e) { handle(e); return; }
+  const show = (l: SaleReport['lines'][number]) => h('a', { href: '#/', onclick: () => { openItemId = l.itemId; } }, l.name);
+  const row = (l: SaleReport['lines'][number]) => h('li', { dataset: { item: String(l.itemId) } },
+    show(l), ` at ${l.store}: `,
+    l.beforeCents !== null && l.lowCents !== l.beforeCents ? h('s.was', null, money(l.beforeCents)) : null,
+    l.beforeCents !== null && l.lowCents !== l.beforeCents ? ' ' : null,
+    h('strong', null, money(l.lowCents)),
+    l.lowCents !== l.beforeCents ? ` on ${shortDay(l.lowOn)}` : '',
+    l.member ? h('span.muted', null, ' member price') : null,
+    l.verdict === 'dropped' && l.priorLowCents !== null ? h('span.note', null, ` (lowest before: ${money(l.priorLowCents)})`) : null,
+    l.nowCents !== null ? h('span.muted', null, ` · ${money(l.nowCents)} now`) : null,
+    l.cheaperNow ? ' ' : null,
+    l.cheaperNow ? h('span.badge.in_stock', null, 'Cheaper now') : null,
+    l.stillOnUntil ? h('span.muted', null, ` · still on until ${shortDay(l.stillOnUntil)}`) : null);
+  shell(
+    h('div.toolbar', null, h('h1', null, `${r.name} ${r.year}`), h('span.spacer'), h('a.button', { href: '#/summary' }, 'Back to the week')),
+    h('p.muted', null, `${shortDay(r.start)} to ${shortDay(r.end)}. Each listing’s lowest price during the sale, against its last price before it and the lowest pricewatch saw before. Your price (member prices where you’re a member). Built ${new Date(r.builtAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}; it doesn’t change later.`),
+    r.lines.length ? null : h('p.empty', null, 'Nothing was tracked at the stores having this sale.'),
+    ...ORDER.map((v) => {
+      const list = r.lines.filter((l) => l.verdict === v);
+      return list.length ? h('section.week-part', { dataset: { part: v } }, h('h2', null, `${VERDICT[v].head} (${list.length})`), h('ul', null, ...list.map(row))) : null;
+    }));
 }
 
 async function renderAlerts() {
   shell(h('p.muted', null, 'Loading…'));
   try {
     const alerts = await api.alerts(100);
-    const ICON: Record<string, string> = { drop: '📉', big_drop: '💸', target: '🎯', back_in_stock: '📦', bought_drop: '💰', broken: '⚠️', found: '🔍', unwell: '🚨', recovered: '✅', backup_failed: '💾', summary: '🗓️', sale_start: '🏷️', test: '🔔' };
+    const ICON: Record<string, string> = { drop: '📉', big_drop: '💸', target: '🎯', back_in_stock: '📦', bought_drop: '💰', broken: '⚠️', found: '🔍', unwell: '🚨', recovered: '✅', backup_failed: '💾', summary: '🗓️', sale_start: '🏷️', sale_report: '📊', test: '🔔' };
     status = await api.status().catch(() => status);
     shell(serverPanel(), h('section.alerts', null,
       h('div.toolbar', null, h('h1', null, 'Recent alerts'), h('span.spacer'),
@@ -931,6 +983,8 @@ function handle(e: unknown) {
 function show() {
   const r = route();
   clearTimeout(findTimer);
+  const saleKey = /^sale\/([a-z-]+-\d{4})$/.exec(r)?.[1];
+  if (saleKey) { void renderSaleReport(saleKey); return; }
   const findId = /^find\/(\d+)$/.exec(r)?.[1];
   if (findId) { void renderFind(Number(findId)); return; }
   if (r === 'find') {

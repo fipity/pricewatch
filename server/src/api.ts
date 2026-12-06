@@ -28,6 +28,7 @@ import { getLocation, setLocation, stateOf } from './location.ts';
 import { DELIVERY, DELIVERY_CHECKED, deliveryFor, deliveryRule } from './delivery.ts';
 import { PROGRAMS, effectivePrice, getMemberships, memberProgramFor, setMemberships } from './members.ts';
 import { contentsSize } from '@pricewatch/shared';
+import { savedReport, savedReports } from './salereport.ts';
 import { getSaleChecking, nextSale, salesNow, salesOn, setSaleChecking } from './sales.ts';
 import { CHAINS, STORES, STORES_CHECKED, getChoices, homeStoreFor, setChoice, type Chain } from './homestores.ts';
 
@@ -285,6 +286,15 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     }));
     const next = nextSale(now, cfg.TIMEZONE);
     return { calendar: cfg.SALES === 'on', checking: getSaleChecking(repo.db), usualHours: cfg.CHECK_INTERVAL_HOURS, on, next: { id: next.id, name: next.name, start: next.start, end: next.end } };
+  });
+  /** After-sale reports: the list (newest first, without lines), and one in full. */
+  app.get('/api/sale-reports', async () => ({
+    reports: savedReports(repo).map(({ lines: _lines, ...r }) => r),
+    next: nextSale(new Date(), cfg.TIMEZONE),
+  }));
+  app.get<{ Params: { key: string } }>('/api/sale-reports/:key', async (req, reply) => {
+    const r = savedReport(repo, req.params.key);
+    return r ? { report: r } : reply.code(404).send({ error: 'not_found', message: 'No such report.' });
   });
   app.put('/api/settings/sale-checking', async (req) => {
     const b = z.object({ enabled: z.boolean(), hours: z.number().min(0.5).max(cfg.CHECK_INTERVAL_HOURS) }).parse(req.body);

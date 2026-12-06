@@ -224,3 +224,12 @@ export interface SalesInfo {
   on: { id: string; name: string; start: string; end: string; stores: { store: string; end: string }[]; listings: number }[];
   next: { id: string; name: string; start: string; end: string };
 }
+
+/** After-sale reports (server/src/salereport.ts). Dates are local YYYY-MM-DD. */
+export type SaleVerdict = 'new_low' | 'matched_low' | 'dropped' | 'no_change' | 'went_up' | 'added';
+export interface SaleReportLine {
+  itemId: number; groupId: number; name: string; store: string; beforeCents: number | null; lowCents: number; lowOn: string;
+  priorLowCents: number | null; nowCents: number | null; verdict: SaleVerdict; cheaperNow: boolean; member: boolean; stillOnUntil: string | null;
+}
+export interface SaleReportHead { key: string; id: string; name: string; year: number; start: string; end: string; builtAt: string; counts: Record<SaleVerdict, number> }
+export interface SaleReport extends SaleReportHead { lines: SaleReportLine[] }

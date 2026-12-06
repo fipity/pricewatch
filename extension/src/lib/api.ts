@@ -1,5 +1,5 @@
 import { getSettings, originPattern } from './settings.ts';
-import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, ServerStatus, StoreSection, Suggestion, BackupStatus, Policies, WeekSummary, SummarySchedule, UserLocation, HomeStores, MemberProgram, SalesInfo } from './types.ts';
+import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, ServerStatus, StoreSection, Suggestion, BackupStatus, Policies, WeekSummary, SummarySchedule, UserLocation, HomeStores, MemberProgram, SalesInfo, SaleReport, SaleReportHead } from './types.ts';
 
 export type ApiErrorKind = 'not_configured' | 'no_permission' | 'unreachable' | 'unauthorized' | 'exists' | 'http';
 
@@ -75,6 +75,8 @@ export const api = {
   /** Your location (private, on your server): for delivery costs and home stores. */
   location: () => call<{ location: UserLocation | null }>('GET', '/api/settings/location').then((r) => r.location),
   setLocation: (loc: { postcode: string; suburb: string } | null) => call<{ location: UserLocation | null }>('PUT', '/api/settings/location', loc).then((r) => r.location),
+  saleReports: () => call<{ reports: SaleReportHead[]; next: { name: string; start: string; end: string } }>('GET', '/api/sale-reports'),
+  saleReport: (key: string) => call<{ report: SaleReport }>('GET', `/api/sale-reports/${encodeURIComponent(key)}`).then((r) => r.report),
   sales: () => call<SalesInfo>('GET', '/api/sales'),
   setSaleChecking: (v: { enabled: boolean; hours: number }) => call<{ enabled: boolean; hours: number }>('PUT', '/api/settings/sale-checking', v),
   memberships: () => call<{ programs: MemberProgram[] }>('GET', '/api/settings/memberships').then((r) => r.programs),

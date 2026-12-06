@@ -409,4 +409,4 @@ the next Boxing Day is worth waiting for, for each thing you track.
 
 ### Phases
 
-33. **After-sale report.** Report builder from history and sales.ts windows, stored per sale and year (so it doesn't change later), the alert at 18:00 the day after, the dashboard page and list under Week, tests with fixed Sydney dates (SALES on), README. Round 8 finished.
+33. **After-sale report.** (Done 2026-12-06. Round 8 finished.) Report builder from history and sales.ts windows, stored per sale and year (so it doesn't change later), the alert at 18:00 the day after, the dashboard page and list under Week, tests with fixed Sydney dates (SALES on), README. Round 8 finished.

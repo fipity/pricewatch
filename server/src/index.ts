@@ -13,6 +13,7 @@ import { AutoFinder } from './autofind.ts';
 import { homeStoreHook } from './homestores.ts';
 import { WeeklySummary } from './summary.ts';
 import { SaleStart } from './salestart.ts';
+import { SaleReports } from './salereport.ts';
 
 const cfg = loadConfig();
 const db = openDb(cfg.DB_PATH);
@@ -40,12 +41,14 @@ backups = new Backups(repo, cfg, sendNow, app.log);
 const autoFinder = new AutoFinder(repo, cfg, () => finder!, app.log);
 summary = new WeeklySummary(repo, cfg, { health: () => watchdog!.state(), backup: () => backups!.status() }, sendNow, app.log);
 const saleStart = new SaleStart(repo, cfg, sendNow, app.log);
+const saleReports = new SaleReports(repo, cfg, sendNow, app.log);
 const maintenance = setInterval(() => {
   void watchdog!.tick().catch((e) => app.log.error(e));
   void backups!.tick().catch((e) => app.log.error(e));
   try { autoFinder.tick(); } catch (e) { app.log.error(e); }
   void summary!.tick().catch((e) => app.log.error(e));
   void saleStart.tick().catch((e) => app.log.error(e));
+  void saleReports.tick().catch((e) => app.log.error(e));
 }, 60_000);
 // Alerts ntfy didn't accept (e.g. it was restarting) are retried every 5 minutes.
 const redeliver = setInterval(() => void alerter!.redeliver().catch((e) => app.log.error(e)), 5 * 60_000);

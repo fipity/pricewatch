@@ -800,4 +800,33 @@ describe('I bought this', () => {
     noErrors(page);
     await ctx.close();
   });
+
+  test('phone: the Week page lists past sales; a report shows each listing under its verdict', async () => {
+    const it = repo.createItem({ url: 'https://www.jbhifi.com.au/products/demo-report-headphones', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Report Demo Headphones' });
+    const line = (verdict: string, o: object) => ({ itemId: it.id, groupId: it.group_id, name: 'Report Demo Headphones', store: 'JB Hi-Fi', beforeCents: 40000, lowCents: 35000, lowOn: '2026-12-26',
+      priorLowCents: 38000, nowCents: 34000, verdict, cheaperNow: true, member: false, stillOnUntil: null, ...o });
+    const report = { key: 'boxing-day-2026', id: 'boxing-day', name: 'Boxing Day sales', year: 2026, start: '2026-12-23', end: '2027-01-04', builtAt: '2027-01-05T07:00:00.000Z',
+      counts: { new_low: 1, matched_low: 0, dropped: 0, went_up: 0, no_change: 1, added: 0 },
+      lines: [line('new_low', {}), line('no_change', { name: 'Report Demo Kettle', store: 'Myer', beforeCents: 20000, lowCents: 20000, lowOn: '2026-12-23', nowCents: 20000, cheaperNow: false, stillOnUntil: '2027-01-10' })] };
+    repo.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('sale_report:boxing-day-2026', JSON.stringify(report));
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    await page.click('nav.tabs a:has-text("Week")');
+    const past = page.locator('section.past-sales');
+    await past.waitFor();
+    expect(await past.locator('li').textContent()).toBe('Boxing Day sales 2026 (23 Dec to 4 Jan): 1 new low · 1 no change');
+    await past.locator('a:has-text("Boxing Day sales 2026")').click();
+    await page.waitForSelector('section.week-part[data-part="new_low"]');
+    expect(await page.textContent('h1')).toBe('Boxing Day sales 2026');
+    expect(await page.textContent('section.week-part[data-part="new_low"] li')).toBe('Report Demo Headphones at JB Hi-Fi: $400 $350 on 26 Dec · $340 now Cheaper now');
+    expect(await page.textContent('section.week-part[data-part="no_change"] li')).toBe('Report Demo Kettle at Myer: $200 · $200 now · still on until 10 Jan');
+    await page.screenshot({ path: `${SHOTS}/web-sale-report.png`, fullPage: true });
+    await page.click('section.week-part[data-part="new_low"] li a');
+    await page.waitForSelector(`li.listing[data-item="${it.id}"]`);
+    noErrors(page);
+    await ctx.close();
+    repo.db.prepare("DELETE FROM settings WHERE key = 'sale_report:boxing-day-2026'").run();
+    repo.deleteItem(it.id);
+  });
 });

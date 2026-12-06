@@ -13,7 +13,7 @@ const iso = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d))
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
 export interface SaleWindow { id: string; name: string; year: number; start: string; end: string }
-interface SaleDef {
+export interface SaleDef {
   id: string; name: string;
   /** The window for the sale of this year (Boxing Day: starting in December of it). */
   window: (y: number) => { start: string; end: string };
@@ -38,7 +38,7 @@ const STORE_DATES: Record<string, Record<string, Record<number, { start?: string
 
 const bare = (domain: string) => domain.replace(/^www\./, '');
 
-function windowFor(s: SaleDef, y: number, domain?: string): SaleWindow {
+export function windowFor(s: SaleDef, y: number, domain?: string): SaleWindow {
   const w = s.window(y);
   const own = domain ? STORE_DATES[bare(domain)]?.[s.id]?.[y] : undefined;
   return { id: s.id, name: s.name, year: y, start: own?.start && own.start < w.start ? own.start : w.start, end: own?.end && own.end > w.end ? own.end : w.end };
