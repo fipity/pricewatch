@@ -1145,3 +1145,54 @@ seller changed), alert tests (takeover, new low only, out of stock,
 Back in stock riding along, Centre Com, Scorptec default, after the
 watch), API, summary, dashboard e2e (buy, drop, Week, policies table,
 remove), popup e2e, a browse reading right after an ordinary drop alert. 272 shared, 248 server, 17 extension, 15 web.
+
+## Phase 25: 14 more stores (done 2026-12-06 Sydney time)
+
+The user picked all 14 stores the phase 24 probe could read; the six that
+block the server (Coles, Dan Murphy's, Mitre 10, Total Tools, Temple &
+Webster, EB Games) are not added at all. Four batches, each committed with
+its tests and policies. Two or three product pages per store were read
+first (`./dev.sh extract`), structured-data stock was compared with the
+visible buy button on 6–16 pages per store, and searches were tried with a
+product name or model number, not just a category word.
+
+| Store | Reader | Search | Notes |
+|---|---|---|---|
+| Chemist Warehouse | JSON-LD; "Don't Pay RRP" as was | `/search?query=` (the old `searchtext=` shows "undefined") | Marketplace partners' "Online Only" items |
+| Priceline | JSON-LD; Was/Now sticker | `/search/<q>` | Pulse Rewards offers ignored |
+| Petbarn | ProductGroup variant per size; listing pinned to `/p/<slug>/<sku>` (canonical link drops the size) | `/catalogsearch/result/q/<q>`, barcode ✓ | Non-member price |
+| Kathmandu | ProductGroup across colours and sizes: `?variant=` reads a size, else the page's colour (in stock if any size buyable online) | Searchspring reads `?query=` (`?q=` gives an empty grid), barcode ✓ | Regular, not Member, price; cart drawer's "$20 with a $50 spend" offers |
+| Macpac | microdata | `/search/go?q=` | Cards: standard price when the sale price is a club price |
+| Repco | JSON-LD; model number from the title | `/search?text=` (model numbers work) | **Stock unknown**: JSON-LD always InStock, cards always outOfStock, no buy button without a chosen store. Member prices ignored (JSON-LD has the regular one) |
+| Autobarn | JSON-LD; struck price as was | `/ab/search?text=` (part numbers work) | |
+| Sydney Tools | JSON-LD | `/search?p=1&q=` | |
+| Spotlight | Anaconda's platform: Full Price, Add to Cart stock | `/en-au/search?q=`, barcode ✓ | VIP ignored; listing keeps the colour |
+| IKEA | JSON-LD; article number as model | `/au/en/search/?q=` | Only `/au/en/`; store and postcode from the IP scrubbed |
+| David Jones | JSON-LD; was from the screen-reader price sentence; model from the name | `/search?q=` | Hashed class names avoided |
+| MSY | JSON-LD; "Was:" | `/search.php?keywords=` (model numbers work) | |
+| Camera House | JSON-LD, only on pages with Product JSON-LD (categories share the URL shape); "before-cashback" struck price as was | Searchspring cards | Brand cashback never lowers the price |
+| Ted's Cameras | JSON-LD; its "mpn" (own item number) dropped | Nosto grid only, barcode ✓ | |
+
+Shared changes: `noGuess` (site readers stop the heuristic guessing price,
+was price or stock: an out-of-stock page can't take a carousel's price);
+a site reader's canonical URL wins over `<link rel=canonical>`; Repco and
+Autobarn URLs normalise to `/p/<code>`; scrubber rules for IKEA; the
+trimmer keeps `data-cy`, `data-identifier-id` and `data-dm-surface`.
+
+Finds: sections gained Cameras (ticked by default) and opt-in Health and
+beauty, Pets, Auto parts (also for Supercheap Auto), Tools (also for
+Bunnings), Craft and sewing, Furniture: ticked only for a product already
+listed in one of their stores. 23 stores are ticked by default (was 18).
+
+Policies (read 2026-12-06, `CHECKED_R5`): match or beat: Spotlight (10%,
+in store, physical competitors), Petbarn (.com.au competitors only: new
+`auDomain` rule), Macpac, Autobarn (no member prices), Sydney Tools (no
+Festool or Fein), David Jones, MSY (Umart's page, same group); may match:
+Camera House, Ted's; none: Chemist Warehouse, Priceline, Kathmandu, Repco,
+IKEA. Returns: Chemist Warehouse 7 days from delivery, Priceline 30 (365
+OnePass), Petbarn 30, Kathmandu 60, Macpac 60, Repco 30, Autobarn 14 from
+delivery, Spotlight 28, IKEA 365, David Jones 19 (online, refunds for a
+limited time), MSY 30 sealed; none at Sydney Tools; exchange only at Camera
+House and Ted's. Extension 0.10.0 (reader bundle).
+
+**Tests.** 400 shared, 250 server, 17 extension, 15 web.

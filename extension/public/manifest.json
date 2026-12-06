@@ -3,7 +3,7 @@
   "name": "pricewatch",
   "short_name": "pricewatch",
   "description": "Track product prices with your self-hosted pricewatch server.",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlZkPOja0tOiUKLSHOOWPjdPT+LEeql9/wX2691h31kjEQVA+fYEZ4sVU3tbRuIygyt2H+ejiRsylJa5M6pok4vBdu2f7lB+bthcQdJYDrO39FrU3GNrwph0ytIbdEMD5GhlSoflKA8AfPc4KofSZht/XlyhVyxxfoyjVw24XcrVoKsW6y+KtteNY/a8nqfEhZi2X+7jIS23tPuiwJSzZYPzwCFlUKz4GT1VFIRjtbSzpDkTePBsgHhR3YYBE0iOH0KzMbWAwDpqjG/B0VAtI8uFDdo1H24/+G9C2ykooj1sB3KkF3ctrF8Jua8xpsuufz2FC3ODgmBVHNJLfNC5CNQIDAQAB",
   "minimum_chrome_version": "120",
   "action": {
