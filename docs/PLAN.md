@@ -385,3 +385,28 @@ Checking windows (from the day before the widest published start):
 | Black Friday | The Monday 11 days before Black Friday, minus a day, to 2 days after Cyber Monday (2026: 15 Nov to 2 Dec) | Amazon from its published start where announced |
 | EOFY | 31 May to 30 June | - |
 | Prime Day | Amazon's announced dates (seasons.ts) minus a day; Amazon listings only | - |
+
+## Round 8 (planned 2026-12-06)
+
+Chosen by the user (2026-12-06): **after-sale report** only. Not chosen:
+buttons on phone alerts, back-in-stock watch, search watch, per-item
+delivery fees, faster finds, price history export, loose ends. Same rules:
+one phase at a time, commit and push after each, stop with "how to test".
+
+Why: Round 7 checks faster during sales and alerts as prices drop, but
+nothing says afterwards how the sale went: which listings really hit a new
+low, which only returned to an earlier price, which didn't move, and whether
+anything is cheaper now than during the sale. That's what tells you whether
+the next Boxing Day is worth waiting for, for each thing you track.
+
+### Decisions
+
+| Topic | Decision |
+|---|---|
+| When | One report per sale (Boxing Day, Black Friday, EOFY, Prime Day), at 18:00 local on the day after the sale's general window ends (Boxing Day: 5 Jan). Stores whose own dates run longer (Myer to 10 Jan) are included, marked "still on until 10 Jan". Prime Day: Amazon listings only. |
+| Per listing | From price history (server checks and browser visits; your price, so member prices where they apply, marked): the price just before the sale (last reading before its first day), the lowest during it and when, and the price now. A verdict: **new low** (under anything seen before the sale), **matched an earlier low**, **dropped** (cheaper than just before, not a low), **no change**, or **went up**; plus "cheaper now than in the sale" where it is. Listings flagged as maybe a different item are left out, as in the weekly summary; listings added during the sale say "added during the sale" with no before price. |
+| Where | A dashboard page per report (Week tab, "Past sales": Boxing Day 2026, …), kept for later sales to compare. Each product line links to the product. One alert per report, only if anything dropped: "Boxing Day sales: 3 new lows, 2 back to earlier lows, 6 no change" with the best three, linking to the page. Never names a home store. |
+
+### Phases
+
+33. **After-sale report.** Report builder from history and sales.ts windows, stored per sale and year (so it doesn't change later), the alert at 18:00 the day after, the dashboard page and list under Week, tests with fixed Sydney dates (SALES on), README. Round 8 finished.
