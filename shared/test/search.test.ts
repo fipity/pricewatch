@@ -28,6 +28,12 @@ const cases = [
   { store: 'priceline', name: 'Priceline', count: 8, first: { title: 'Banana Boat Sport SmartMist™ Sunscreen Spray SPF50+ 200mL', price: 1400, path: '/product/92662/banana-boat-sport-smartmist-sunscreen-spray-spf50-200ml' } },
   // The price everyone pays, not the Friends for Life member price; links name a size.
   { store: 'petbarn', name: 'Petbarn', count: 10, first: { title: 'Advance High Protein Lamb Adult Dog Food', price: 17599, path: '/p/advance-high-protein-lamb-adult-dog-food/150912' } },
+  // Regular price, not Member; the image's alt text names the colour.
+  { store: 'kathmandu', name: 'Kathmandu', count: 10, first: { title: "Women's Andulo 2-layer Rain Jacket - Dew Drop", price: 19998, path: '/products/andulo-wmns-rain-jacket-v3-dew-drop' } },
+  { store: 'macpac', name: 'Macpac', count: 2, first: { title: 'Macpac Men’s Overcast Rain Jacket', price: 29999, path: '/macpac-mens-overcast-rain-jacket/123549.html' } },
+  { store: 'repco', name: 'Repco', count: 10, first: { title: 'Penrite HPR 5 Full Synthetic 5W-40 Engine Oil 7L - HPR05007', price: 14200, path: '/oils-fluids/engine-oils-fluids/engine-oil/penrite-hpr-5-full-synthetic-5w-40-engine-oil-7l-hpr05007/p/A5433641', mpn: 'HPR05007' } },
+  // A part-number search (finds search by model number first).
+  { store: 'autobarn', name: 'Autobarn', count: 2, first: { title: 'Penrite 5W-30 Full Synthetic Engine Oil 10L', price: 12999, path: '/ab/Autobarn-Category/Shop-our-Full-Range-by-Brand-at-Autobarn/Penrite/Penrite-5W-30-Full-Synthetic-Engine-Oil-10L/p/OA04724' } },
 ] as const;
 
 const run = (fixture: string) => {

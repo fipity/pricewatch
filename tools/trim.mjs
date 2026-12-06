@@ -21,7 +21,7 @@ export const trimPage = (page, keep) => page.evaluate((keep) => {
     if (!k || !/^(og:|product:|description$|charset$|price|availability|priceCurrency)/i.test(k)) m.remove();
   });
   // data-* attributes that extractors and search readers select on.
-  const keepData = /test|price|stock|avail|automation|sku|product|locator|ref|search|asin|component|cnstrc|type|index|cy|identifier/i;
+  const keepData = /test|price|stock|avail|automation|sku|product|locator|ref|search|asin|component|cnstrc|type|index|cy|identifier|surface/i;
   for (const el of document.querySelectorAll('*')) {
     for (const a of [...el.attributes]) {
       const n = a.name;

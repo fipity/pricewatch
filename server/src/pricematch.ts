@@ -181,6 +181,26 @@ export const POLICIES: Policy[] = [
     summary: 'No price match policy on its terms, returns or help pages.' }),
   P5({ domain: 'priceline.com.au', store: 'Priceline', kind: 'none', source: 'https://www.priceline.com.au/priceline-policies',
     summary: 'No price match policy on its policies, terms of sale or FAQ pages.' }),
+  P5({
+    domain: 'macpac.com.au', store: 'Macpac', kind: 'match',
+    source: 'https://www.macpac.com.au/price-match-guarantee.html',
+    summary: 'Price Match Guarantee: an identical product sold cheaper by an Australian-based competitor (with an ABN), in stock for delivery or same-day collection, is matched.',
+    claim: 'Show the lower price to Macpac staff in store; online orders by phone only.',
+    conditions: ['Their price including delivery and all other charges', 'Not gift cards, trade quotes, clearance, commercial quantities or marketplace sellers'],
+    rules: { noMarketplace: true },
+  }),
+  P5({
+    domain: 'autobarn.com.au', store: 'Autobarn', kind: 'match',
+    source: 'https://autobarn.com.au/ab/pages/lpg',
+    summary: 'Low Price Guarantee: a competitor’s current advertised price for an identical product (brand, colour and model) in stock for immediate purchase is matched; for online orders, as a gift card for the difference.',
+    claim: 'In an Autobarn store with the ad; online orders by email to online@autobarn.com.au with the receipt and the ad or link, on the day you buy.',
+    conditions: ['Their price including delivery', 'Claim the same day you buy', 'Not member or club prices, clearance, bundles, or international, local or regional retailers and marketplaces'],
+    rules: { noMarketplace: true, noMembersOnly: true },
+  }),
+  P5({ domain: 'kathmandu.com.au', store: 'Kathmandu', kind: 'none', source: 'https://help.kathmandu.com.au/support/search/solutions?term=price+match',
+    summary: 'No price match policy in its help centre or website terms.' }),
+  P5({ domain: 'repco.com.au', store: 'Repco', kind: 'none', source: 'https://www.repco.com.au/faq/price-policy',
+    summary: 'No price match policy on its FAQ pages; its price policy says prices vary with the store you choose.' }),
 ];
 
 /**
@@ -204,7 +224,7 @@ export const TRAITS: Record<string, Traits> = {
   'appliancesonline.com.au': { physical: null },
   ...Object.fromEntries(['officeworks.com.au', 'jbhifi.com.au', 'thegoodguys.com.au', 'harveynorman.com.au', 'binglee.com.au', 'kmart.com.au',
     'target.com.au', 'scorptec.com.au', 'umart.com.au', 'ple.com.au', 'centrecom.com.au', 'anacondastores.com', 'bcf.com.au',
-    'rebelsport.com.au', 'supercheapauto.com.au', 'priceline.com.au', 'petbarn.com.au'].map((d) => [d, { physical: true }])),
+    'rebelsport.com.au', 'supercheapauto.com.au', 'priceline.com.au', 'petbarn.com.au', 'kathmandu.com.au', 'macpac.com.au', 'repco.com.au', 'autobarn.com.au'].map((d) => [d, { physical: true }])),
   // "Online Only" items are sold by Marketplace Partners.
   'chemistwarehouse.com.au': { physical: true, marketplace: 'some' },
 };

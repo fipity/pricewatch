@@ -57,4 +57,18 @@ describe('round 5 stores', () => {
     expect(sameListing(`${base}/150910`, `${base}/150909`)).toBe(false);
     expect(sameListing(`${base}/150910`, base)).toBe(false);
   });
+
+  test('Repco and Autobarn: one product under several category paths is one listing (/p/<code>)', () => {
+    expect(normaliseUrl('https://www.repco.com.au/oils-fluids/engine-oil/penrite-hpr-5-5l-hpr05005/p/A8801399?kwSearch=HPR05005')).toBe('https://www.repco.com.au/p/A8801399');
+    expect(normaliseUrl('https://autobarn.com.au/ab/Autobarn-Category/Shop-our-Full-Range-by-Brand-at-Autobarn/Penrite/Penrite-5W-30-10L/p/OA04724?queryID=x')).toBe('https://autobarn.com.au/ab/p/OA04724');
+    expect(sameListing('https://autobarn.com.au/ab/p/OA04724', 'https://autobarn.com.au/ab/Autobarn-Category/Oils/Engine-Oil/Penrite-5W-30-10L/p/OA04724')).toBe(true);
+    expect(sameListing('https://autobarn.com.au/ab/p/OA04724', 'https://autobarn.com.au/ab/Autobarn-Category/Oils/Penrite-5W-30-20L/p/OA00163')).toBe(false);
+    expect(normaliseUrl('https://www.bcf.com.au/p/shimano-sahara-spinning-combo/M675700.html')).toBe('https://www.bcf.com.au/p/shimano-sahara-spinning-combo/M675700.html');
+  });
+
+  test('Kathmandu sizes: ?variant= is its own listing; the colour page isn\'t a size', () => {
+    const page = 'https://www.kathmandu.com.au/products/andulo-mns-rain-jacket-v3-black';
+    expect(sameListing(`${page}?variant=45479916601521`, `${page}?variant=45479914340529`)).toBe(false);
+    expect(sameListing(page, `${page}?variant=45479916601521`)).toBe(false);
+  });
 });

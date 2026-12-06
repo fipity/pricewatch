@@ -20,9 +20,10 @@ export interface Section {
 export const SECTIONS: Section[] = [
   { id: 'tech', label: 'PC and tech', stores: ['scorptec', 'centrecom', 'umart', 'ple'] },
   { id: 'home', label: 'Electronics and home', stores: ['jbhifi', 'goodguys', 'officeworks', 'appliancesonline', 'bunnings', 'myer', 'target', 'costco'] },
-  { id: 'outdoor', label: 'Outdoor and sport', stores: ['bcf', 'rebel', 'supercheap', 'anaconda'] },
+  { id: 'outdoor', label: 'Outdoor and sport', stores: ['bcf', 'rebel', 'supercheap', 'anaconda', 'kathmandu', 'macpac'] },
   { id: 'health', label: 'Health and beauty', stores: ['chemistwarehouse', 'priceline'], optIn: true },
   { id: 'pets', label: 'Pets', stores: ['petbarn'], optIn: true },
+  { id: 'auto', label: 'Auto parts', stores: ['repco', 'autobarn'], optIn: true },
   { id: 'general', label: 'General', stores: ['amazon-au'] },
 ];
 

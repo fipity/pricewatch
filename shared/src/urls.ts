@@ -12,6 +12,10 @@ export function normaliseUrl(href: string): string {
     const asin = u.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/)?.[1];
     if (asin) { u.pathname = `/dp/${asin}`; u.search = ''; }
   }
+  // SAP Commerce stores: a category path, then /p/<code>; the code alone opens the same page.
+  const code = u.pathname.match(/\/p\/([A-Za-z0-9-]+)\/?$/)?.[1];
+  if (code && /(^|\.)repco\.com\.au$/.test(u.hostname)) { u.pathname = `/p/${code}`; u.search = ''; }
+  if (code && /(^|\.)autobarn\.com\.au$/.test(u.hostname) && u.pathname.startsWith('/ab/')) { u.pathname = `/ab/p/${code}`; u.search = ''; }
   return u.href;
 }
 

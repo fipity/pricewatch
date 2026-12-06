@@ -21,7 +21,7 @@ describe('stores', () => {
     expect(new Set(listed).size).toBe(listed.length);
     expect(listed.sort()).toEqual(extractors.filter((e) => e.search).map((e) => e.id).sort());
     expect(listed).not.toContain('mwave');
-    expect(sections().map((s) => s.id)).toEqual(['tech', 'home', 'outdoor', 'health', 'pets', 'general']);
+    expect(sections().map((s) => s.id)).toEqual(['tech', 'home', 'outdoor', 'health', 'pets', 'auto', 'general']);
   });
   test('default: everything except stores unticked last time and stores the product is already at', () => {
     const d = defaultStores(new Set(['jbhifi']), new Set(['bcf', 'rebel']));
@@ -62,7 +62,7 @@ describe('queries', () => {
     expect(queriesFor(profile({}, { mpn: '123' }), searchableById('jbhifi')!).map((q) => q.kind)).toEqual(['title']);
   });
   test('only stores checked live accept barcodes', () => {
-    expect(extractors.filter((e) => e.search?.gtin).map((e) => e.id).sort()).toEqual(['jbhifi', 'officeworks', 'petbarn', 'umart']);
+    expect(extractors.filter((e) => e.search?.gtin).map((e) => e.id).sort()).toEqual(['jbhifi', 'kathmandu', 'officeworks', 'petbarn', 'umart']);
   });
 });
 

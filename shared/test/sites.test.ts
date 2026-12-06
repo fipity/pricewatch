@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { extractFixture, loadFixture } from './helpers.ts';
 import { fromHeuristics } from '../src/generic/heuristics.ts';
 import { extract } from '../src/extract.ts';
+import { extractors } from '../src/registry.ts';
 
 // Saved, trimmed pages from each store (see tools/capture-fixture.mjs).
 // Expected values were read off the live pages when they were captured.
@@ -43,6 +44,14 @@ const cases = [
   // A size picker: the page shows 13kg selected; Member Price $119, Non-Member $175.99.
   { fixture: 'petbarn-sizes', extractor: 'petbarn', store: 'Petbarn', title: /^Advance High Protein Chicken Adult Dog Food 13kg$/, price: 17599, was: undefined, stock: 'in_stock', gtin: '9334214150840', sku: '150910' },
   { fixture: 'petbarn-single', extractor: 'petbarn', store: 'Petbarn', title: /^Big Dog Barf Allergy Kangaroo Dog Food 3kg$/, price: 3549, was: undefined, stock: 'in_stock', gtin: '9337940004104' },
+  // "Regular: $199.98 | Member: $139.98": the Regular price; the colour is in the title.
+  { fixture: 'kathmandu-member', extractor: 'kathmandu', store: 'Kathmandu', title: /^Men's Andulo 2-layer Rain Jacket - Black$/, price: 19998, was: undefined, stock: 'in_stock', brand: 'Kathmandu' },
+  // The cart drawer offers this towel for $20 with a $50 spend: not its price.
+  { fixture: 'kathmandu-locked', extractor: 'kathmandu', store: 'Kathmandu', title: /^Microfibre Towel Large - Dark Blue$/, price: 4998, was: undefined, stock: 'in_stock' },
+  { fixture: 'macpac-jacket', extractor: 'macpac', store: 'Macpac', title: /^Macpac Men’s Overcast Rain Jacket$/, price: 29999, was: undefined, stock: 'in_stock' },
+  // Stock needs a chosen store at Repco: unknown, not JSON-LD's blanket InStock.
+  { fixture: 'repco-oil', extractor: 'repco', store: 'Repco', title: /^Penrite HPR 5 Full Synthetic 5W-40 Engine Oil 5L - HPR05005$/, price: 9800, was: undefined, stock: 'unknown', gtin: '9316517020556', sku: 'A8801399', mpn: 'HPR05005' },
+  { fixture: 'autobarn-sale', extractor: 'autobarn', store: 'Autobarn', title: /^Penrite 5W-30 Full Synthetic Engine Oil 10L$/, price: 12999, was: 17999, stock: 'in_stock', sku: 'OA04724', mpn: 'EDS05010' },
 ] as const;
 
 describe.each(cases)('$fixture', (c) => {
@@ -65,7 +74,9 @@ describe.each(cases)('$fixture', (c) => {
     if ('mpn' in c) expect(r.product.mpn).toBe(c.mpn);
     if ('brand' in c) expect(r.product.brand).toBe(c.brand);
     expect(r.product.imageUrl).toMatch(/^https:\/\//);
-    expect(r.product.canonicalUrl).toMatch(/^https:\/\/www\./);
+    // On the store's own site (Autobarn has no www.).
+    expect(new URL(r.product.canonicalUrl!).hostname.replace(/^www\./, '')).toMatch(/^[a-z0-9.-]+\.(com\.au|com)$/);
+    expect(extractors.find((e) => e.id === c.extractor)!.matches(new URL(r.product.canonicalUrl!))).toBe(true);
     expect(r.product.canonicalUrl).not.toContain('?');
   });
 });
@@ -188,9 +199,19 @@ describe('round 5 stores', () => {
     expect([small.product.title, small.product.priceCents, small.product.gtin, small.product.canonicalUrl]).toEqual(['Advance High Protein Chicken Adult Dog Food 2.5kg', 5099, '9334214150895', `${base}/150909`]);
   });
 
+  test('Kathmandu: ?variant= reads that size; without one, the colour is in stock if any size can be bought online', () => {
+    const { doc, url } = loadFixture('kathmandu-member');
+    const xs = extract(doc, `${url}?variant=45479916601521`).product;
+    expect([xs.title, xs.priceCents, xs.stock, xs.gtin, xs.sku]).toEqual(["Men's Andulo 2-layer Rain Jacket - Black - XS", 19998, 'in_stock', '9419788043177', 'A1067/902/XS']);
+    for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) s.textContent = (s.textContent ?? '').replace(/schema\.org\/InStock/g, 'schema.org/OutOfStock');
+    expect(extract(doc, url).product.stock).toBe('out_of_stock');
+  });
+
   test('pages that aren’t products are never read as one (category, brand, info pages)', () => {
     const { doc } = loadFixture('petbarn-single');
-    for (const url of ['https://www.petbarn.com.au/c/brand/advance', 'https://www.chemistwarehouse.com.au/shop-online/214/sunscreen', 'https://www.priceline.com.au/join-pulserewards']) {
+    for (const url of ['https://www.petbarn.com.au/c/brand/advance', 'https://www.chemistwarehouse.com.au/shop-online/214/sunscreen', 'https://www.priceline.com.au/join-pulserewards',
+      'https://www.kathmandu.com.au/collections/rain-jackets', 'https://www.kathmandu.com.au/products/e-gift-card', 'https://www.macpac.com.au/mens/jackets/',
+      'https://www.repco.com.au/oils-fluids/engine-oils-fluids/engine-oil/c/1862918079', 'https://autobarn.com.au/ab/Autobarn-Category/Oils/c/AB01']) {
       expect(extract(doc, url).error).toBe('not_product');
     }
   });

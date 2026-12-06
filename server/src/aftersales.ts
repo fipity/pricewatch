@@ -124,6 +124,18 @@ export const AFTER_POLICIES: AfterPolicy[] = [
     changeOfMind: { kind: 'days', days: 30,
       conditions: ['Product and packaging in original condition', 'Proof of purchase', 'Delivery fees aren’t refunded for unwanted items', 'Not personalised items'],
       note: 'Dog and cat food: 45-day Taste Guarantee (exchange, or refund if nothing suits)' } }),
+  A({ domain: 'kathmandu.com.au', store: 'Kathmandu', source: 'https://help.kathmandu.com.au/support/solutions/articles/51000039458-returns-policy', pageDated: '30 June 2025',
+    changeOfMind: { kind: 'days', days: 60,
+      conditions: ['Unused, in its original packaging with tags', 'Proof of purchase', 'Delivery isn’t refunded; you pay return postage', 'Not seconds or underwear'] } }),
+  A({ domain: 'macpac.com.au', store: 'Macpac', source: 'https://www.macpac.com.au/returns.html',
+    changeOfMind: { kind: 'days', days: 60,
+      conditions: ['Unworn, unused, in its original packaging with tags', 'Proof of purchase', 'Delivery isn’t refunded; Australia Post returns cost $19.95', 'Not swimwear, underwear, socks, helmets, food or gas canisters'] } }),
+  A({ domain: 'repco.com.au', store: 'Repco', source: 'https://www.repco.com.au/returns-policy',
+    changeOfMind: { kind: 'days', days: 30,
+      conditions: ['To a Repco store', 'Unused, in its original packaging, saleable', 'Proof of purchase', 'Not special orders'] } }),
+  A({ domain: 'autobarn.com.au', store: 'Autobarn', source: 'https://autobarn.com.au/ab/pages/returns',
+    changeOfMind: { kind: 'days', days: 14, fromDelivery: true,
+      conditions: ['To an Autobarn store', 'Original condition and packaging', 'Receipt', 'Shipping isn’t refunded', 'Special orders, paint and clearance at its discretion'] } }),
 ];
 
 const bare = (d: string) => d.replace(/^www\./, '');
