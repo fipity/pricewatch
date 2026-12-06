@@ -2,7 +2,7 @@
 import { h } from './dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from './format.ts';
 import { unitBase, unitCents } from '../../../shared/src/units.ts';
-import type { Size } from './types.ts';
+import type { SalesInfo, Size } from './types.ts';
 import type { Group, Item, PolicyKind } from './types.ts';
 
 /** Product image, or a plain placeholder if there's none or it fails to load. */
@@ -29,6 +29,31 @@ export const memberLine = (it: Item) => (it.member
   ? h('span.member', { title: it.member.program ? `Your ${it.member.program} price (Settings → Member programs)` : '' },
     'Member price', it.member.publicPriceCents !== null ? ` · ${money(it.member.publicPriceCents, it.currency)} regular` : '')
   : null);
+
+const dayText = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-AU', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const hoursText = (h: number) => (h === 1 ? 'hour' : `${Number.isInteger(h) ? h : h.toFixed(1)} h`);
+
+/**
+ * "Boxing Day sales: checking every 2 h until 4 Jan (Myer until 10 Jan)", or,
+ * within 3 weeks of the next one, when it starts. Null otherwise.
+ */
+export function saleBanner(s: SalesInfo | null, today = new Date().toISOString().slice(0, 10)) {
+  if (!s?.calendar) return null;
+  if (s.on.length) {
+    return h('div.sale-banner', null, ...s.on.map((x) => {
+      // Most stores end together; the ones that run longer are named.
+      const until = x.stores.reduce((m, o) => (o.end < m ? o.end : m), x.end);
+      const later = [...new Map(x.stores.filter((st) => st.end > until).map((st) => [st.store, st])).values()];
+      const extra = later.length ? ` (${later.map((st) => `${st.store} until ${dayText(st.end)}`).join(', ')})` : '';
+      return h('p', null, h('strong', null, x.name), s.checking.enabled
+        ? `: checking every ${hoursText(s.checking.hours)} until ${dayText(until)}${extra}.`
+        : ': on now. Sale-week checking is off (Settings).');
+    }));
+  }
+  const days = Math.round((Date.parse(s.next.start) - Date.parse(today)) / 86_400_000);
+  if (days > 21 || !s.checking.enabled) return null;
+  return h('div.sale-banner.soon', null, h('p', null, h('strong', null, s.next.name), `: checking every ${hoursText(s.checking.hours)} from ${dayText(s.next.start)} to ${dayText(s.next.end)}.`));
+}
 
 /** Things with a price and a pack size: listings and find results. */
 interface Sized { priceCents: number | null; currency: string; size?: Size | null; member?: unknown }

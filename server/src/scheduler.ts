@@ -3,6 +3,7 @@ import { nowIso } from './db.ts';
 import type { Config } from './config.ts';
 import type { ItemRow, Repo } from './repo.ts';
 import { recordCheck, type CheckEvent } from './record.ts';
+import { intervalHours } from './sales.ts';
 import type { CheckFn, CheckOutcome, Trigger } from './checker/types.ts';
 
 export type EventHandler = (ev: CheckEvent) => Promise<void> | void;
@@ -21,6 +22,7 @@ export class Scheduler {
   private domainReadyAt = new Map<string, number>();
   private inflight = new Map<number, Promise<CheckEvent | undefined>>();
   private stopped = true;
+  private pulledAt = 0;
 
   private readonly repo: Repo;
   private readonly cfg: Config;
@@ -54,6 +56,7 @@ export class Scheduler {
 
   /** Start as many due checks as the limits allow. Returns the item ids started. */
   tick(now = new Date()): number[] {
+    if (now.getTime() - this.pulledAt >= 5 * 60_000) { this.pulledAt = now.getTime(); this.pullIn(now); }
     const started: number[] = [];
     if (this.running >= this.cfg.CHECK_CONCURRENCY) return started;
     for (const item of this.repo.dueItems(nowIso(now))) {
@@ -63,6 +66,27 @@ export class Scheduler {
       started.push(item.id);
     }
     return started;
+  }
+
+  /**
+   * When a sale starts at a store, its listings were scheduled at the usual
+   * rate: bring each next check forward to the sale rate from its last check
+   * (not before now). Retries keep their own times. Returns how many moved.
+   */
+  pullIn(now = new Date()): number {
+    const db = this.repo.db;
+    const rows = db.prepare(`SELECT id, domain, last_checked_at, next_check_at FROM items
+      WHERE paused = 0 AND browse_only = 0 AND retry_attempt = 0 AND last_checked_at IS NOT NULL`).all() as { id: number; domain: string; last_checked_at: string; next_check_at: string }[];
+    const hoursFor = new Map<string, number>();
+    let moved = 0;
+    for (const r of rows) {
+      if (!hoursFor.has(r.domain)) hoursFor.set(r.domain, intervalHours(db, r.domain, this.cfg, now));
+      const h = hoursFor.get(r.domain)!;
+      if (h >= this.cfg.CHECK_INTERVAL_HOURS) continue;
+      const due = Math.max(now.getTime(), Date.parse(r.last_checked_at) + h * 3_600_000);
+      if (due < Date.parse(r.next_check_at)) { db.prepare('UPDATE items SET next_check_at = ? WHERE id = ?').run(nowIso(new Date(due)), r.id); moved++; }
+    }
+    return moved;
   }
 
   /**

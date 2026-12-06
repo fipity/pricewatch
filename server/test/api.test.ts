@@ -551,3 +551,15 @@ describe('sizes', () => {
   });
 });
 
+
+describe('sale-week checking', () => {
+  test('the sales and the next one; the setting saves within the usual interval', async () => {
+    const res = (await app.inject({ url: '/api/sales', headers: auth })).json();
+    expect(res).toMatchObject({ calendar: false, checking: { enabled: true, hours: 2 }, usualHours: 6, on: [] });
+    expect(res.next).toHaveProperty('start');
+    const put = await app.inject({ method: 'PUT', url: '/api/settings/sale-checking', headers: auth, payload: { enabled: true, hours: 3 } });
+    expect(put.json()).toEqual({ enabled: true, hours: 3 });
+    expect((await app.inject({ method: 'PUT', url: '/api/settings/sale-checking', headers: auth, payload: { enabled: true, hours: 12 } })).statusCode).toBe(400);
+    await app.inject({ method: 'PUT', url: '/api/settings/sale-checking', headers: auth, payload: { enabled: true, hours: 2 } });
+  });
+});

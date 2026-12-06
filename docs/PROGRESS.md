@@ -1404,3 +1404,39 @@ two sizes usually have two barcodes and their flag is shown on the row.
 **Live.** None of the 20 listings is at a contents store, so nothing shows yet.
 
 **Tests.** 453 shared, 271 server, 17 extension, 20 web.
+
+## Phase 32: sale-week checking (done 2026-12-06 Sydney time; Round 7 finished)
+
+**Windows** (server/src/sales.ts, from phase 31): Boxing Day 23 Dec to 4 Jan
+(Myer to 10 Jan 2027, published), Black Friday from 12 days before to 5 days
+after (2026: 15 Nov to 2 Dec), EOFY 31 May to 30 June, Prime Day from the day
+before Amazon's dates (seasons.ts), Amazon listings only. Local dates
+(TIMEZONE); a store's own wider dates in `STORE_DATES`. seasons.ts keeps its
+narrower windows for naming seasons from history.
+
+**Checking.** `intervalHours()`: the sale rate (setting `sale_checking`,
+default every 2 h, on) for a listing whose store has a sale on, else
+CHECK_INTERVAL_HOURS; jitter at most an eighth of the interval. Used after
+every check and failure. The scheduler's `pullIn()` (every 5 min, and on
+saving the setting) brings next checks forward to the sale rate from the last
+check when a sale starts; paused, browser-only and retrying listings are left
+alone. The watchdog calls it stale after 3 sale intervals (6 h) during a
+sale, 12 h otherwise.
+
+**Alerts.** Drop and target alerts during a sale get a line naming it, with
+"not its lowest, $189 on 3 Nov" when pricewatch has seen it cheaper (also
+when it's "Lowest in 30 days"). The sale-start alert (salestart.ts): from
+18:00 local, once per sale and year, listing what's cheaper than its last
+reading before the sale's first day (up to 5, biggest first, member prices
+marked); a day with nothing down sends nothing and it's tried the next day.
+Never names a home store.
+
+**Dashboard.** Banner on the product list: "Boxing Day sales: checking every
+2 h until 4 Jan (Myer until 10 Jan)", or within 3 weeks of the next sale when
+it starts. Settings → Sale-week checking: on/off, every 1 to 4 hours.
+
+**Determinism.** `SALES=off` (config) turns the calendar off; test configs
+use it so tests don't change with the date; sales.test.ts turns it on with
+fixed Sydney times.
+
+**Tests.** 453 shared, 282 server, 17 extension, 21 web.

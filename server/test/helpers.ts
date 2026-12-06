@@ -7,7 +7,7 @@ import type { ExtractResult, ProductData } from '@pricewatch/shared';
 export const API_KEY = 'test-key-0123456789abcdef';
 
 export function testConfig(over: Record<string, string> = {}): Config {
-  return loadConfig({ API_KEY, DB_PATH: ':memory:', CHECK_JITTER_MINUTES: '0', ...over });
+  return loadConfig({ API_KEY, DB_PATH: ':memory:', CHECK_JITTER_MINUTES: '0', SALES: 'off', ...over });
 }
 
 export function testRepo() { return new Repo(openDb(':memory:')); }

@@ -8,11 +8,12 @@ import { alertHint, FRESH_DAYS, hintsFor } from './pricematch.ts';
 import { unflagged } from './identity.ts';
 import { canRecover, purchaseDropLines, type PurchaseWindow } from './aftersales.ts';
 import { localDate, partsIn } from './backups.ts';
+import { salesOn } from './sales.ts';
 
 /** Amazon's "No featured offer: see all buying options". */
 export const noOffer = (availability: string | null | undefined) => !!availability?.startsWith('No featured offer');
 
-export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'bought_drop' | 'broken' | 'found' | 'unwell' | 'recovered' | 'backup_failed' | 'summary' | 'test';
+export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'bought_drop' | 'broken' | 'found' | 'unwell' | 'recovered' | 'backup_failed' | 'summary' | 'sale_start' | 'test';
 
 export interface Alert {
   kind: AlertKind;
@@ -134,6 +135,25 @@ export function decideAlerts(ev: CheckEvent, cfg: Config, ctx: { note?: string |
   return { alerts, refCents: ref, targetAlerted };
 }
 
+/**
+ * "Boxing Day sales: not its lowest, $189 on 3 Nov": the sale on at this
+ * listing's store, and, when pricewatch has seen it cheaper (even if it's the
+ * lowest in 30 days), the lowest and when. Null outside a sale.
+ */
+export function saleLine(repo: Repo, ev: CheckEvent, cfg: Config): string | null {
+  const now = new Date(lastReadAt(ev.item) ?? Date.now());
+  const sale = salesOn(ev.item.domain, now, cfg)[0];
+  if (!sale) return null;
+  const price = ev.item.price_cents;
+  if (price === null) return sale.name;
+  const prior = repo.history(ev.item.id).filter((h) => h.price_cents !== null && h.id !== ev.historyId);
+  const low = prior.reduce<typeof prior[number] | null>((m, h) => (!m || h.price_cents! < m.price_cents! ? h : m), null);
+  if (!low || low.price_cents! >= price) return sale.name;
+  const d = partsIn(new Date(low.observed_at), cfg.TIMEZONE);
+  return `${sale.name}: not its lowest, ${money(low.price_cents!)} on ${d.d} ${MONTHS_SHORT[d.m - 1]}`;
+}
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 /** " (member price)" where your price at this listing is the store's member price. */
 const memberTag = (item: ItemRow) => (item.member_applied ? ' (member price)' : '');
 
@@ -190,6 +210,11 @@ export class Alerter {
     let alerts = decided.alerts;
     // A price-match hint goes on drop and target alerts as one more line: it
     // never makes or stops an alert, and the dedupe key stays the same.
+    // During a sale: name it, and say when the "sale" price isn't its lowest.
+    if (alerts.some((a) => PRICE_KINDS.includes(a.kind))) {
+      const sale = saleLine(this.repo, ev, this.cfg);
+      if (sale) alerts = alerts.map((a) => (PRICE_KINDS.includes(a.kind) ? { ...a, message: `${a.message}\n${sale}` } : a));
+    }
     if (alerts.some((a) => PRICE_KINDS.includes(a.kind))) {
       const hint = alertHint(ev.item.id, hintsFor(unflagged(this.repo.itemsInGroup(ev.item.group_id)), new Date(lastReadAt(ev.item) ?? Date.now())));
       if (hint) alerts = alerts.map((a) => (PRICE_KINDS.includes(a.kind) ? { ...a, message: `${a.message}\n${hint}` } : a));

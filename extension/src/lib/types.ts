@@ -214,3 +214,13 @@ export interface MemberProgram { id: string; name: string; memberPrices: boolean
 
 /** A pack's contents: grams, millilitres or items (shared/units.ts). */
 export interface Size { kind: 'weight' | 'volume' | 'count'; amount: number; text: string }
+
+/** GET /api/sales: sale-week checking. Dates are local YYYY-MM-DD. */
+export interface SalesInfo {
+  /** False when the server runs with SALES=off. */
+  calendar: boolean;
+  checking: { enabled: boolean; hours: number };
+  usualHours: number;
+  on: { id: string; name: string; start: string; end: string; stores: { store: string; end: string }[]; listings: number }[];
+  next: { id: string; name: string; start: string; end: string };
+}

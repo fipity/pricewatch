@@ -203,4 +203,6 @@ form.location input[name="postcode"] { width: 6em; }
 .home-stores select { max-width: 100%; }
 .programs { display: grid; gap: 8px; margin-bottom: 10px; }
 .programs label.program { display: flex; gap: 8px; align-items: baseline; }
+.sale-banner { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--radius); background: var(--surface-1); border: 1px solid var(--border); }
+.sale-banner p { margin: 2px 0; }
 

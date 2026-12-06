@@ -31,7 +31,7 @@ const iso = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d))
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
 /** Black Friday: the fourth Friday of November; Australian sales run that whole week to Cyber Monday. */
-function blackFriday(y: number): string {
+export function blackFriday(y: number): string {
   const first = new Date(Date.UTC(y, 10, 1)).getUTCDay(); // 0 Sun … 5 Fri
   return iso(y, 11, 1 + ((5 - first + 7) % 7) + 21);
 }

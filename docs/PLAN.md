@@ -344,7 +344,7 @@ notes, not for checking.
 ### Phases
 
 31. **Sale dates: research.** For every store with a tracked listing (Amazon AU, Bunnings, Centre Com, JB Hi-Fi, Myer, Officeworks, Scorptec, The Good Guys, Tommy) and the other supported stores: last year's and this year's Boxing Day, EOFY and Black Friday start and end, online and in store, from the store's own pages or press releases. Report table, check load at 2-hourly checks per store, the user confirms the interval.
-32. **Sale-week checking.** Per-store sale windows (seasons.ts), faster scheduling during them, the setting, the dashboard note, sale names and "real low?" in alerts, the sale-start alert, watchdog, tests, README. Round 7 finished.
+32. **Sale-week checking.** (Done 2026-12-06. Round 7 finished.) Per-store sale windows (seasons.ts), faster scheduling during them, the setting, the dashboard note, sale names and "real low?" in alerts, the sale-start alert, watchdog, tests, README. Round 7 finished.
 
 ### Phase 31 findings: sale dates (2026-12-06)
 

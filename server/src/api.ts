@@ -28,6 +28,7 @@ import { getLocation, setLocation, stateOf } from './location.ts';
 import { DELIVERY, DELIVERY_CHECKED, deliveryFor, deliveryRule } from './delivery.ts';
 import { PROGRAMS, effectivePrice, getMemberships, memberProgramFor, setMemberships } from './members.ts';
 import { contentsSize } from '@pricewatch/shared';
+import { getSaleChecking, nextSale, salesNow, salesOn, setSaleChecking } from './sales.ts';
 import { CHAINS, STORES, STORES_CHECKED, getChoices, homeStoreFor, setChoice, type Chain } from './homestores.ts';
 
 export const VERSION = '0.1.0';
@@ -269,6 +270,30 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
    * Home stores: each chain's stores (in your saved location's state, else all,
    * by state) and the one you chose. Store lists are public directory data.
    */
+  /**
+   * Sale-week checking: the sales on now at your listings' stores (with each
+   * store's last day), the next one, and the setting.
+   */
+  app.get('/api/sales', async () => {
+    const rows = repo.db.prepare('SELECT domain, store FROM items WHERE paused = 0 AND browse_only = 0').all() as { domain: string; store: string }[];
+    const storeOf = new Map(rows.map((r) => [r.domain, r.store]));
+    const now = new Date();
+    const on = salesNow(rows.map((r) => r.domain), now, cfg).map((s) => ({
+      id: s.id, name: s.name, start: s.start, end: s.end,
+      stores: s.domains.map((d) => ({ store: storeOf.get(d) ?? d, end: salesOn(d, now, cfg).find((w) => w.id === s.id)?.end ?? s.end })),
+      listings: rows.filter((r) => s.domains.includes(r.domain)).length,
+    }));
+    const next = nextSale(now, cfg.TIMEZONE);
+    return { calendar: cfg.SALES === 'on', checking: getSaleChecking(repo.db), usualHours: cfg.CHECK_INTERVAL_HOURS, on, next: { id: next.id, name: next.name, start: next.start, end: next.end } };
+  });
+  app.put('/api/settings/sale-checking', async (req) => {
+    const b = z.object({ enabled: z.boolean(), hours: z.number().min(0.5).max(cfg.CHECK_INTERVAL_HOURS) }).parse(req.body);
+    const v = setSaleChecking(repo.db, b);
+    // Faster now: bring checks forward; slower or off: each listing's next check after this one uses the new rate.
+    getScheduler().pullIn();
+    return v;
+  });
+
   /** Member programs: which you're in (private, on this server). */
   app.get('/api/settings/memberships', async () => {
     const mine = getMemberships(repo.db);

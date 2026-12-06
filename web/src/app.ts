@@ -7,8 +7,8 @@ import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
-import { autoFindField, unitLine, unitBaseFor, bestPerUnit, memberLine, deliveryLine, withDeliverySummary, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
-import type { MemberProgram, DeliveryRule, HomeStores, HomeStoreChain, AfterPolicy, AfterPurchasePolicies, SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
+import { autoFindField, saleBanner, unitLine, unitBaseFor, bestPerUnit, memberLine, deliveryLine, withDeliverySummary, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
+import type { SalesInfo, MemberProgram, DeliveryRule, HomeStores, HomeStoreChain, AfterPolicy, AfterPurchasePolicies, SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
 const app = document.getElementById('app')!;
@@ -21,6 +21,7 @@ let filter = '';
 let defaultThreshold = 10;
 let version = '';
 let status: ServerStatus | null = null;
+let sales: SalesInfo | null = null;
 /** The server's FIND_EVERY_DAYS (0 = automatic searches off). */
 const findEveryDays = () => status?.config?.findEveryDays;
 
@@ -86,7 +87,7 @@ function renderLogin(message?: string) {
 
 async function load() {
   let st: ServerStatus | null;
-  [items, groups, st] = await Promise.all([api.items(SPARK_DAYS), api.groups(), api.status().catch(() => status)]);
+  [items, groups, st, sales] = await Promise.all([api.items(SPARK_DAYS), api.groups(), api.status().catch(() => status), api.sales().catch(() => sales)]);
   status = st;
 }
 
@@ -107,7 +108,7 @@ function renderList() {
   };
   search.addEventListener('input', () => { filter = search.value; fill(); });
   fill();
-  shell(h('div.toolbar', null, search, h('button', { onclick: () => void refresh() }, 'Refresh')), list);
+  shell(saleBanner(sales), h('div.toolbar', null, search, h('button', { onclick: () => void refresh() }, 'Refresh')), list);
 }
 
 async function refresh() {
@@ -649,8 +650,8 @@ const OFFERS = ['beat', 'beat_unstated', 'match', 'may_match'];
 /** What each store says it does, where that was read and when: the facts behind the hints. */
 async function renderSettings() {
   shell(h('p.muted.loading', null, 'Loading…'));
-  let loc, homes, programs;
-  try { [loc, homes, programs] = await Promise.all([api.location(), api.homeStores(), api.memberships()]); } catch (e) { handle(e); return; }
+  let loc, homes, programs, saleInfo;
+  try { [loc, homes, programs, saleInfo] = await Promise.all([api.location(), api.homeStores(), api.memberships(), api.sales()]); } catch (e) { handle(e); return; }
   if (route() !== 'settings') return;
   const postcode = h('input', { name: 'postcode', inputmode: 'numeric', pattern: '\\d{4}', maxlength: 4, required: true, autocomplete: 'postal-code', value: loc?.postcode ?? '' }) as HTMLInputElement;
   const suburb = h('input', { name: 'suburb', maxlength: 40, required: true, autocomplete: 'address-level2', value: loc?.suburb ?? '' }) as HTMLInputElement;
@@ -674,7 +675,30 @@ async function renderSettings() {
       msg),
     homeStoresSection(homes),
     membershipsSection(programs),
+    saleCheckingSection(saleInfo),
   );
+}
+
+function saleCheckingSection(s: SalesInfo) {
+  const msg = h('div');
+  const on = h('input', { type: 'checkbox', name: 'sale-checking', checked: s.checking.enabled ? true : null }) as HTMLInputElement;
+  const choices = [1, 2, 3, 4].filter((x) => x < s.usualHours);
+  const hours = h('select', { name: 'sale-hours', 'aria-label': 'Hours between checks during a sale' },
+    ...choices.map((x) => h('option', { value: String(x), selected: x === s.checking.hours ? true : null }, x === 1 ? 'every hour' : `every ${x} hours`))) as HTMLSelectElement;
+  const save = async () => {
+    try {
+      const v = await api.setSaleChecking({ enabled: on.checked, hours: Number(hours.value) });
+      msg.replaceChildren(notice('ok', v.enabled ? `Saved: every ${v.hours === 1 ? 'hour' : `${v.hours} hours`} during sales.` : `Saved: sales are checked like any other time (every ${s.usualHours} hours).`));
+    } catch (e) { msg.replaceChildren(notice('error', errText(e))); }
+  };
+  on.addEventListener('change', () => void save());
+  hours.addEventListener('change', () => void save());
+  const fmt = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-AU', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+  return h('section.settings-page', null,
+    h('h2', null, 'Sale-week checking'),
+    h('p', null, `During Boxing Day (23 Dec to 4 Jan; Myer to 10 Jan), Black Friday (from 12 days before to 2 days after Cyber Monday), EOFY (31 May to 30 June) and Prime Day (Amazon only), listings at the stores having the sale are checked more often than every ${s.usualHours} hours. Next: ${s.next.name}, ${fmt(s.next.start)} to ${fmt(s.next.end)}.`),
+    h('label.program', null, on, h('span', null, 'Check more often during sales: ', hours)),
+    msg);
 }
 
 function membershipsSection(programs: MemberProgram[]) {
@@ -840,7 +864,7 @@ async function renderAlerts() {
   shell(h('p.muted', null, 'Loading…'));
   try {
     const alerts = await api.alerts(100);
-    const ICON: Record<string, string> = { drop: '📉', big_drop: '💸', target: '🎯', back_in_stock: '📦', bought_drop: '💰', broken: '⚠️', found: '🔍', unwell: '🚨', recovered: '✅', backup_failed: '💾', summary: '🗓️', test: '🔔' };
+    const ICON: Record<string, string> = { drop: '📉', big_drop: '💸', target: '🎯', back_in_stock: '📦', bought_drop: '💰', broken: '⚠️', found: '🔍', unwell: '🚨', recovered: '✅', backup_failed: '💾', summary: '🗓️', sale_start: '🏷️', test: '🔔' };
     status = await api.status().catch(() => status);
     shell(serverPanel(), h('section.alerts', null,
       h('div.toolbar', null, h('h1', null, 'Recent alerts'), h('span.spacer'),

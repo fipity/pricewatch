@@ -9,6 +9,7 @@
 // held: one alert about the cause instead of one per listing.
 import type { Config } from './config.ts';
 import type { Repo } from './repo.ts';
+import { intervalHours } from './sales.ts';
 import type { Alert } from './alerts.ts';
 
 type Log = { info: (o: object, m: string) => void; warn: (o: object, m: string) => void };
@@ -73,7 +74,11 @@ export class Watchdog {
       const lastOk = (db.prepare("SELECT MAX(started_at) AS at FROM checks WHERE status = 'ok'").get() as { at: string | null }).at;
       // Never checked fine: count from when the oldest active item was added.
       const from = lastOk ?? (db.prepare('SELECT MIN(created_at) AS at FROM items WHERE paused = 0 AND browse_only = 0').get() as { at: string }).at;
-      if (due && t - Date.parse(from) >= STALE_HOURS * H) {
+      // During a sale listings are checked faster: three missed sale checks is stale.
+      const domains = (db.prepare('SELECT DISTINCT domain FROM items WHERE paused = 0 AND browse_only = 0').all() as { domain: string }[]).map((r) => r.domain);
+      const fastest = Math.min(...domains.map((d) => intervalHours(db, d, this.cfg, now)));
+      const staleHours = Math.min(STALE_HOURS, Math.max(4, fastest * 3));
+      if (due && t - Date.parse(from) >= staleHours * H) {
         reasons.push('stale');
         details.push(`No check has worked for ${Math.floor((t - Date.parse(from)) / H)} hours, and ${due} listing${due === 1 ? ' is' : 's are'} waiting.`);
       }

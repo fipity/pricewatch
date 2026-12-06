@@ -24,7 +24,7 @@ import type { CheckOutcome, SearchCheck } from '../../server/src/checker/types.t
 const KEY = 'web-e2e-key-0123456789abcdef';
 const SHOTS = `${import.meta.dirname}/.shots`;
 const silent = { info() {}, warn() {}, error() {}, debug() {}, child() { return silent; } } as any;
-const cfg = loadConfig({ API_KEY: KEY, DB_PATH: ':memory:', CHECK_JITTER_MINUTES: '0', WEB_DIR: `${import.meta.dirname}/../dist` });
+const cfg = loadConfig({ API_KEY: KEY, DB_PATH: ':memory:', CHECK_JITTER_MINUTES: '0', SALES: 'off', WEB_DIR: `${import.meta.dirname}/../dist` });
 
 const ok = (priceCents: number, extra: object = {}, stock: 'in_stock' | 'out_of_stock' = 'in_stock'): CheckOutcome =>
   ({ status: 'ok', httpStatus: 200, durationMs: 5, result: { ok: true, extractor: 'test', store: 'Scorptec', version: '2', sources: {}, product: { priceCents, stock, ...extra } } });
@@ -779,5 +779,25 @@ describe('I bought this', () => {
     noErrors(page);
     await ctx.close();
     repo.deleteItem(small.id); repo.deleteItem(big.id);
+  });
+
+  test('phone: sale-week checking in Settings: change the rate, turn it off and on', async () => {
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    expect(await page.locator('.sale-banner').count()).toBe(0); // SALES=off on this server
+    await page.click('header.top a.settings-link');
+    await page.waitForSelector('select[name="sale-hours"]');
+    expect(await page.locator('select[name="sale-hours"] option').allTextContents()).toEqual(['every hour', 'every 2 hours', 'every 3 hours', 'every 4 hours']);
+    await page.selectOption('select[name="sale-hours"]', '3');
+    await page.waitForSelector('.notice.ok:has-text("Saved: every 3 hours during sales.")');
+    await page.uncheck('input[name="sale-checking"]');
+    await page.waitForSelector('.notice.ok:has-text("Saved: sales are checked like any other time (every 6 hours).")');
+    await page.screenshot({ path: `${SHOTS}/web-sale-checking.png`, fullPage: true });
+    await page.check('input[name="sale-checking"]');
+    await page.selectOption('select[name="sale-hours"]', '2');
+    await page.waitForSelector('.notice.ok:has-text("Saved: every 2 hours during sales.")');
+    noErrors(page);
+    await ctx.close();
   });
 });

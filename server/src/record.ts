@@ -4,6 +4,7 @@ import type { ItemRow, Repo } from './repo.ts';
 import type { Config } from './config.ts';
 import { homeStoreFor } from './homestores.ts';
 import { effectivePrice, getMemberships, memberProgramFor } from './members.ts';
+import { intervalHours } from './sales.ts';
 import type { CheckOutcome, Trigger } from './checker/types.ts';
 
 /** What changed in one check, for alerting (phase 3) and logs. */
@@ -25,9 +26,10 @@ export interface CheckEvent {
   becameBroken: boolean;
 }
 
-export function nextCheckAt(cfg: Config, now: Date, rand = Math.random): string {
-  const jitter = (rand() * 2 - 1) * cfg.CHECK_JITTER_MINUTES * 60_000;
-  return nowIso(new Date(now.getTime() + cfg.CHECK_INTERVAL_HOURS * 3_600_000 + jitter));
+/** `hours`: the interval for this listing (sales.ts: faster during a sale at its store). Jitter at most an eighth of it. */
+export function nextCheckAt(cfg: Config, now: Date, rand = Math.random, hours = cfg.CHECK_INTERVAL_HOURS): string {
+  const jitter = (rand() * 2 - 1) * Math.min(cfg.CHECK_JITTER_MINUTES, (hours * 60) / 8) * 60_000;
+  return nowIso(new Date(now.getTime() + hours * 3_600_000 + jitter));
 }
 
 /**
@@ -86,7 +88,7 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
         WHERE id = ?`).run(
         price, p.wasPriceCents ?? null, stock, p.title ?? null, siteStore, siteStore, p.imageUrl ?? null, p.gtin ?? null, p.mpn ?? null, p.sku ?? null, p.brand ?? null,
         ...buyBoxArgs(p),
-        at, at, at, nextCheckAt(cfg, now), itemId);
+        at, at, at, nextCheckAt(cfg, now, Math.random, intervalHours(repo.db, before.domain, cfg, now)), itemId);
       if (publicCents !== null) {
         repo.db.prepare('UPDATE items SET public_price_cents = ?, member_price_cents = ?, member_applied = ? WHERE id = ?')
           .run(publicCents, memberCents, member && memberCents !== null ? 1 : 0, itemId);
@@ -108,7 +110,7 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
         const streak = before.fail_streak + 1;
         ev.becameBroken = streak >= cfg.BROKEN_AFTER_FAILURES && !before.broken_alerted;
         repo.db.prepare(`UPDATE items SET last_status = ?, last_error = ?, last_checked_at = ?, retry_attempt = 0, fail_streak = ?,
-            next_check_at = ? WHERE id = ?`).run(status, error, at, streak, nextCheckAt(cfg, now), itemId);
+            next_check_at = ? WHERE id = ?`).run(status, error, at, streak, nextCheckAt(cfg, now, Math.random, intervalHours(repo.db, before.domain, cfg, now)), itemId);
       }
     }
     ev.item = repo.item(itemId)!;
