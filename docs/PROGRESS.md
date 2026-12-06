@@ -1074,3 +1074,9 @@ no-offer trap (the heuristic alone finds the carousel price in the fixture),
 Myer partner, record (replace vs keep), alert (Buyable again), hint caveat,
 dashboard e2e (seller line, badges). 272 shared, 230 server, 16 extension,
 14 web.
+
+**Cleanup (2026-12-06, at the user's go-ahead).** Listings 12 and 20 reset:
+their 8 history rows (all carousel prices) deleted; price, was price,
+drop-alert reference and baseline cleared; target re-armed. Backup first:
+backups/pricewatch-20261206-012137.db. A check right after recorded each as
+out of stock with no price (no featured offer), as the new baseline.
