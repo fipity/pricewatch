@@ -202,7 +202,7 @@ export const traitsFor = (domain: string): Traits => lookup(TRAITS, domain) ?? {
 const OFFERS: PolicyKind[] = ['beat', 'beat_unstated', 'match', 'may_match'];
 
 /** Model-number-looking tokens of a listing: its MPN and title words with both letters and digits. */
-function models(i: Pick<ItemRow, 'title' | 'mpn'>): Set<string> {
+export function models(i: Pick<ItemRow, 'title' | 'mpn'>): Set<string> {
   const out = new Set([...tokensNorm(i.title)].filter((t) => t.length >= 5 && /[A-Z]/.test(t) && /\d/.test(t)));
   const m = normMpn(i.mpn);
   if (m) out.add(m);

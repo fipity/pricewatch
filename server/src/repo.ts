@@ -13,6 +13,8 @@ export interface ItemRow {
   browse_only: number; last_seen_at: string | null;
   /** 1 = a marketplace seller's item, 0 = the store's own, null = not known. */
   marketplace: number | null;
+  /** "It's the same product": identitySig() when it was said (identity.ts). */
+  identity_ok: string | null;
 }
 export interface GroupRow { id: number; name: string; gtin: string | null; mpn: string | null; created_at: string; auto_find: number }
 export interface HistoryRow { id: number; item_id: number; observed_at: string; price_cents: number | null; was_price_cents: number | null; stock: Stock; source: string }
@@ -111,7 +113,7 @@ export class Repo {
   }
 
   updateItem(id: number, patch: Partial<Pick<ItemRow, 'title' | 'alert_any_drop' | 'drop_threshold_pct' | 'alert_back_in_stock' | 'target_price_cents' | 'target_alerted' | 'group_id' | 'paused' | 'next_check_at'
-    | 'browse_only' | 'retry_attempt' | 'fail_streak' | 'broken_alerted' | 'last_status' | 'last_error'>>) {
+    | 'browse_only' | 'identity_ok' | 'retry_attempt' | 'fail_streak' | 'broken_alerted' | 'last_status' | 'last_error'>>) {
     const keys = Object.keys(patch) as (keyof typeof patch)[];
     if (!keys.length) return;
     this.db.prepare(`UPDATE items SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => patch[k] ?? null), id);

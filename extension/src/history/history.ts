@@ -86,7 +86,8 @@ async function load() {
 /** Several products' histories as one: each line is labelled with its product (and store, if it has several). */
 async function compareHistory(): Promise<GroupHistory> {
   const all = await Promise.all(compareIds.map((id) => api.groupHistory(id, range)));
-  const series = all.flatMap((g) => g.series.map((s) => ({ ...s, store: g.series.length > 1 ? `${g.name} · ${s.store}` : g.name })));
+  // Listings that may be a different item stay out of comparisons until resolved.
+  const series = all.flatMap((g) => { const own = g.series.filter((s) => !s.flagged); return own.map((s) => ({ ...s, store: own.length > 1 ? `${g.name} · ${s.store}` : g.name })); });
   return { groupId: 0, name: `Comparing ${all.length} product${all.length === 1 ? '' : 's'}`, days: range === 'all' ? 'all' : range, series };
 }
 

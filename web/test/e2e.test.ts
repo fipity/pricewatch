@@ -514,7 +514,8 @@ describe('web dashboard', () => {
     await ctx.close();
   });
   test('phone: a listing’s sale season, and "Sales coming up" on the week page', async () => {
-    // Two past years with a sale starting ten days from today's date.
+    // Two past years with a sale starting ten days from today's date. Near an
+    // event (mid-December → Boxing Day) the season takes the event's name and dates.
     const DAY = 86_400_000;
     const target = new Date(Date.now() + 10 * DAY);
     const yearsAgo = (n: number, plusDays = 0) => new Date(Date.UTC(target.getUTCFullYear() - n, target.getUTCMonth(), target.getUTCDate(), 1) + plusDays * DAY);
@@ -528,12 +529,54 @@ describe('web dashboard', () => {
     const card = page.locator('li.product', { hasText: 'Season Demo Fridge' });
     await card.locator(`li.listing[data-item="${it.id}"] .listing-row`).click();
     const y1 = target.getUTCFullYear() - 1, y2 = target.getUTCFullYear() - 2;
-    expect(await page.textContent('li.listing.open .season')).toMatch(new RegExp(`^Usually cheaper in (early|late) \\w+: dropped then in ${y2} and ${y1}, by about 19%\\. Next: from \\d+ \\w+ \\d{4} \\(estimated dates\\)\\.$`));
+    expect(await page.textContent('li.listing.open .season')).toMatch(new RegExp(`^Usually cheaper in (early|late) \\w+( \\([^)]+\\))?: dropped then in ${y2} and ${y1}, by about 19%\\. Next: from \\d+ \\w+ \\d{4}( \\(estimated dates\\))?\\.$`));
     await page.click('nav.tabs a:has-text("Week")');
     await page.waitForSelector('section.week-part[data-part="soon"]');
     expect(await page.textContent('section.week-part[data-part="soon"] li')).toMatch(/^Season Demo Fridge at JB Hi-Fi: Usually cheaper in .* · from \w{3}, \d+ \w{3}$/);
     await page.screenshot({ path: `${SHOTS}/web-season.png`, fullPage: true });
     noErrors(page);
     await ctx.close();
+  });
+});
+
+describe('wrong-product warnings', () => {
+  test('desktop: a WH-1000XM5 page in the XM6 product is flagged, left out of Cheapest and Compare, listed on the week page; "It’s the same product" clears it', async () => {
+    const add = (store: string, domain: string, slug: string, title: string, gtin: string | null, groupId?: number) =>
+      repo.createItem({ url: `https://www.${domain}/p/${slug}`, store, domain, title, gtin, groupId });
+    const jb = add('JB Hi-Fi', 'jbhifi.com.au', 'xm6-flag', 'Sony WH-1000XM6 Headphones Black', '4548736162624');
+    const ow = add('Officeworks', 'officeworks.com.au', 'xm6-flag', 'Sony WH-1000XM6 Wireless Headphones', '4548736162624', jb.group_id);
+    const my = add('Myer', 'myer.com.au', 'xm5-flag', 'WH-1000XM5 Premium Noise Cancelling Wireless Over-Ear Headphones', null, jb.group_id);
+    for (const [it, c] of [[jb, 54900], [ow, 52900], [my, 39900]] as const) recordCheck(repo, cfg, it.id, ok(c), 'schedule', new Date(), new Date());
+
+    const ctx = await desktop();
+    const page = await open(ctx);
+    await signIn(page);
+    const card = page.locator(`li.product:has(li.listing[data-item="${my.id}"])`);
+    expect(await card.locator('.flag-summary').textContent()).toBe('⚠ 1 store may be a different item');
+    expect(await card.locator(`li.listing[data-item="${ow.id}"] .cheapest-badge`).count()).toBe(1); // not the $399 XM5
+    const row = card.locator(`li.listing[data-item="${my.id}"]`);
+    expect(await row.locator('.flag-badge').textContent()).toBe('Different item?');
+    await row.locator('.listing-row').click();
+    const flag = page.locator('li.listing.open .idflag');
+    expect(await flag.textContent()).toMatch(/^May be a different item: WH-1000XM5 here, WH-1000XM6 on the others\.Not counted for Cheapest/);
+    await page.screenshot({ path: `${SHOTS}/web-identity-flag.png`, fullPage: true });
+
+    await page.click('nav.tabs a:has-text("Compare")');
+    expect(await page.locator('.compare-row', { hasText: 'Myer' }).count()).toBe(0);
+    expect(await page.locator('.compare-row', { hasText: 'JB Hi-Fi, Officeworks' }).first().textContent()).toContain('2 lines · 1 left out (may be a different item)');
+
+    await page.click('nav.tabs a:has-text("Week")');
+    await page.waitForSelector('section.week-part[data-part="check"]');
+    expect(await page.textContent('section.week-part[data-part="check"] li')).toMatch(/ at Myer: WH-1000XM5 here, WH-1000XM6 on the others$/);
+    await page.locator('section.week-part[data-part="check"] li a').click();
+    await page.waitForSelector(`li.listing.open[data-item="${my.id}"] .idflag`);
+    await page.click('li.listing.open .idflag button:has-text("It’s the same product")');
+    await page.waitForSelector(`li.listing.open[data-item="${my.id}"]:not(:has(.idflag))`);
+    expect(await card.locator('.flag-summary').count()).toBe(0);
+    expect(await card.locator(`li.listing[data-item="${my.id}"] .cheapest-badge`).count()).toBe(1);
+    expect(repo.item(my.id)!.identity_ok).toBe('|');
+    noErrors(page);
+    await ctx.close();
+    for (const it of [jb, ow, my]) repo.deleteItem(it.id);
   });
 });

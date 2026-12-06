@@ -4,6 +4,8 @@ export type Stock = 'in_stock' | 'out_of_stock' | 'unknown';
 export interface ItemSettings { alertAnyDrop: boolean; dropThresholdPct: number; customThreshold: boolean; alertBackInStock: boolean; targetPriceCents: number | null }
 
 export interface Item {
+  /** Wrong-product warning: this listing's barcode or model number disagrees with the rest of its product. */
+  identity?: { flagged: boolean; reason: string | null; with: number[]; ok: boolean };
   id: number; groupId: number; url: string; store: string; domain: string; title: string; imageUrl: string | null;
   currency: string; gtin: string | null; mpn: string | null; sku: string | null; brand: string | null;
   settings: ItemSettings;
@@ -23,6 +25,8 @@ export interface Item {
 }
 
 export interface Group {
+  /** How many of its listings may be a different item. */
+  flagged?: number;
   id: number; name: string; gtin: string | null; mpn: string | null; items: Item[]; cheapestItemId: number | null; lastFind?: LastFind | null;
   /** Price-match hints between this product's listings, best first. */
   priceMatch?: PriceMatchHint[];
@@ -72,13 +76,15 @@ export interface FindResult {
   match: 'strong' | 'possible'; reason: 'gtin' | 'mpn' | 'title'; score: number; flags: ('price_far' | 'variant' | 'not_new' | 'unconfirmed')[];
   /** Already tracked (this product or another). */
   trackedItemId: number | null; trackedHere: boolean;
+  /** Its barcode or model number disagrees with the product's listings. */
+  conflict?: string | null;
 }
 export interface Find {
   id: number; groupId: number; groupName: string; status: FindStatus; auto?: boolean; createdAt: string; startedAt: string | null; finishedAt: string | null;
   progress: { done: number; total: number }; etaSeconds: number | null; stores: FindStore[]; results: FindResult[];
 }
 
-export interface Suggestion { groupId: number; reason: 'gtin' | 'mpn' | 'title'; score: number; group: Group }
+export interface Suggestion { groupId: number; reason: 'gtin' | 'mpn' | 'title'; score: number; group: Group; /** Adding it there would flag it: "WH-1000XM5 here, WH-1000XM6 on the others". */ conflict?: string | null }
 
 export interface HistoryPoint { t: string; priceCents: number | null; wasPriceCents: number | null; stock: Stock; source: string }
 export interface WindowStats { days: number | 'all'; complete: boolean; lowCents: number | null; highCents: number | null; typicalCents: number | null; lowAt: string | null }
@@ -98,7 +104,7 @@ export interface Season {
   /** "Usually cheaper in late November (Black Friday): dropped then in 2024 and 2025, by about 18%" */
   text: string;
 }
-export interface Series { itemId: number; store: string; title: string; url: string; points: HistoryPoint[]; stats: ItemStats }
+export interface Series { itemId: number; store: string; title: string; url: string; points: HistoryPoint[]; stats: ItemStats; /** May be a different item from the rest of its product. */ flagged?: boolean }
 export interface GroupHistory { groupId: number; name: string; days: number | 'all'; series: Series[] }
 
 export type Range = 30 | 60 | 120 | 'all';
@@ -145,11 +151,13 @@ export interface SummaryEntry {
   itemId: number; groupId: number; name: string; store: string; url: string; priceCents: number | null;
   fromCents?: number; pct?: number; note?: string | null; error?: string | null; lastOkAt?: string | null; failStreak?: number;
   season?: string; startsIn?: number; startsOn?: string;
+  /** Check these: the listing's own title, and why it may be a different item. */
+  title?: string; reason?: string;
 }
 export interface SummaryFind { findId: number; groupId: number; name: string; stores: number; cheapestCents: number | null; cheapestStore: string | null; auto: boolean; finishedAt: string }
 export interface WeekSummary {
   from: string; to: string; days: number;
-  drops: SummaryEntry[]; lows: SummaryEntry[]; backInStock: SummaryEntry[]; failing: SummaryEntry[]; finds: SummaryFind[]; soon?: SummaryEntry[];
+  drops: SummaryEntry[]; lows: SummaryEntry[]; backInStock: SummaryEntry[]; failing: SummaryEntry[]; finds: SummaryFind[]; soon?: SummaryEntry[]; check?: SummaryEntry[];
   health: { ok: boolean; lines: string[] }; empty: boolean;
 }
 export interface SummarySchedule { on: boolean; day: string; time: string; timeZone: string; nextAt: string | null }

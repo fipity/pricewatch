@@ -16,6 +16,7 @@ import { priceStats, statsLine } from './stats.ts';
 import { hintsFor, policiesOut } from './pricematch.ts';
 import { dueAt } from './autofind.ts';
 import { seasonFor } from './seasons.ts';
+import { identitySig, productConflicts, wouldConflict } from './identity.ts';
 import { buildSummary, type WeeklySummary } from './summary.ts';
 import { normaliseUrl } from './urls.ts';
 import type { Finder } from './finder.ts';
@@ -57,6 +58,8 @@ const itemPatch = z.object({
   paused: z.boolean().optional(),
   /** Prices only from your visits, no server checks. */
   browseOnly: z.boolean().optional(),
+  /** "It's the same product": clears its wrong-product warning (until its barcode or model number changes). */
+  identityOk: z.boolean().optional(),
   settings: settings.optional(),
 });
 const nullStr = (max: number) => z.string().max(max).nullable().optional();
@@ -86,7 +89,9 @@ export interface Deps { cfg: Config; repo: Repo; scheduler: () => Scheduler; ale
 export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlerter, finder: getFinder, watchdog: getWatchdog, backups: getBackups, summary: getSummary, logger = false }: Deps): FastifyInstance {
   const app = Fastify({ logger: logger as boolean, bodyLimit: 256 * 1024 });
   const keyHash = createHash('sha256').update(cfg.API_KEY).digest();
-  const pub = (r: ItemRow) => itemPublic(r, cfg.DEFAULT_DROP_THRESHOLD);
+  const pubBase = (r: ItemRow) => itemPublic(r, cfg.DEFAULT_DROP_THRESHOLD);
+  /** A listing with its wrong-product warning, judged against the rest of its product. */
+  const pub = (r: ItemRow) => withFlag(r, productConflicts(repo.itemsInGroup(r.group_id)));
   const mustItem = (id: number) => { const i = repo.item(id); if (!i) throw new HttpError(404, 'item not found'); return i; };
   const mustGroup = (id: number) => { const g = repo.group(id); if (!g) throw new HttpError(404, 'group not found'); return g; };
 
@@ -128,15 +133,32 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     const s = priceStats(rows, lastReadAt(r));
     return { ...s, summary: statsLine(s), season: seasonFor(rows, cfg.TIMEZONE) };
   };
+  /** A listing as the API returns it, with its wrong-product warning (if any). */
+  const withFlag = (r: ItemRow, flags: Map<number, { reason: string; with: number[] }>) => {
+    const f = flags.get(r.id);
+    return { ...pubBase(r), identity: { flagged: !!f, reason: f?.reason ?? null, with: f?.with ?? [], ok: !!r.identity_ok && r.identity_ok === identitySig(r) } };
+  };
+  const flagsByGroup = () => {
+    const by = new Map<number, ItemRow[]>();
+    for (const i of repo.items()) by.set(i.group_id, [...(by.get(i.group_id) ?? []), i]);
+    const out = new Map<number, { reason: string; with: number[] }>();
+    for (const rows of by.values()) for (const [id, f] of productConflicts(rows)) out.set(id, f);
+    return out;
+  };
   const groupOut = (g: GroupRow) => {
     const rows = repo.itemsInGroup(g.id);
-    const items = rows.map(pub);
-    const priced = items.filter((i) => i.priceCents !== null);
+    const flags = productConflicts(rows);
+    const items = rows.map((r) => withFlag(r, flags));
+    const counted = rows.filter((r) => !flags.has(r.id));
+    // Listings that may be a different item don't count as "cheapest" (or in hints) until resolved.
+    const priced = items.filter((i) => i.priceCents !== null && !flags.has(i.id));
     const pool = priced.filter((i) => i.stock !== 'out_of_stock');
     const cheapest = (pool.length ? pool : priced).sort((a, b) => a.priceCents! - b.priceCents!)[0];
     const lastFind = getFinder?.().lastFor(g.id) ?? null;
     return {
-      id: g.id, name: g.name, gtin: g.gtin, mpn: g.mpn, items, cheapestItemId: cheapest?.id ?? null, priceMatch: hintsFor(rows), lastFind,
+      id: g.id, name: g.name, gtin: g.gtin, mpn: g.mpn, items, cheapestItemId: cheapest?.id ?? null, priceMatch: hintsFor(counted), lastFind,
+      /** Listings that may be a different item (wrong-product warnings). */
+      flagged: flags.size,
       /** Searched again automatically (FIND_EVERY_DAYS); autoFindAt: from when it's due (a night after that), null when off. */
       autoFind: !!g.auto_find,
       autoFindAt: g.auto_find ? dueAt(lastFind?.createdAt ?? g.created_at, cfg.FIND_EVERY_DAYS) : null,
@@ -194,9 +216,10 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   app.get('/api/items', async (req) => {
     const { spark, stats } = z.object({ spark: z.coerce.number().int().min(1).max(365).optional(), stats: z.stringbool().optional() }).parse(req.query);
     const from = spark ? rangeFrom(spark) : undefined;
+    const flags = flagsByGroup();
     return {
       items: repo.items().map((r) => ({
-        ...pub(r),
+        ...withFlag(r, flags),
         ...(spark && { spark: repo.history(r.id, from).filter((h) => h.source !== 'extension').map((h) => [h.observed_at, h.stock === 'out_of_stock' ? null : h.price_cents]) }),
         ...(stats && { stats: statsOut(r) }),
       })),
@@ -258,6 +281,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
       ...(b.title !== undefined && { title: b.title }),
       ...(b.groupId !== undefined && { group_id: b.groupId }),
       ...(b.paused !== undefined && { paused: b.paused ? 1 : 0 }),
+      ...(b.identityOk !== undefined && { identity_ok: b.identityOk ? identitySig(before) : null }),
       // Browse-only: the failure state goes (no checks to fail). Back to server
       // checks: the first one right away.
       ...(b.browseOnly === true && !before.browse_only && { browse_only: 1, retry_attempt: 0, fail_streak: 0, broken_alerted: 0, last_status: null, last_error: null }),
@@ -363,7 +387,11 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     for (const i of repo.items()) byGroup.set(i.group_id, [...(byGroup.get(i.group_id) ?? []), i]);
     const url = b.url ? (() => { try { return normaliseUrl(b.url!); } catch { return b.url; } })() : null;
     return {
-      suggestions: suggestGroups({ ...b, url }, groups, byGroup).map((s) => ({ ...s, group: groupOut(groups.find((g) => g.id === s.groupId)!) })),
+      suggestions: suggestGroups({ ...b, url }, groups, byGroup).map((s) => ({
+        ...s, group: groupOut(groups.find((g) => g.id === s.groupId)!),
+        /** Adding it there would flag it: its barcode or model number disagrees. */
+        conflict: wouldConflict({ title: b.title, gtin: b.gtin ?? null, mpn: b.mpn ?? null, url }, byGroup.get(s.groupId) ?? []),
+      })),
     };
   });
 
@@ -398,7 +426,12 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
     const from = rangeFrom(days);
     return {
       groupId: id, name: g.name, days,
-      series: repo.itemsInGroup(id).map((i) => ({ itemId: i.id, store: i.store, title: i.title, url: i.url, points: historyOut(i.id, from), stats: statsOut(i) })),
+      series: (() => {
+        const rows = repo.itemsInGroup(id);
+        const flags = productConflicts(rows);
+        // flagged: may be a different item (Compare leaves it out until it's resolved).
+        return rows.map((i) => ({ itemId: i.id, store: i.store, title: i.title, url: i.url, points: historyOut(i.id, from), stats: statsOut(i), flagged: flags.has(i.id) }));
+      })(),
     };
   });
 

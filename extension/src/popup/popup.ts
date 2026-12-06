@@ -7,7 +7,7 @@ import { readTab, type PageProduct } from '../lib/page.ts';
 import { getSettings } from '../lib/settings.ts';
 import { serverBuild, serverNotices } from '../lib/updates.ts';
 import { sparkline } from '../lib/sparkline.ts';
-import { autoFindField, seasonLine, browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
+import { autoFindField, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
 import { allowStores, browseUpdatesOn, canRead, observeTab } from '../lib/browsing.ts';
 import { browseOnlyStore, domainOf, sameListing } from '../../../shared/src/urls.ts';
 import type { Group, Item, Suggestion } from '../lib/types.ts';
@@ -144,7 +144,7 @@ const REASON: Record<Suggestion['reason'], string> = { gtin: 'same barcode', mpn
 /** "Same product as…" choices. Barcode/model matches are preselected; name-only matches must be picked. */
 function groupChoice(suggestions: Suggestion[]) {
   const name = `group-${Math.random().toString(36).slice(2)}`;
-  const strong = suggestions[0] && suggestions[0].reason !== 'title' ? suggestions[0].groupId : null;
+  const strong = suggestions[0] && suggestions[0].reason !== 'title' && !suggestions[0].conflict ? suggestions[0].groupId : null;
   const radio = (value: string, checked: boolean, ...label: (Node | string | null)[]) =>
     h('label.choice', null, h('input', { type: 'radio', name, value, checked }), h('span', null, ...label));
   const box = h('fieldset.group-choice', null,
@@ -153,7 +153,8 @@ function groupChoice(suggestions: Suggestion[]) {
       const cheapest = sg.group.items.find((i) => i.id === sg.group.cheapestItemId);
       return radio(String(sg.groupId), sg.groupId === strong,
         h('strong', null, sg.group.name), h('br'),
-        h('span.muted', null, `${sg.group.items.map((i) => i.store).join(', ')}${cheapest?.priceCents != null ? ` · ${money(cheapest.priceCents)}` : ''} · ${REASON[sg.reason]}`));
+        h('span.muted', null, `${sg.group.items.map((i) => i.store).join(', ')}${cheapest?.priceCents != null ? ` · ${money(cheapest.priceCents)}` : ''} · ${REASON[sg.reason]}`),
+        conflictLine(sg.conflict));
     }),
     radio('', strong === null, 'No, a new product'),
   );
@@ -289,6 +290,7 @@ function groupEl(g: Group, its: Item[]): HTMLLIElement {
         cheapest?.priceCents != null ? h('span', null, 'from ', h('span.price', null, money(cheapest.priceCents, cheapest.currency)), ` at ${cheapest.store}`) : h('span.price', null, 'Checking…'),
         h('span.store', null, `· ${its.length} stores`),
       ),
+      flagSummary(g),
       hintSummary(g),
     ),
     cheapest ? sparkBtn(g.name, cheapest, g.id) : h('span'),
@@ -306,6 +308,7 @@ function groupEl(g: Group, its: Item[]): HTMLLIElement {
         stockBadge(it),
         targetBadge(it),
         browseBadge(it),
+        flagBadge(it),
         isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
         problemLine(it),
       ),
@@ -417,7 +420,13 @@ function details(it: Item, groupSize: number, g?: Group): HTMLElement {
     try { await api.splitItem(it.id); openItemId = it.id; await load(); } catch (e) { fail(e); }
   } }, 'Separate') : null;
 
+  const flag = flagBlock(it, groupSize, {
+    separate: async () => { try { await api.splitItem(it.id); openItemId = it.id; await load(); } catch (e) { fail(e); } },
+    same: async () => { try { await api.setIdentityOk(it.id, true); await load(); } catch (e) { fail(e); } },
+  });
+
   return h('div.details', null,
+    flag,
     h('div.settings', null,
       h('label', null, anyDrop, 'Alert on any price drop'), h('span'),
       h('label', null, 'Big-drop alert (high priority) at'), h('label', null, threshold, '%'),

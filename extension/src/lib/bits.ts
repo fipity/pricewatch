@@ -137,3 +137,34 @@ export function seasonLine(st: Item['stats']) {
   return h('div.season', { title: 'From this listing’s own price history in past years' },
     `${s.text}. ${on ? 'That time is now.' : `Next: from ${start}${s.next.estimated ? ' (estimated dates)' : ''}.`}`);
 }
+
+// ---------- wrong-product warnings ----------
+
+/** On the product: "⚠ 1 store may be a different item". */
+export function flagSummary(g: Group) {
+  const n = g.flagged ?? 0;
+  if (!n) return null;
+  return h('div.flag-summary', null, `⚠ ${n} ${n === 1 ? 'store' : 'stores'} may be a different item`);
+}
+
+/** On the listing row. */
+export const flagBadge = (it: Item) => (it.identity?.flagged ? h('span.badge.flag-badge', { title: it.identity.reason ?? '' }, 'Different item?') : null);
+
+/**
+ * In the listing's details: why, and what to do. Separate makes it its own
+ * product; "It's the same product" keeps it here (asked again if its barcode
+ * or model number changes). Not counted for Cheapest, hints or compare until then.
+ */
+export function flagBlock(it: Item, groupSize: number, act: { separate: () => Promise<void>; same: () => Promise<void> }) {
+  if (!it.identity?.flagged) return null;
+  const busy = (fn: () => Promise<void>) => async (e: Event) => { const b = e.currentTarget as HTMLButtonElement; b.disabled = true; try { await fn(); } finally { b.disabled = false; } };
+  return h('div.idflag', { role: 'note' },
+    h('strong', null, 'May be a different item: '), `${it.identity.reason}.`,
+    h('div.muted', null, 'Not counted for Cheapest or price-match hints until you choose.'),
+    h('div.actions', null,
+      groupSize > 1 ? h('button', { onclick: busy(act.separate) }, 'Separate') : null,
+      h('button', { onclick: busy(act.same) }, 'It’s the same product')));
+}
+
+/** Before adding or tracking a found listing: "⚠ Maybe a different item: …". */
+export const conflictLine = (reason: string | null | undefined) => (reason ? h('span.conflict-line', null, `⚠ Maybe a different item: ${reason}`) : null);

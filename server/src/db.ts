@@ -176,6 +176,9 @@ const MIGRATIONS: string[] = [
   // = 1: started by the nightly re-search (it alerts only on news).
   `ALTER TABLE groups ADD COLUMN auto_find INTEGER NOT NULL DEFAULT 1;
    ALTER TABLE find_runs ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;`,
+  // 8: "It's the same product" for a listing flagged as maybe a different item:
+  // the barcode|model number it was said for (asked again when they change).
+  `ALTER TABLE items ADD COLUMN identity_ok TEXT;`,
 ];
 
 export function openDb(path: string): DB {

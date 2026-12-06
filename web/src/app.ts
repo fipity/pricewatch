@@ -7,7 +7,7 @@ import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
-import { autoFindField, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
+import { autoFindField, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
 import type { SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
@@ -127,6 +127,7 @@ function productCard(g: Group, its: Item[]) {
           its.length > 1 ? h('span.muted', null, `· ${its.length} stores`) : null,
           h('button.link.edit-product', { 'aria-expanded': String(openGroupId === g.id), onclick: () => { openGroupId = openGroupId === g.id ? null : g.id; renderList(); } }, openGroupId === g.id ? 'Close' : 'Edit product'),
           findLink(g)),
+        flagSummary(g),
         hintSummary(g),
       ),
       h('a.spark-link', { href: historyHref(g.id, cheapest.id), title: 'Price history', 'aria-label': `Price history for ${g.name}` }, sparkline(cheapest.spark ?? [], { days: SPARK_DAYS, width: 120, height: 34 })),
@@ -151,7 +152,7 @@ function listing(it: Item, g: Group, groupSize: number, isCheapest: boolean) {
       h('span.store', null, it.store),
       h('span.price', null, it.priceCents !== null ? money(it.priceCents, it.currency) : it.lastCheckedAt ? '–' : 'Checking…'),
       it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
-      stockBadge(it), targetBadge(it), browseBadge(it),
+      stockBadge(it), targetBadge(it), browseBadge(it), flagBadge(it),
       isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
       it.paused ? h('span.badge.unknown', null, 'Paused') : null,
       it.stats?.note ? h('span.note', null, it.stats.note) : null,
@@ -201,7 +202,12 @@ function details(it: Item, g: Group, groupSize: number) {
     try { await api.deleteItem(it.id); openItemId = null; await load(); renderList(); } catch (e) { fail(e); }
   });
 
+  const flag = flagBlock(it, groupSize, {
+    separate: async () => { try { await api.splitItem(it.id); openItemId = it.id; await load(); renderList(); scrollToOpen(); } catch (e) { fail(e); } },
+    same: async () => { try { await api.setIdentityOk(it.id, true); await load(); renderList(); scrollToOpen(); } catch (e) { fail(e); } },
+  });
   return h('div.details', null,
+    flag,
     h('div.settings', null,
       h('label', null, anyDrop, 'Alert on any price drop'), h('span'),
       h('label', null, 'Big-drop alert (high priority) at'), h('label', null, threshold, '%'),
@@ -339,11 +345,11 @@ function confirmForm(r: ExtractResponse, suggestions: Suggestion[]) {
   // Keep Shopify-style variant URLs; otherwise the page's canonical URL.
   const url = /[?&]variant=/.test(r.url) ? r.url : p.canonicalUrl ?? r.url;
   const REASON = { gtin: 'same barcode', mpn: 'same model number', title: 'similar name' } as const;
-  const strong = suggestions.find((s) => s.reason !== 'title') ? suggestions[0]!.groupId : null;
-  const radio = (value: string, checked: boolean, ...label: (Node | string)[]) =>
+  const strong = suggestions[0] && suggestions[0].reason !== 'title' && !suggestions[0].conflict ? suggestions[0].groupId : null;
+  const radio = (value: string, checked: boolean, ...label: (Node | string | null)[]) =>
     h('label.choice', null, h('input', { type: 'radio', name: 'group', value, checked }), h('span', null, ...label));
   const choice = suggestions.length ? h('fieldset.choices', null, h('legend', null, 'Same product as one you track?'),
-    ...suggestions.map((sg) => radio(String(sg.groupId), sg.groupId === strong, h('strong', null, sg.group.name), h('br'), h('span.muted', null, `${sg.group.items.map((i) => i.store).join(', ')} · ${REASON[sg.reason]}`))),
+    ...suggestions.map((sg) => radio(String(sg.groupId), sg.groupId === strong, h('strong', null, sg.group.name), h('br'), h('span.muted', null, `${sg.group.items.map((i) => i.store).join(', ')} · ${REASON[sg.reason]}`), conflictLine(sg.conflict))),
     radio('', strong === null, 'No, a new product')) : null;
   const err = h('div');
   const go = h('button.primary', { type: 'submit' }, 'Track it');
@@ -392,15 +398,17 @@ const COMPARE_KEY = 'pricewatch.compare';
 
 function renderCompare() {
   const live = groups.filter((g) => g.items.length);
+  // Listings that may be a different item aren't compared until resolved.
+  const own = (g: Group) => g.items.filter((i) => !i.identity?.flagged);
   const saved = new Set((localStorage.getItem(COMPARE_KEY) ?? '').split(',').map(Number).filter((id) => live.some((g) => g.id === id)));
-  const lines = () => live.filter((g) => saved.has(g.id)).reduce((n, g) => n + g.items.length, 0);
+  const lines = () => live.filter((g) => saved.has(g.id)).reduce((n, g) => n + own(g).length, 0);
   const go = h('a.button.primary', { href: '#' }, '');
   const count = h('span.muted');
   const boxes: { g: Group; box: HTMLInputElement }[] = [];
   const sync = () => {
     localStorage.setItem(COMPARE_KEY, [...saved].join(','));
     const n = lines();
-    for (const { g, box } of boxes) box.disabled = !box.checked && n + g.items.length > MAX_LINES;
+    for (const { g, box } of boxes) box.disabled = !box.checked && n + own(g).length > MAX_LINES;
     go.textContent = saved.size ? `Show ${saved.size} on one chart` : 'Pick products to compare';
     go.setAttribute('aria-disabled', String(!saved.size));
     go.setAttribute('href', saved.size ? `/history.html?compare=${live.filter((g) => saved.has(g.id)).map((g) => g.id).join(',')}` : '#/compare');
@@ -411,7 +419,7 @@ function renderCompare() {
     boxes.push({ g, box });
     const cheapest = g.items.find((i) => i.id === g.cheapestItemId) ?? g.items[0]!;
     return h('li', null, h('label.compare-row', null, box,
-      h('span.compare-name', null, h('strong', null, g.name), h('br'), h('span.muted', null, `${g.items.map((i) => i.store).join(', ')}${g.items.length > 1 ? ` · ${g.items.length} lines` : ''}`)),
+      h('span.compare-name', null, h('strong', null, g.name), h('br'), h('span.muted', null, `${own(g).map((i) => i.store).join(', ')}${own(g).length > 1 ? ` · ${own(g).length} lines` : ''}${g.flagged ? ` · ${g.flagged} left out (may be a different item)` : ''}`)),
       h('span.price', null, cheapest.priceCents !== null ? money(cheapest.priceCents, cheapest.currency) : '–')));
   });
   sync();
@@ -603,6 +611,7 @@ function foundRow(r: FindResult, sel: Set<number>, sync: () => void) {
           h('span', { class: `badge match ${r.match}` }, REASON_LABEL[r.reason])),
         h('span.found-title', null, r.title),
         ...r.flags.map((fl) => h('span.flag', null, FLAG_LABEL[fl])),
+        tracked ? null : conflictLine(r.conflict),
         tracked ? h('span.muted', null, r.trackedHere ? 'Tracking it for this product.' : 'Already tracked (another product).') : null)),
     h('a.found-open', { href: r.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open page'));
 }
@@ -681,6 +690,7 @@ async function renderSummary(days: number) {
     section('back', 'Back in stock', s.backInStock, (e) => [show(e), ` at ${e.store}: ${money(e.priceCents)}`]),
     section('finds', 'Found at other stores', s.finds, (f) => [h('a', { href: `#/find/${f.findId}` }, f.name), `: ${f.stores} store${f.stores === 1 ? '' : 's'} not tracked yet${f.cheapestCents !== null ? `, from ${money(f.cheapestCents)} at ${f.cheapestStore}` : ''}${f.auto ? ' (automatic search)' : ''}`]),
     section('soon', 'Sales coming up', s.soon ?? [], (e) => [show(e), ` at ${e.store}: ${e.season} · `, h('strong', null, e.startsIn! <= 0 ? 'on now' : `from ${new Date(`${e.startsOn}T00:00:00Z`).toLocaleDateString('en-AU', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })}`)]),
+    section('check', 'Check these: maybe a different item', s.check ?? [], (e) => [show(e), ` at ${e.store}: ${e.reason}`]),
     section('failing', 'Not checking', s.failing, (e) => [show(e), ` at ${e.store}: ${e.error ?? 'failing'} · ${e.lastOkAt ? `last worked ${ago(e.lastOkAt)}` : 'never worked'}`]),
     s.health.ok ? h('p.muted', null, ...s.health.lines) : null,
   );

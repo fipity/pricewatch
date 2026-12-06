@@ -275,6 +275,28 @@ describe('price-match hints in the popup', () => {
   });
 });
 
+describe('wrong-product warnings in the popup', () => {
+  test('the product says how many may be a different item; Separate makes the XM5 page its own product', async () => {
+    const ok = (priceCents: number): CheckOutcome => ({ status: 'ok', durationMs: 1, result: { ok: true, extractor: 'x', store: 'x', version: '1', sources: {}, product: { priceCents, stock: 'in_stock' } } });
+    const jb = repo.createItem({ url: 'https://www.jbhifi.com.au/products/xm6-pop', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Sony WH-1000XM6 Headphones', gtin: '4548736162624' });
+    const ow = repo.createItem({ url: 'https://www.officeworks.com.au/shop/officeworks/p/xm6-pop', store: 'Officeworks', domain: 'officeworks.com.au', title: 'Sony WH-1000XM6', gtin: '4548736162624', groupId: jb.group_id });
+    const my = repo.createItem({ url: 'https://www.myer.com.au/p/xm5-pop', store: 'Myer', domain: 'myer.com.au', title: 'WH-1000XM5 Premium Noise Cancelling Headphones', groupId: jb.group_id });
+    for (const [it, c] of [[jb, 54900], [ow, 52900], [my, 39900]] as const) recordCheck(repo, cfg, it.id, ok(c), 'schedule', new Date(), new Date());
+    const popup = await popupFor('https://news.example.com/2026/budget');
+    const card = popup.locator(`li.group[data-group="${jb.group_id}"]`);
+    expect(await card.locator('.flag-summary').textContent()).toBe('⚠ 1 store may be a different item');
+    expect(await card.locator('.group-head').textContent()).toContain('from $529 at Officeworks');
+    await card.locator(`.store-row[data-item="${my.id}"] .store-line`).click();
+    expect(await popup.locator('.details .idflag').textContent()).toContain('WH-1000XM5 here, WH-1000XM6 on the others');
+    await popup.screenshot({ path: `${SHOTS}/popup-identity-flag.png` });
+    await popup.click('.details .idflag button:has-text("Separate")');
+    await expect.poll(() => repo.item(my.id)!.group_id).not.toBe(jb.group_id);
+    await popup.waitForSelector(`li.group[data-group="${jb.group_id}"]:not(:has(.flag-summary))`);
+    for (const it of [jb, ow, my]) repo.deleteItem(it.id);
+    await popup.close();
+  });
+});
+
 describe('automatic re-search in the popup', () => {
   test('a product’s details have the switch, and it saves', async () => {
     const a = repo.createItem({ url: 'https://www.jbhifi.com.au/products/auto-pop', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Auto Pop' });

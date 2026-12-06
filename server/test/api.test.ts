@@ -405,3 +405,38 @@ describe('automatic re-search settings', () => {
     expect((await app.inject({ url: '/api/status', headers: auth })).json().config.findEveryDays).toBe(30);
   });
 });
+
+describe('wrong-product warnings', () => {
+  const xm6 = (store: string, slug: string, gtin: string | null, priceCents: number, title = 'Sony WH-1000XM6 Headphones Black') =>
+    ({ url: `https://www.${store}/p/${slug}`, title, priceCents, stock: 'in_stock', gtin });
+
+  test('a WH-1000XM5 page in the XM6 product: flagged, not "cheapest", and "It’s the same product" clears it', async () => {
+    const a = (await add(xm6('jbhifi.com.au', 'xm6', '4548736162624', 54900))).json().item;
+    const b = (await add({ ...xm6('officeworks.com.au', 'xm6', '4548736162624', 52900), groupId: a.groupId })).json().item;
+    const m = (await add({ ...xm6('myer.com.au', 'xm5', null, 39900, 'WH-1000XM5 Premium Noise Cancelling Wireless Over-Ear Headphones'), groupId: a.groupId })).json().item;
+    for (const [it, c] of [[a, 54900], [b, 52900], [m, 39900]] as const) recordCheck(repo, cfg, it.id, ok({ priceCents: c }), 'schedule', new Date(), new Date());
+
+    let g = (await app.inject({ url: `/api/groups/${a.groupId}`, headers: auth })).json().group;
+    expect(g.flagged).toBe(1);
+    expect(g.items.find((i: { id: number }) => i.id === m.id).identity).toEqual({ flagged: true, reason: 'WH-1000XM5 here, WH-1000XM6 on the others', with: [a.id, b.id], ok: false });
+    expect(g.items.find((i: { id: number }) => i.id === a.id).identity.flagged).toBe(false);
+    expect(g.cheapestItemId).toBe(b.id); // the $399 XM5 doesn't count
+    // The single listing and the list carry it too.
+    expect((await app.inject({ url: `/api/items/${m.id}`, headers: auth })).json().item.identity.flagged).toBe(true);
+    expect((await app.inject({ url: '/api/items', headers: auth })).json().items.find((i: { id: number }) => i.id === m.id).identity.flagged).toBe(true);
+
+    const res = await app.inject({ method: 'PATCH', url: `/api/items/${m.id}`, headers: auth, payload: { identityOk: true } });
+    expect(res.json().item.identity).toMatchObject({ flagged: false, ok: true });
+    g = (await app.inject({ url: `/api/groups/${a.groupId}`, headers: auth })).json().group;
+    expect([g.flagged, g.cheapestItemId]).toEqual([0, m.id]);
+    // Undo.
+    await app.inject({ method: 'PATCH', url: `/api/items/${m.id}`, headers: auth, payload: { identityOk: false } });
+    expect((await app.inject({ url: `/api/groups/${a.groupId}`, headers: auth })).json().group.flagged).toBe(1);
+  });
+
+  test('suggestions warn before an XM5 page joins the XM6 product', async () => {
+    await add(xm6('jbhifi.com.au', 'xm6', '4548736162624', 54900));
+    const s = (await app.inject({ method: 'POST', url: '/api/groups/suggest', headers: auth, payload: { title: 'Sony WH-1000XM5 Headphones Black', url: 'https://www.myer.com.au/p/xm5' } })).json().suggestions;
+    expect(s.map((x: { conflict: string | null }) => x.conflict)).toEqual(['WH-1000XM5 here, WH-1000XM6 on JB Hi-Fi']);
+  });
+});

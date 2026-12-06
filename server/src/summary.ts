@@ -9,6 +9,7 @@ import type { Health } from './watchdog.ts';
 import { priceStats } from './stats.ts';
 import { localDate, partsIn, zonedInstant } from './backups.ts';
 import { daysUntil, seasonFor, SOON_DAYS } from './seasons.ts';
+import { productConflicts } from './identity.ts';
 
 const DAY = 86_400_000;
 /** Lines per section in the alert; the page shows them all. */
@@ -31,6 +32,8 @@ export interface Entry {
   error?: string | null; lastOkAt?: string | null; failStreak?: number;
   /** Sales coming up: the listing's season ("Usually cheaper in late November (Black Friday)…"), and days until it starts (≤ 0: on now). */
   season?: string; startsIn?: number; startsOn?: string;
+  /** Check these: the listing's own title, and why it may be a different item. */
+  title?: string; reason?: string;
 }
 export interface FindEntry { findId: number; groupId: number; name: string; stores: number; cheapestCents: number | null; cheapestStore: string | null; auto: boolean; finishedAt: string }
 export interface Summary {
@@ -38,6 +41,8 @@ export interface Summary {
   drops: Entry[]; lows: Entry[]; backInStock: Entry[]; failing: Entry[]; finds: FindEntry[];
   /** Listings whose own history says a sale season starts within SOON_DAYS (or is on now). */
   soon: Entry[];
+  /** Listings that may be a different item from the rest of their product (until Separated or marked the same). */
+  check: Entry[];
   health: { ok: boolean; lines: string[] };
   /** Nothing to say: no alert. */
   empty: boolean;
@@ -57,12 +62,17 @@ export function buildSummary(repo: Repo, cfg: Config, deps: SummaryDeps = {}, no
   const fromMs = now.getTime() - days * DAY;
   const from = new Date(fromMs).toISOString();
   const groups = new Map(repo.groups().map((g) => [g.id, g]));
-  const drops: Entry[] = [], lows: Entry[] = [], backInStock: Entry[] = [], failing: Entry[] = [], soon: Entry[] = [];
+  const drops: Entry[] = [], lows: Entry[] = [], backInStock: Entry[] = [], failing: Entry[] = [], soon: Entry[] = [], check: Entry[] = [];
+  const byGroup = new Map<number, ItemRow[]>();
+  for (const i of repo.items()) byGroup.set(i.group_id, [...(byGroup.get(i.group_id) ?? []), i]);
+  const flags = new Map<number, string>();
+  for (const rows of byGroup.values()) for (const [id, f] of productConflicts(rows)) flags.set(id, f.reason);
 
   for (const it of repo.items()) {
     const name = groups.get(it.group_id)?.name ?? it.title;
     const base = { itemId: it.id, groupId: it.group_id, name, store: it.store, url: it.url, priceCents: it.price_cents };
     if (it.paused) continue;
+    if (flags.has(it.id)) check.push({ ...base, title: it.title, reason: flags.get(it.id)! });
 
     // Not checking: the server's checks of it fail (browse-only listings aren't checked).
     if (!it.browse_only && it.last_status && it.last_status !== 'ok' && it.fail_streak >= 1) {
@@ -125,8 +135,8 @@ export function buildSummary(repo: Repo, cfg: Config, deps: SummaryDeps = {}, no
     lines.push(`All well: ${parts.join(', ')}.`);
   }
 
-  const empty = !drops.length && !lows.length && !backInStock.length && !failing.length && !finds.length && !soon.length && ok;
-  return { from, to: now.toISOString(), days, drops, lows, backInStock, failing, finds, soon, health: { ok, lines }, empty };
+  const empty = !drops.length && !lows.length && !backInStock.length && !failing.length && !finds.length && !soon.length && !check.length && ok;
+  return { from, to: now.toISOString(), days, drops, lows, backInStock, failing, finds, soon, check, health: { ok, lines }, empty };
 }
 
 /** "last worked 3 days ago", "last worked today", "never worked". */
@@ -149,6 +159,7 @@ export function summaryText(s: Summary, now = new Date()): { title: string; mess
   if (s.backInStock.length) counts.push(`${s.backInStock.length} back in stock`);
   if (s.finds.length) counts.push(n(s.finds.length, 'new find'));
   if (s.soon.length) counts.push(n(s.soon.length, 'sale coming up', 'sales coming up'));
+  if (s.check.length) counts.push(`${s.check.length} to check`);
   if (s.failing.length) counts.push(`${s.failing.length} not checking`);
   if (!s.health.ok) counts.push('needs a look');
   const title = counts.length ? `Your week: ${counts.join(', ')}` : 'Your week in pricewatch';
@@ -164,6 +175,7 @@ export function summaryText(s: Summary, now = new Date()): { title: string; mess
   section('Back in stock', s.backInStock, (e) => `${short(e.name)} at ${e.store}: ${money(e.priceCents)}`);
   section('Found at other stores', s.finds, (f) => `${short(f.name)}: ${n(f.stores, 'store')}${f.cheapestCents !== null ? `, from ${money(f.cheapestCents)} at ${f.cheapestStore}` : ''}`);
   section('Sales coming up', s.soon, (e) => `${short(e.name)} at ${e.store}: ${e.season!.replace(/^Usually/, 'usually').replace(/^Cheapest/, 'cheapest')} (${startsText(e.startsIn!, e.startsOn!)})`);
+  section('Check these: maybe a different item', s.check, (e) => `${short(e.title!)} at ${e.store}: ${e.reason}`);
   section('Not checking', s.failing, (e) => `${short(e.name)} at ${e.store}: ${e.error ?? 'failing'} (${lastWorked(e.lastOkAt, now)})`);
   out.push(...s.health.lines);
   return { title, message: out.join('\n') };

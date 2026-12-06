@@ -3,6 +3,7 @@
 // opening their product pages, keeps what it found in the database, and sends
 // one ntfy alert at the end. It only suggests: nothing is tracked until the
 // user ticks results (track()).
+import { wouldConflict } from './identity.ts';
 import type { ProductData, SearchResult } from '@pricewatch/shared';
 import { nowIso, tx } from './db.ts';
 import type { Config } from './config.ts';
@@ -333,7 +334,8 @@ export class Finder {
     if (!run) return undefined;
     const stores = this.db.prepare('SELECT * FROM find_stores WHERE run_id = ? ORDER BY rowid').all(runId) as unknown as StoreRow[];
     const results = this.db.prepare("SELECT * FROM find_results WHERE run_id = ? ORDER BY match = 'strong' DESC, price_cents IS NULL, price_cents, id").all(runId) as unknown as ResultRow[];
-    const groupUrls = new Set(this.repo.itemsInGroup(run.group_id).map((i) => i.url));
+    const groupItems = this.repo.itemsInGroup(run.group_id);
+    const groupUrls = new Set(groupItems.map((i) => i.url));
     return {
       id: run.id, groupId: run.group_id, groupName: run.group_name, status: run.status, auto: !!run.auto,
       createdAt: run.created_at, startedAt: run.started_at, finishedAt: run.finished_at,
@@ -348,6 +350,8 @@ export class Finder {
           stock: r.stock, currency: r.currency ?? 'AUD', imageUrl: r.image_url, gtin: r.gtin, mpn: r.mpn, brand: r.brand,
           match: r.match, reason: r.reason, score: r.score, flags: JSON.parse(r.flags) as Flag[],
           trackedItemId: tracked?.id ?? null, trackedHere: groupUrls.has(r.url),
+          /** Its barcode or model number disagrees with the product's listings: "WH-1000XM5 here, WH-1000XM6 on the others". */
+          conflict: groupUrls.has(r.url) ? null : wouldConflict({ title: r.title, gtin: r.gtin, mpn: r.mpn, url: r.url }, groupItems),
         };
       }),
     };

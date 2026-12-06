@@ -971,3 +971,51 @@ Novembers beat two Junes), summary test (Sales coming up at 15 days, not at
 15 extension, 12 web.
 
 Round 4 complete.
+
+## Phase 21: wrong-product warnings (done 2026-12-06 Sydney time)
+
+**Built.**
+- server/src/identity.ts, on top of pricematch `identity()`:
+  - `conflictParts()`: two listings are different items when their barcodes
+    differ or they name two models of one family (model tokens sharing at
+    least 4 leading characters: WH1000XM5 vs WH1000XM6), given back as
+    written ("WH-1000XM5"). Unrelated model numbers alone aren't a warning:
+    stores mix maker models and part numbers (live Google TV Streamer: GRS6B
+    at Amazon, GA05662-AU at Officeworks).
+  - `productConflicts()`: a listing is flagged when it conflicts with more of
+    its product's listings than it agrees with; two listings that only
+    disagree with each other are both flagged. Reason: "WH-1000XM5 here,
+    WH-1000XM6 on the others" (or "on Myer" when there's one).
+  - "It's the same product" stores `identitySig()` (barcode|model number) in
+    `items.identity_ok` (migration 8), so it's asked again if either changes.
+  - `wouldConflict()`: the same check for a listing that isn't added yet.
+- API: every listing carries `identity {flagged, reason, with, ok}`, a product
+  carries `flagged` (count). Flagged listings don't count for `cheapestItemId`
+  or price-match hints. `PATCH /api/items/:id {identityOk}`. Suggestions and
+  find results carry `conflict` (the reason it would be flagged). Group
+  history series carry `flagged`; Compare leaves those lines out.
+- Popup and dashboard: "⚠ 1 store may be a different item" on the product,
+  **Different item?** badge, a note in the listing's details with
+  **Separate** / **It's the same product**. The add form and the popup's
+  "Same product as…" no longer preselect a barcode/model match that would be
+  flagged, and say why; find results say it on the row. Compare counts lines
+  without them and says how many were left out.
+- Weekly summary: "Check these: maybe a different item" (counts as something
+  to say), on the Week tab too.
+- Extension 0.7.0.
+
+**Found on the way.** The phase 20 dashboard test assumed no sale event near
+today's date; in December a sale ten days out touches the Boxing Day window
+and takes its name, as designed. The test now allows an event name.
+
+**Live.** Deployed (DB backed up first: backups/pricewatch-20261206-004606.db).
+The Sony WH-1000XM6 product (group 12) has exactly its two Myer WH-1000XM5
+listings (18, 19) flagged, and the week summary lists them under Check these.
+Nothing else is flagged (the Google TV Streamer isn't).
+
+**Tests.** server/test/identity.test.ts (the live XM6 product, the live TV
+Streamer, two-way barcode conflict, same-product until the model changes,
+nothing to compare, before adding), api test (flag, cheapest, same product
+and undo, suggestions), summary test (Check these), dashboard e2e (badge,
+note, Compare, Week, same product), popup e2e (Separate). 247 shared, 226
+server, 16 extension, 13 web.

@@ -177,3 +177,20 @@ describe('sales coming up', () => {
     expect(buildSummary(repo, cfg, {}, at('2026-10-25')).soon).toEqual([]);
   });
 });
+
+describe('check these', () => {
+  test('a listing that may be a different item is listed until it’s resolved', () => {
+    const repo = testRepo();
+    const a = repo.createItem(newItem({ url: 'https://www.jbhifi.com.au/products/xm6', title: 'Sony WH-1000XM6 Headphones Black', gtin: '4548736162624' }));
+    repo.createItem(newItem({ url: 'https://www.officeworks.com.au/p/xm6', store: 'Officeworks', domain: 'officeworks.com.au', title: 'Sony WH-1000XM6 Headphones', gtin: '4548736162624', groupId: a.group_id }));
+    const m = repo.createItem(newItem({ url: 'https://www.myer.com.au/p/xm5', store: 'Myer', domain: 'myer.com.au', title: 'WH-1000XM5 Premium Noise Cancelling Wireless Over-Ear Headphones', groupId: a.group_id }));
+    const s = buildSummary(repo, cfg, {});
+    expect(s.check.map((e) => [e.itemId, e.reason])).toEqual([[m.id, 'WH-1000XM5 here, WH-1000XM6 on the others']]);
+    expect(s.empty).toBe(false);
+    const { title, message } = summaryText(s);
+    expect(title).toContain('1 to check');
+    expect(message).toContain('Check these: maybe a different item\n• WH-1000XM5 Premium Noise Cancelling Wireless Over-Ear Headp… at Myer: WH-1000XM5 here, WH-1000XM6 on the others');
+    repo.updateItem(m.id, { identity_ok: '|' });
+    expect(buildSummary(repo, cfg, {}).check).toEqual([]);
+  });
+});

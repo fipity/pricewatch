@@ -82,6 +82,8 @@ export const api = {
   renameGroup: (id: number, name: string) => call<{ group: Group }>('PATCH', `/api/groups/${id}`, { name }).then((r) => r.group),
   setAutoFind: (id: number, on: boolean) => call<{ group: Group }>('PATCH', `/api/groups/${id}`, { autoFind: on }).then((r) => r.group),
   mergeGroups: (intoId: number, fromGroupId: number) => call<{ group: Group }>('POST', `/api/groups/${intoId}/merge`, { fromGroupId }).then((r) => r.group),
+  /** "It's the same product" (true), or undo it (false). */
+  setIdentityOk: (id: number, ok: boolean) => call<{ item: Item }>('PATCH', `/api/items/${id}`, { identityOk: ok }).then((r) => r.item),
   splitItem: (itemId: number) => call<{ group: Group }>('POST', `/api/items/${itemId}/split`).then((r) => r.group),
   testAlert: () => call<{ ok: boolean; topic: string }>('POST', '/api/alerts/test'),
   alerts: (limit = 50) => call<{ alerts: AlertEntry[] }>('GET', `/api/alerts?limit=${limit}`).then((r) => r.alerts),
