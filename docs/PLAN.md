@@ -232,3 +232,42 @@ Not checked yet: each store's price-match policy and after-purchase terms
 (phase 25 reads them for the picked stores). One product per store is thin
 evidence: phase 25 captures a few more before relying on a reader.
 Waiting for the user's pick.
+
+## Round 6 (planned 2026-12-06)
+
+Chosen by the user (2026-12-06): delivery costs, member prices for the
+programs you've joined, a home store per chain, JB Hi-Fi's policy and bad
+titles, and unit prices. Not chosen: sale-week checking, faster finds,
+buttons on phone alerts. Same rules: one phase at a time, commit and push
+after each, stop with "how to test".
+
+Why: comparisons and price-match hints ignore delivery, though almost every
+policy read in phases 17 and 25 counts "price including delivery", and on
+cheap items (cables, staplers) delivery decides the cheapest store. Phase 25
+reads member prices at eight stores and throws them away, even where the
+user is a member. Repco's stock is unknown without a chosen store, and
+click-and-collect stock at the user's own stores isn't shown anywhere. JB
+Hi-Fi, one of the most tracked stores, gets no price-match hints because its
+policy page was never found, and two live titles read badly
+("Homet" at au.tommy.com, an Amazon title ending "/Audio and HiFi/"). The
+new pharmacy and pet stores sell things in sizes, where the price per kg or
+per 100 mL is what matters.
+
+### Decisions
+
+| Topic | Decision |
+|---|---|
+| Your location | One private setting on the server: postcode and suburb, set on the dashboard's settings page. Used for delivery quotes and for picking home stores. Never written to the repo, fixtures, logs or alerts' public text; scrub tests stay, and fixture captures keep the Sydney 2000 placeholder. |
+| Home store per chain | For each chain where the server can choose a store the way a shopper does (the store's own picker, its cookie or URL parameter: phase 26 finds out which), the user picks a store once (nearest suggested from the postcode). Stock then reads "at Doncaster" / "online" separately where the page shows both; Repco gets real stock. Chains where it can't be done honestly say so and keep online stock. |
+| Delivery costs | Each store's standard delivery rules from its own pages, dated and linked like the policy tables: flat fee, free over $X, free click-and-collect, fees by postcode zone where published. pricewatch never opens a cart or checkout. A listing shows "+$9.95 delivery (free over $99)" or "free click & collect"; the product card and compare can sort "with delivery"; price-match hints use the competitor's price with delivery where the policy counts it. Fees that depend on things the page doesn't publish say "delivery not known". |
+| Member prices | Readers keep the member price they see (Kathmandu, Macpac, Petbarn Friends for Life, Spotlight VIP, Repco Rewards, Priceline Pulse, Anaconda Club, Rebel Active) alongside the price everyone pays, in history too. The user lists the programs they're in (asked at the start of that phase; paid ones like Spotlight VIP marked as paid). For those stores "your price" is the member price: drops, targets, cheapest and the weekly summary use it, labelled "member price". Price-match hints keep using the public price (policies exclude member prices). |
+| Unit prices | Size from the page or title (kg, g, L, mL, packs, counts), or the store's own "$0.92/100g". Shown as "$1.35/100 g" on listings, the product card and find results; finds already flag other sizes, and now show which is cheaper per unit. No unit price when the size can't be read: never guessed from the image or description. |
+| JB policy and titles | Look again for JB Hi-Fi's price-match page (help centre, terms, sitemap, a page's footer from the browser if the server can't). If found, add it like the others; if not, say so. Fix the two bad titles at their source (generic title picking; Amazon's breadcrumb tail) with fixtures. |
+
+### Phases
+
+26. **Probe, JB policy and titles.** Location setting (private). For every supported store: can the server choose a store honestly (and how), and where are the delivery rules (fee, threshold, click-and-collect, postcode zones)? Report table; the user confirms which home stores to pick. JB Hi-Fi policy search, the two title fixes.
+27. **Home store per chain.** Store choice per chain (nearest suggested), the readers read store stock where the page has it, Repco stock, UI ("at Doncaster · online"), alerts unchanged except back-in-stock says where.
+28. **Delivery costs.** Delivery rules table (dated, linked), with-delivery prices on listings, cards and compare, hints with delivery where the policy counts it, README.
+29. **Member prices.** Ask which programs; member price field in readers and history (migration), "your price" in drops, targets, cheapest, summary; hints unchanged.
+30. **Unit prices.** Size parsing with fixtures from the pharmacy, pet and outdoor stores; unit prices on listings, cards and find results.
