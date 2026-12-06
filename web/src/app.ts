@@ -7,8 +7,8 @@ import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
-import { autoFindField, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
-import type { HomeStores, HomeStoreChain, AfterPolicy, AfterPurchasePolicies, SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
+import { autoFindField, deliveryLine, withDeliverySummary, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
+import type { DeliveryRule, HomeStores, HomeStoreChain, AfterPolicy, AfterPurchasePolicies, SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
 const app = document.getElementById('app')!;
@@ -129,6 +129,7 @@ function productCard(g: Group, its: Item[]) {
           h('button.link.edit-product', { 'aria-expanded': String(openGroupId === g.id), onclick: () => { openGroupId = openGroupId === g.id ? null : g.id; renderList(); } }, openGroupId === g.id ? 'Close' : 'Edit product'),
           findLink(g)),
         flagSummary(g),
+        withDeliverySummary(its, g.cheapestItemId),
         hintSummary(g),
       ),
       h('a.spark-link', { href: historyHref(g.id, cheapest.id), title: 'Price history', 'aria-label': `Price history for ${g.name}` }, sparkline(cheapest.spark ?? [], { days: SPARK_DAYS, width: 120, height: 34 })),
@@ -153,7 +154,7 @@ function listing(it: Item, g: Group, groupSize: number, isCheapest: boolean) {
       h('span.store', null, it.store),
       h('span.price', null, it.priceCents !== null ? money(it.priceCents, it.currency) : it.lastCheckedAt ? '–' : 'Checking…'),
       it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
-      stockBadge(it), targetBadge(it), browseBadge(it), flagBadge(it), sellerLine(it), homeStoreLine(it), purchaseLine(it),
+      stockBadge(it), targetBadge(it), browseBadge(it), flagBadge(it), sellerLine(it), homeStoreLine(it), deliveryLine(it), purchaseLine(it),
       isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
       it.paused ? h('span.badge.unknown', null, 'Paused') : null,
       it.stats?.note ? h('span.note', null, it.stats.note) : null,
@@ -721,8 +722,33 @@ async function renderPolicies() {
     h('h2', null, 'No hints from these'),
     h('p.muted', null, 'They’re still compared as the cheaper store: a hint can name them as the price to show.'),
     h('ul.policies', null, ...rest.map(card)),
+    data.delivery ? deliverySection(data.delivery.rules) : null,
     data.afterPurchase ? afterSection(data.afterPurchase) : null,
   );
+}
+
+/** Standard delivery per store: what the listings' "+$9.95 delivery" lines come from. */
+function deliverySection(rules: DeliveryRule[]) {
+  const rule = (r: DeliveryRule) => {
+    const over = r.freeOverCents !== undefined ? `free on orders ${r.orMore ? `of ${money(r.freeOverCents)} or more` : `over ${money(r.freeOverCents)}`}` : '';
+    const fee = r.feeCents != null ? money(r.feeCents) : null;
+    const base = r.kind === 'free' ? 'Free' : r.kind === 'included' ? 'Included in the price'
+      : r.kind === 'flat' ? fee! : r.kind === 'threshold' ? `${fee ?? 'Fee not published'}; ${over}` : r.kind === 'from' ? `From ${fee}`
+      : r.kind === 'checkout' ? 'Worked out at checkout' : 'Not found on its pages';
+    return `${base}${r.metro ? ' (metro)' : ''}`;
+  };
+  const order = ['free', 'included', 'threshold', 'flat', 'from', 'checkout', 'unknown'];
+  const row = (r: DeliveryRule) => h('tr', { dataset: { store: r.domain } },
+    h('th', { scope: 'row' }, r.store),
+    h('td', null, rule(r), r.note ? h('div.muted', null, r.note) : null, r.freeCollect ? h('div', null, 'Free click & collect') : null),
+    h('td', null, r.members?.length ? r.members.map((m) => `${m.program}: ${m.text}`).join('; ') : '–'),
+    h('td.muted', null, r.source ? h('a', { href: r.source, target: '_blank', rel: 'noopener noreferrer' }, 'Page') : 'Product pages', ` · read ${readDate(r.checked)}`));
+  return h('section.delivery-rules', null,
+    h('h2', { id: 'delivery' }, 'Delivery'),
+    h('p', null, 'Standard home delivery, from each store’s own delivery page. Listings show it for that item on its own: a bigger order can reach the free-delivery amount. Price-match hints add it where the store’s policy compares prices with delivery. Member offers are shown but not applied yet.'),
+    h('div.table-wrap', null, h('table.delivery-table', null,
+      h('thead', null, h('tr', null, h('th', null, 'Store'), h('th', null, 'Standard delivery'), h('th', null, 'Members'), h('th', null, 'Source'))),
+      h('tbody', null, ...[...rules].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.store.localeCompare(b.store)).map(row)))));
 }
 
 /** What each store offers once you've bought: shown with "I bought this" and in its alerts. */

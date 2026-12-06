@@ -22,6 +22,8 @@ export interface Item {
   seller?: string | null; shipsFrom?: string | null; availability?: string | null;
   /** Your home store for this chain (set on the dashboard) and its stock there at the last check (null: not read yet). */
   homeStore?: { name: string; stock: 'in_stock' | 'out_of_stock' | 'unknown' | null; note: string | null } | null;
+  /** Standard delivery for this item on its own, from the store's delivery page (null: store not in the table). */
+  delivery?: { feeCents: number | null; totalCents: number | null; text: string; kind: string; freeCollect: boolean } | null;
   /** "I bought this": the latest purchase and its returns window, from the store's own pages. */
   purchase?: Purchase | null;
   /** Sale-pattern stats, when requested with ?stats=1 (and on history series). */
@@ -75,7 +77,12 @@ export interface Policy {
   rules: { physicalStore?: boolean; noMarketplace?: boolean; noMembersOnly?: boolean; excludes?: string[] };
   excludedBrands?: string[]; ownMarketplaceExcluded?: string;
 }
-export interface Policies { checked: string; freshDays: number; policies: Policy[]; afterPurchase?: AfterPurchasePolicies }
+export interface DeliveryRule {
+  domain: string; store: string; kind: 'free' | 'included' | 'flat' | 'threshold' | 'from' | 'checkout' | 'unknown';
+  feeCents?: number | null; freeOverCents?: number; orMore?: boolean; metro?: boolean; freeCollect?: boolean;
+  members?: { program: string; text: string }[]; note?: string; source: string | null; checked: string;
+}
+export interface Policies { checked: string; freshDays: number; policies: Policy[]; afterPurchase?: AfterPurchasePolicies; delivery?: { checked: string; rules: DeliveryRule[] } }
 /** After you buy (aftersales.ts): change-of-mind returns and post-purchase price guarantees. */
 export interface AfterPolicy {
   domain: string; store: string; source: string; checked: string; pageDated?: string;

@@ -25,6 +25,7 @@ import type { Finder } from './finder.ts';
 import type { Watchdog } from './watchdog.ts';
 import type { Backups } from './backups.ts';
 import { getLocation, setLocation, stateOf } from './location.ts';
+import { DELIVERY, DELIVERY_CHECKED, deliveryFor, deliveryRule } from './delivery.ts';
 import { CHAINS, STORES, STORES_CHECKED, getChoices, homeStoreFor, setChoice, type Chain } from './homestores.ts';
 
 export const VERSION = '0.1.0';
@@ -163,7 +164,12 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   /** A listing as the API returns it, with its wrong-product warning (if any). */
   const withFlag = (r: ItemRow, flags: Map<number, { reason: string; with: number[] }>) => {
     const f = flags.get(r.id);
-    return { ...pubBase(r), identity: { flagged: !!f, reason: f?.reason ?? null, with: f?.with ?? [], ok: !!r.identity_ok && r.identity_ok === identitySig(r) }, homeStore: homeStoreOut(r) };
+    return { ...pubBase(r), identity: { flagged: !!f, reason: f?.reason ?? null, with: f?.with ?? [], ok: !!r.identity_ok && r.identity_ok === identitySig(r) }, homeStore: homeStoreOut(r), delivery: deliveryOut(r) };
+  };
+  /** Standard delivery for this listing on its own (delivery.ts); free click & collect where its pages say so. */
+  const deliveryOut = (r: ItemRow) => {
+    const q = deliveryFor(r.domain, r.price_cents);
+    return q && { ...q, freeCollect: !!deliveryRule(r.domain)?.freeCollect };
   };
   /** Your home store for this listing's chain, and its stock there at the last check (only if read for that store). */
   const homeStoreOut = (r: ItemRow) => {
@@ -231,6 +237,8 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   app.get('/api/price-match', async () => ({
     ...policiesOut(),
     /** After you buy: change-of-mind returns and post-purchase price guarantees, from each store's pages. */
+    /** Standard delivery, from each store's delivery page. */
+    delivery: { checked: DELIVERY_CHECKED, rules: DELIVERY },
     afterPurchase: { policies: AFTER_POLICIES, noLimitWatchDays: NO_LIMIT_WATCH_DAYS, notFoundWatchDays: NOT_FOUND_WATCH_DAYS },
   }));
 

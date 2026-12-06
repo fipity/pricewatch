@@ -102,7 +102,9 @@ describe('hints', () => {
     const ow = OW(41800), jb = SC(39900);
     const [h, ...rest] = hintsFor([ow, jb], NOW);
     expect(rest).toEqual([]);
-    expect(h).toMatchObject({ matcherItemId: ow.id, competitorItemId: jb.id, kind: 'beat', pct: 5, resultCents: 37905, identity: 'confirmed', caveats: [] });
+    // Officeworks counts their delivery; Scorptec's isn't known, so the hint says to add it.
+    expect(h).toMatchObject({ matcherItemId: ow.id, competitorItemId: jb.id, kind: 'beat', pct: 5, resultCents: 37905, identity: 'confirmed', competitorDeliveryCents: null,
+      caveats: ['Officeworks counts Scorptec’s delivery, which pricewatch doesn’t know: add it'] });
     expect(h!.text).toBe('Scorptec has it for $399: Officeworks beats that by 5%, about $379.05');
     expect(h!.competitorText).toBe('Officeworks beats this by 5%: show them $399 at Scorptec, about $379.05');
     expect(h!.policy.claim).toMatch(/1300 633 423/);
@@ -195,7 +197,7 @@ describe('hints', () => {
   test('Amazon’s buy box read: sold by Amazon AU has no caveat; a named marketplace seller is left out where excluded, named where not', () => {
     const byAmazon = row('Amazon AU', 'amazon.com.au', 39900, { marketplace: 0, seller: 'Amazon AU' });
     const [h] = hintsFor([OW(41800), byAmazon], NOW);
-    expect(h!.caveats).toEqual([]);
+    expect(h!.caveats).toEqual(['Officeworks counts Amazon AU’s delivery, which pricewatch doesn’t know: add it']); // no seller caveat
     const seller = row('Amazon AU', 'amazon.com.au', 39900, { marketplace: 1, seller: 'Prismtek' });
     expect(hintsFor([OW(41800), seller], NOW)).toEqual([]);
     const [b] = hintsFor([row('Bunnings', 'bunnings.com.au', 41800), seller], NOW);
@@ -203,7 +205,7 @@ describe('hints', () => {
   });
 
   test('Myer and Anaconda need a competitor with physical stores: not Amazon, Kogan, or stores we aren’t sure about', () => {
-    const myer = (p: number) => row('Myer', 'myer.com.au', p);
+    const myer = (p: number) => row('Myer', 'myer.com.au', p, { marketplace: 0 }); // sold by Myer itself
     expect(hintsFor([myer(41800), row('Amazon AU', 'amazon.com.au', 39900)], NOW)).toEqual([]);
     expect(hintsFor([myer(41800), row('Mwave', 'mwave.com.au', 39900)], NOW)).toEqual([]);
     expect(hintsFor([myer(41800), row('Costco', 'costco.com.au', 39900)], NOW)).toEqual([]); // membership pricing
@@ -232,10 +234,26 @@ describe('hints', () => {
     expect(h!.caveats).toContain('Harvey Norman’s price was seen 30 h ago, when you visited');
   });
 
+  test('delivery: counted where the policy says “their price including delivery”, from the delivery table', () => {
+    const myer = (p: number) => row('Myer', 'myer.com.au', p, { marketplace: 0 }); // sold by Myer itself
+    // Myer: $9.95 under $99. $40 + $9.95 = $49.95 is under Officeworks' $50: beaten by 5% of $49.95.
+    const [h] = hintsFor([OW(5000), myer(4000)], NOW);
+    expect(h).toMatchObject({ competitorDeliveryCents: 995, resultCents: 4745, caveats: [] });
+    expect(h!.text).toBe('Myer has it for $49.95 with delivery: Officeworks beats that by 5%, about $47.45');
+    expect(h!.competitorText).toBe('Officeworks beats this by 5%: show them $49.95 with delivery at Myer, about $47.45');
+    // $41 + $9.95 isn't cheaper than $50: no hint.
+    expect(hintsFor([OW(5000), myer(4100)], NOW)).toEqual([]);
+    // Over $99 Myer delivers free: the plain price.
+    expect(hintsFor([OW(41800), myer(39900)], NOW)[0]).toMatchObject({ competitorDeliveryCents: 0, text: 'Myer has it for $399: Officeworks beats that by 5%, about $379.05' });
+    // Petbarn compares the display price without delivery: nothing added, no caveat.
+    const [p] = hintsFor([row('Petbarn', 'petbarn.com.au', 5000), row('Pet Circle', 'petcircle.com.au', 4000)], NOW);
+    expect(p?.competitorDeliveryCents).toBeUndefined();
+  });
+
   test('an old policy reading is flagged', () => {
     const later = new Date('2027-08-01T00:00:00Z');
     const [h] = hintsFor([OW(41800, { last_ok_at: later.toISOString() }), SC(39900, { last_ok_at: later.toISOString() })], later);
-    expect(h!.caveats.at(-1)).toMatch(/The Officeworks policy was read \d+ months ago/);
+    expect(h!.caveats.some((c) => /^The Officeworks policy was read \d+ months ago/.test(c))).toBe(true);
   });
 
   test('alert line: as the cheaper listing first, else as the store that would match', () => {

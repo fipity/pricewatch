@@ -1,6 +1,7 @@
 import { formatCents } from '@pricewatch/shared';
 import { lastReadAt, type ItemRow } from './repo.ts';
 import { normGtin, normMpn, tokensNorm } from './match.ts';
+import { deliveryFor } from './delivery.ts';
 
 /**
  * Price-match hints: "Officeworks beats this by 5%: show them $149 at JB Hi-Fi".
@@ -337,6 +338,12 @@ export interface Hint {
   competitorItemId: number;
   competitorStore: string;
   competitorPriceCents: number;
+  /**
+   * The competitor's standard delivery for this item (delivery.ts), counted where
+   * the policy compares "their price including delivery": 0 free, null not known.
+   * Undefined where the policy doesn't count delivery.
+   */
+  competitorDeliveryCents?: number | null;
   kind: Exclude<PolicyKind, 'none' | 'unknown'>;
   pct: number | null;
   /** What you'd pay at the matcher: beat → competitor minus pct; match → the competitor's price; beat_unstated → under it. */
@@ -382,6 +389,9 @@ function resultPhrase(h: Pick<Hint, 'kind' | 'resultCents'>) {
  * - allowed by the policy's competitor rules and brand exclusions.
  * Best (lowest result) first.
  */
+/** The policy compares the competitor's price with delivery (its own words, recorded in conditions). */
+export const countsDelivery = (p: Policy) => !!p.conditions?.some((c) => /^Their price including delivery/i.test(c));
+
 export function hintsFor(items: ItemRow[], now = new Date()): Hint[] {
   const out: Hint[] = [];
   for (const m of items) {
@@ -397,6 +407,11 @@ export function hintsFor(items: ItemRow[], now = new Date()): Hint[] {
     for (const c of items) {
       if (c.id === m.id || bare(c.domain) === bare(m.domain) || c.paused) continue;
       if (c.stock !== 'in_stock' || c.price_cents === null || c.price_cents >= m.price_cents) continue;
+      // Where the policy counts delivery, the competitor's price is with its delivery (when known).
+      const withDelivery = countsDelivery(policy);
+      const fee = withDelivery ? deliveryFor(c.domain, c.price_cents)?.feeCents ?? null : undefined;
+      const theirs = c.price_cents + (fee ?? 0);
+      if (theirs >= m.price_cents) continue;
       const readAt = lastReadAt(c);
       if (!readAt || now.getTime() - Date.parse(readAt) > FRESH_DAYS * 86_400_000) continue;
       const id = identity(m, c);
@@ -420,19 +435,21 @@ export function hintsFor(items: ItemRow[], now = new Date()): Hint[] {
       if (c.browse_only) caveats.push(`${c.store}’s price was seen ${ageText(age)} ago, when you visited`);
       const policyAge = (now.getTime() - Date.parse(policy.checked)) / 86_400_000;
       if (policyAge > POLICY_STALE_DAYS) caveats.push(`The ${policy.store} policy was read ${Math.round(policyAge / 30)} months ago and may have changed`);
+      if (withDelivery && fee === null) caveats.push(`${policy.store} counts ${c.store}’s delivery, which pricewatch doesn’t know: add it`);
 
       const kind = policy.kind as Hint['kind'];
       const pct = kind === 'beat' ? policy.pct! : null;
-      const resultCents = pct !== null ? Math.round(c.price_cents * (1 - pct / 100)) : c.price_cents;
+      const resultCents = pct !== null ? Math.round(theirs * (1 - pct / 100)) : theirs;
+      const shown = fee ? `${money(theirs)} with delivery` : money(c.price_cents);
       const h: Hint = {
         matcherItemId: m.id, matcherStore: m.store, matcherPriceCents: m.price_cents,
-        competitorItemId: c.id, competitorStore: c.store, competitorPriceCents: c.price_cents,
+        competitorItemId: c.id, competitorStore: c.store, competitorPriceCents: c.price_cents, ...(withDelivery && { competitorDeliveryCents: fee }),
         kind, pct, resultCents, identity: id, caveats, competitorReadAt: readAt, competitorBrowseOnly: !!c.browse_only,
         policy: { store: policy.store, source: policy.source, checked: policy.checked, claim: policy.claim ?? null, conditions: policy.conditions ?? [] },
         text: '', competitorText: '',
       };
-      h.text = `${c.store} has it for ${money(c.price_cents)}: ${policy.store} ${offerPhrase(kind, pct, 'that')}${kind === 'match' || kind === 'may_match' ? '' : `, ${resultPhrase(h)}`}`;
-      h.competitorText = `${policy.store} ${offerPhrase(kind, pct, 'this')}: show them ${money(c.price_cents)} at ${c.store}${kind === 'match' || kind === 'may_match' ? '' : `, ${resultPhrase(h)}`}`;
+      h.text = `${c.store} has it for ${shown}: ${policy.store} ${offerPhrase(kind, pct, 'that')}${kind === 'match' || kind === 'may_match' ? '' : `, ${resultPhrase(h)}`}`;
+      h.competitorText = `${policy.store} ${offerPhrase(kind, pct, 'this')}: show them ${shown} at ${c.store}${kind === 'match' || kind === 'may_match' ? '' : `, ${resultPhrase(h)}`}`;
       if (!best || h.resultCents < best.resultCents) best = h;
     }
     if (best) out.push(best);

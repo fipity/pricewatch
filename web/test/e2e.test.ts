@@ -234,7 +234,7 @@ describe('web dashboard', () => {
     expect(await page.locator('li.product').count()).toBe(2);
     const gts = page.locator('li.product', { hasText: 'Google TV Streamer' });
     expect(await gts.locator('.product-head .meta').textContent()).toBe('from $159 at JB Hi-Fi· 2 storesEdit productFind at other stores');
-    expect(await gts.locator('li.listing').first().textContent()).toMatch(/^JB Hi-Fi\$159In stockAt target \$160CheapestLowest since tracking began \(40 days\)/);
+    expect(await gts.locator('li.listing').first().textContent()).toMatch(/^JB Hi-Fi\$159In stockAt target \$160Delivery worked out at checkoutCheapestLowest since tracking began \(40 days\)/);
     await gts.locator('li.listing').first().locator('.listing-row').click();
     expect(await page.textContent('li.listing.open .stats')).toBe('Lowest since tracking began (40 days). Low (30 d) $159 · typical $189 · this price 2 days');
     await page.screenshot({ path: `${SHOTS}/web-desktop.png`, fullPage: true });
@@ -710,5 +710,29 @@ describe('I bought this', () => {
     noErrors(page);
     await ctx.close();
     repo.deleteItem(it.id);
+  });
+
+  test('phone: delivery on each listing, “with delivery” on the product when it changes the answer, and the delivery table', async () => {
+    const a = repo.createItem({ url: 'https://www.myer.com.au/p/demo-kettle', store: 'Myer', domain: 'myer.com.au', title: 'Demo Kettle' });
+    const b = repo.createItem({ url: 'https://www.davidjones.com/product/demo-kettle-1', store: 'David Jones', domain: 'davidjones.com', title: 'Demo Kettle', groupId: a.group_id });
+    recordCheck(repo, cfg, a.id, ok(9500), 'schedule', new Date(), new Date());
+    recordCheck(repo, cfg, b.id, ok(10100), 'schedule', new Date(), new Date());
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    const card = page.locator(`li.product[data-group="${a.group_id}"]`);
+    await card.waitFor();
+    expect(await card.locator(`li.listing[data-item="${a.id}"] .delivery`).textContent()).toBe('+$9.95 delivery (free on orders of $99 or more) · free click & collect');
+    expect(await card.locator(`li.listing[data-item="${b.id}"] .delivery`).textContent()).toBe('Free delivery (free on orders over $100)');
+    expect(await card.locator('.with-delivery').textContent()).toBe('With delivery: $101 at David Jones');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await card.screenshot({ path: `${SHOTS}/web-delivery-card.png` });
+    await page.goto(`${base}/#/price-match`);
+    await page.waitForSelector('table.delivery-table');
+    expect(await page.textContent('table.delivery-table tr[data-store="myer.com.au"] td')).toBe('$9.95; free on orders of $99 or moreFree click & collect');
+    expect(await page.textContent('table.delivery-table tr[data-store="costco.com.au"] td')).toMatch(/^Included in the price/);
+    noErrors(page);
+    await ctx.close();
+    repo.deleteItem(a.id); repo.deleteItem(b.id);
   });
 });

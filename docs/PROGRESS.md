@@ -1287,3 +1287,43 @@ by state), saved on change. Listings (dashboard and popup): "At Sydney City:
 in stock · Low stock". Extension 0.12.0.
 
 **Tests.** 414 shared, 261 server, 17 extension, 17 web.
+
+## Phase 28: delivery costs (done 2026-12-06 Sydney time)
+
+**Research.** Each store's delivery page read from the server (and its FAQ
+answers opened where hidden): `server/src/delivery.ts`, 32 entries, read
+2026-12-06, in our words with the page linked. Kinds: free (Appliances
+Online), included (Costco: "Price includes delivery" on product pages), flat
+(Ted's $9.95, Priceline $9.95), threshold with a fee (Officeworks $7.95 metro
+under $65, Myer $9.95 under $99, David Jones $9.95 to $100, Target $8 under
+$60 for now, Macpac $12 under $100, Camera House $9.95 under $99, Petbarn
+$6.95 under $49 metro), threshold with the fee below it not published (Sydney
+Tools $99, Supercheap $130, BCF, Anaconda and Spotlight $120, Rebel $150 from
+its product pages), from (IKEA from $9.99), checkout (JB Hi-Fi, Chemist
+Warehouse, Centre Com, Bunnings), unknown (Umart, MSY, PLE, Scorptec, Mwave,
+Amazon, The Good Guys, Kathmandu, Autobarn, Repco). "Over" and "or more" are
+kept apart. Member offers (OnePass, Pulse Rewards, ClubTED, IKEA Family,
+Out There Rewards, David Jones card) are recorded, not applied (phase 29).
+No store publishes a postcode-zone table, so the saved location isn't used;
+metro-only rules say "(metro)". Free click & collect where the pages say so.
+
+**Applied.** At API output time, per listing on its own (`item.delivery`:
+fee, total, text); no migration, nothing in history. The Cheapest badge,
+alerts, the weekly summary and history keep the item price. Dashboard and
+popup listings show the line; the product card shows "With delivery: $X at
+<store>" only when delivery changes the store or the total; the policies
+page has a Delivery table.
+
+**Hints.** Where a policy's recorded conditions say "Their price including
+delivery" (Officeworks, Bunnings, Anaconda, Supercheap, BCF, Rebel,
+Appliances Online, Macpac, Autobarn, Spotlight), the competitor's price is
+with its delivery: no hint when that isn't cheaper, the text says "$49.95
+with delivery", and an unknown fee gives a caveat ("… counts Scorptec's
+delivery, which pricewatch doesn't know: add it"). Petbarn (without
+delivery), Sydney Tools (only interstate) and the rest are unchanged.
+
+**Not done.** Per-item fees on product pages (Repco's delivery tab, Amazon's
+per-item delivery line, which depends on the address Amazon guesses from
+the server's IP). Extension 0.13.0.
+
+**Tests.** 414 shared, 265 server, 17 extension, 18 web.

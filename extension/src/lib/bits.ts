@@ -22,6 +22,30 @@ export const sellerLine = (it: Item) => (it.seller
   ? h('span.seller', { title: it.marketplace ? 'A marketplace seller: store price-match policies often leave these out' : '' }, `Sold by ${it.seller}${it.shipsFrom ? ` · ships from ${it.shipsFrom}` : ''}`)
   : it.availability?.startsWith('No featured offer') ? h('span.seller', null, 'No featured offer: only other sellers’ offers (see all buying options)') : null);
 
+/** Standard delivery for this item alone: "+$9.95 delivery (free on orders over $99) · free click & collect". */
+export const deliveryLine = (it: Item) => {
+  const d = it.delivery;
+  if (!d || it.browseOnly && it.priceCents === null) return null;
+  return h(`span.delivery${d.feeCents === null ? '.unknown' : ''}`, { title: 'Standard delivery for this item on its own, from the store’s delivery page (Price-match & returns policies).' },
+    [d.text, d.freeCollect ? 'free click & collect' : null].filter(Boolean).join(' · '));
+};
+
+/**
+ * The cheapest delivered price among a product's listings, when delivery changes
+ * the answer: another store, or a higher total than the cheapest price.
+ */
+export function withDeliverySummary(its: Item[], cheapestId: number | null | undefined): HTMLElement | null {
+  const priced = its.filter((i) => i.priceCents !== null && i.stock !== 'out_of_stock' && !i.identity?.flagged);
+  const known = priced.filter((i) => i.delivery?.totalCents != null);
+  if (!known.length || priced.length < 2) return null;
+  const best = known.reduce((a, b) => (b.delivery!.totalCents! < a.delivery!.totalCents! ? b : a));
+  const cheapest = its.find((i) => i.id === cheapestId);
+  if (best.id === cheapest?.id && best.delivery!.feeCents === 0) return null;
+  const unknown = priced.length - known.length;
+  return h('div.with-delivery', null, 'With delivery: ', h('strong', null, money(best.delivery!.totalCents!, best.currency)), ` at ${best.store}`,
+    unknown ? h('span.muted', null, ` · not known at ${unknown} other store${unknown === 1 ? '' : 's'}`) : null);
+}
+
 /** Stock at your home store: "At Sydney City: in stock · Low stock". */
 export const homeStoreLine = (it: Item) => {
   const hs = it.homeStore;

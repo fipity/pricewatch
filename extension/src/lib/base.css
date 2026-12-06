@@ -98,6 +98,8 @@ s.was { color: var(--text-secondary); }
 .seller { font-size: 12px; color: var(--text-secondary); }
 .home-store { font-size: 12px; color: var(--text-secondary); }
 .home-store.in_stock { color: var(--good); }
+.delivery { font-size: 12px; color: var(--text-secondary); }
+.with-delivery { font-size: 13px; margin-top: 2px; }
 
 /* sale seasons */
 .season { font-size: 12px; color: var(--accent); }
