@@ -179,3 +179,14 @@ li.found + li.found { border-top: 1px solid var(--border); }
 .week-part li { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; }
 .week-part h2 { font-size: 16px; margin: 16px 0 6px; }
 .week-part .note { color: var(--good); }
+
+/* After you buy (policies page) */
+.table-wrap { overflow-x: auto; }
+.after-table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.after-table th, .after-table td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border, #d8dee6); }
+.after-table thead th { font-size: 12px; color: var(--text-secondary); font-weight: 600; }
+@media (max-width: 600px) {
+  .after-table thead { display: none; }
+  .after-table tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border, #d8dee6); }
+  .after-table th, .after-table td { display: block; border: 0; padding: 2px 0; }
+}

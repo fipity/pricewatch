@@ -297,6 +297,27 @@ describe('wrong-product warnings in the popup', () => {
   });
 });
 
+describe('I bought this in the popup', () => {
+  test('mark it bought at a price you type; the listing line and the store’s returns window show', async () => {
+    const ok = (priceCents: number): CheckOutcome => ({ status: 'ok', durationMs: 1, result: { ok: true, extractor: 'x', store: 'x', version: '1', sources: {}, product: { priceCents, stock: 'in_stock' } } });
+    const a = repo.createItem({ url: 'https://www.jbhifi.com.au/products/bought-pop', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Bought Pop Speaker' });
+    recordCheck(repo, cfg, a.id, ok(29900), 'schedule', new Date(), new Date());
+    const popup = await popupFor('https://news.example.com/2026/budget');
+    await popup.locator(`[data-item="${a.id}"]`).first().click();
+    await popup.click('.details .purchase button:has-text("I bought this")');
+    await popup.fill('.details .buy-form input[type=number]', '319');
+    await popup.click('.details .buy-form button[type=submit]');
+    await popup.waitForSelector('.details .purchase strong');
+    expect(await popup.textContent('.details .purchase strong')).toMatch(/^Bought for \$319 on \d+ \w{3}$/);
+    expect(await popup.textContent('.details .bought-down')).toBe(' · $20 cheaper now');
+    expect(await popup.textContent('.details .purchase')).toContain('JB Hi-Fi takes change-of-mind returns for 30 days');
+    expect(await popup.textContent(`[data-item="${a.id}"] .bought`)).toMatch(/^Bought for \$319 on \d+ \w{3} · returns until \d+ \w{3}$/);
+    await popup.screenshot({ path: `${SHOTS}/popup-bought.png` });
+    repo.deleteItem(a.id);
+    await popup.close();
+  });
+});
+
 describe('automatic re-search in the popup', () => {
   test('a product’s details have the switch, and it saves', async () => {
     const a = repo.createItem({ url: 'https://www.jbhifi.com.au/products/auto-pop', store: 'JB Hi-Fi', domain: 'jbhifi.com.au', title: 'Auto Pop' });

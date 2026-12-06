@@ -7,8 +7,8 @@ import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
-import { autoFindField, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
-import type { SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
+import { autoFindField, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
+import type { AfterPolicy, AfterPurchasePolicies, SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
 const app = document.getElementById('app')!;
@@ -40,7 +40,7 @@ function shell(...content: (Node | null)[]) {
       h('button.link.signout', { onclick: () => { clearKey(); void start(); } }, 'Sign out'),
     ),
     ...[healthBanner(), ...content].filter((c): c is Node => c !== null),
-    h('footer.foot', null, version ? `pricewatch ${version} · ` : '', h('a', { href: '#/price-match' }, 'Price-match policies')),
+    h('footer.foot', null, version ? `pricewatch ${version} · ` : '', h('a', { href: '#/price-match' }, 'Price-match & returns policies')),
   );
 }
 
@@ -152,7 +152,7 @@ function listing(it: Item, g: Group, groupSize: number, isCheapest: boolean) {
       h('span.store', null, it.store),
       h('span.price', null, it.priceCents !== null ? money(it.priceCents, it.currency) : it.lastCheckedAt ? '–' : 'Checking…'),
       it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
-      stockBadge(it), targetBadge(it), browseBadge(it), flagBadge(it), sellerLine(it),
+      stockBadge(it), targetBadge(it), browseBadge(it), flagBadge(it), sellerLine(it), purchaseLine(it),
       isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
       it.paused ? h('span.badge.unknown', null, 'Paused') : null,
       it.stats?.note ? h('span.note', null, it.stats.note) : null,
@@ -206,8 +206,14 @@ function details(it: Item, g: Group, groupSize: number) {
     separate: async () => { try { await api.splitItem(it.id); openItemId = it.id; await load(); renderList(); scrollToOpen(); } catch (e) { fail(e); } },
     same: async () => { try { await api.setIdentityOk(it.id, true); await load(); renderList(); scrollToOpen(); } catch (e) { fail(e); } },
   });
+  const bought = purchaseBlock(it, {
+    buy: async (b) => { await api.addPurchase(it.id, b); await load(); renderList(); scrollToOpen(); },
+    remove: async (id) => { try { await api.deletePurchase(id); await load(); renderList(); scrollToOpen(); } catch (e) { fail(e); } },
+    pause: async () => { await save({ paused: true }, true); },
+  });
   return h('div.details', null,
     flag,
+    bought,
     h('div.settings', null,
       h('label', null, anyDrop, 'Alert on any price drop'), h('span'),
       h('label', null, 'Big-drop alert (high priority) at'), h('label', null, threshold, '%'),
@@ -652,13 +658,38 @@ async function renderPolicies() {
   shell(
     h('h1', null, 'Price-match policies'),
     h('p', null, `When a product you track at one of these stores is cheaper at another, in stock and read in the last ${data.freshDays} days, pricewatch shows a hint: on the store’s listing, on the product, and in drop and target alerts. Each policy below was read from the store’s own page on the date shown.`),
-    notice('warn', h('strong', null, 'Hints, not promises. '), 'Stores change these policies and decide each claim on the day: they check the model number, stock, delivery cost and their exclusions. pricewatch can’t see clearance, bundles or who the marketplace seller is.'),
+    notice('warn', h('strong', null, 'Hints, not promises. '), 'Stores change these policies and decide each claim on the day: they check the model number, stock, delivery cost and their exclusions. pricewatch can’t see clearance or bundles, and knows the seller only where the page says (Amazon, Myer Marketplace).'),
     h('h2', null, 'Stores that match or beat'),
     h('ul.policies', null, ...offering.map(card)),
     h('h2', null, 'No hints from these'),
     h('p.muted', null, 'They’re still compared as the cheaper store: a hint can name them as the price to show.'),
     h('ul.policies', null, ...rest.map(card)),
+    data.afterPurchase ? afterSection(data.afterPurchase) : null,
   );
+}
+
+/** What each store offers once you've bought: shown with "I bought this" and in its alerts. */
+function afterSection(a: AfterPurchasePolicies) {
+  const fmt = (md: string) => { const [m, d] = md.slice(-5).split('-').map(Number); return new Date(2000, m! - 1, d!).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }); };
+  const cmText = (p: AfterPolicy) => {
+    const c = p.changeOfMind;
+    const base = c.kind === 'days' ? `${c.days} days${c.fromDelivery ? ' from delivery' : ''}` : c.kind === 'no_limit' ? 'No time limit stated' : c.kind === 'none' ? 'No change-of-mind returns' : 'Not found on its pages';
+    const ext = (c.extensions ?? []).map((x) => `${x.yearly ? 'every year, ' : ''}bought ${fmt(x.from)}–${fmt(x.to)}${x.yearly ? '' : ` ${x.to.slice(0, 4)}`}: ${x.days ? `${x.days} days` : `until ${fmt(x.until!)}`}`);
+    return [base, ...ext, ...(c.brandDays ?? []).map((b) => `${b.brand}: ${b.days} days`), c.note].filter(Boolean).join('; ');
+  };
+  const row = (p: AfterPolicy) => h('tr', { dataset: { store: p.domain } },
+    h('th', { scope: 'row' }, p.store),
+    h('td', null, cmText(p), p.changeOfMind.conditions.length ? h('div.muted', null, p.changeOfMind.conditions.join('; ')) : null,
+      p.changeOfMind.refundsLesser ? h('div', null, 'Refunds the lesser of the price paid and today’s price: a return can’t recover a drop.') : null,
+      p.changeOfMind.marketplaceToSeller ? h('div.muted', null, 'Marketplace sellers’ items: the seller’s own policy.') : null),
+    h('td', null, p.priceGuarantee ? `${p.priceGuarantee.text}, within ${p.priceGuarantee.days} days (${p.priceGuarantee.requires})` : '–'),
+    h('td.muted', null, h('a', { href: p.source, target: '_blank', rel: 'noopener noreferrer' }, 'Page'), ` · read ${readDate(p.checked)}${p.pageDated ? ` · dated ${p.pageDated}` : ''}`));
+  return h('section.after', null,
+    h('h2', { id: 'after' }, 'After you buy'),
+    h('p', null, `Mark a listing “I bought this” and pricewatch alerts you when its price drops below what you paid while the store would still take it back, saying what the store offers. With no time limit stated it watches for ${a.noLimitWatchDays} days; where the policy wasn’t found (or a marketplace seller’s own applies), ${a.notFoundWatchDays} days. A drop elsewhere is mentioned only where the store covers that after you buy.`),
+    h('div.table-wrap', null, h('table.after-table', null,
+      h('thead', null, h('tr', null, h('th', null, 'Store'), h('th', null, 'Change-of-mind returns'), h('th', null, 'Price drop after you buy'), h('th', null, 'Source'))),
+      h('tbody', null, ...a.policies.map(row)))));
 }
 
 // ---------- the week ----------
@@ -690,6 +721,7 @@ async function renderSummary(days: number) {
     section('back', 'Back in stock', s.backInStock, (e) => [show(e), ` at ${e.store}: ${money(e.priceCents)}`]),
     section('finds', 'Found at other stores', s.finds, (f) => [h('a', { href: `#/find/${f.findId}` }, f.name), `: ${f.stores} store${f.stores === 1 ? '' : 's'} not tracked yet${f.cheapestCents !== null ? `, from ${money(f.cheapestCents)} at ${f.cheapestStore}` : ''}${f.auto ? ' (automatic search)' : ''}`]),
     section('soon', 'Sales coming up', s.soon ?? [], (e) => [show(e), ` at ${e.store}: ${e.season} · `, h('strong', null, e.startsIn! <= 0 ? 'on now' : `from ${new Date(`${e.startsOn}T00:00:00Z`).toLocaleDateString('en-AU', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })}`)]),
+    section('bought', 'Since you bought', s.bought ?? [], (e) => [show(e), ` at ${e.store}: `, e.priceCents !== null ? h('strong', null, money(e.priceCents)) : '', e.priceCents !== null ? ' now, ' : '', `paid ${money(e.paidCents!)} on ${new Date(`${e.boughtOn}T00:00:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })} · ${e.returns}${e.endsSoon ? ' (ends this week)' : ''}`]),
     section('check', 'Check these: maybe a different item', s.check ?? [], (e) => [show(e), ` at ${e.store}: ${e.reason}`]),
     section('failing', 'Not checking', s.failing, (e) => [show(e), ` at ${e.store}: ${e.error ?? 'failing'} · ${e.lastOkAt ? `last worked ${ago(e.lastOkAt)}` : 'never worked'}`]),
     s.health.ok ? h('p.muted', null, ...s.health.lines) : null,
@@ -700,7 +732,7 @@ async function renderAlerts() {
   shell(h('p.muted', null, 'Loading…'));
   try {
     const alerts = await api.alerts(100);
-    const ICON: Record<string, string> = { drop: '📉', big_drop: '💸', target: '🎯', back_in_stock: '📦', broken: '⚠️', found: '🔍', unwell: '🚨', recovered: '✅', backup_failed: '💾', summary: '🗓️', test: '🔔' };
+    const ICON: Record<string, string> = { drop: '📉', big_drop: '💸', target: '🎯', back_in_stock: '📦', bought_drop: '💰', broken: '⚠️', found: '🔍', unwell: '🚨', recovered: '✅', backup_failed: '💾', summary: '🗓️', test: '🔔' };
     status = await api.status().catch(() => status);
     shell(serverPanel(), h('section.alerts', null,
       h('div.toolbar', null, h('h1', null, 'Recent alerts'), h('span.spacer'),

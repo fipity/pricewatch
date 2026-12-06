@@ -1,3 +1,4 @@
+import { windowFor } from '../src/aftersales.ts';
 import { describe, expect, test } from 'vitest';
 import { Alerter, decideAlerts, type Alert } from '../src/alerts.ts';
 import { recordCheck } from '../src/record.ts';
@@ -281,4 +282,52 @@ test('decideAlerts is pure: no alerts for failed checks other than broken', () =
   const { id } = repo.createItem(newItem());
   const ev = recordCheck(repo, cfg, id, fail('timeout'), 'schedule', new Date(), new Date())!;
   expect(decideAlerts(ev, cfg).alerts).toEqual([]);
+});
+
+describe('down since you bought it', () => {
+  // tracked() checks at 2026-12-01 01:00Z, 02:00Z… (Sydney: 1 Dec, noon onwards).
+  const buy = (t: ReturnType<typeof tracked>, cents: number, on = '2026-12-01') =>
+    t.repo.addPurchase(t.id, cents, on, JSON.stringify(windowFor(t.repo.item(t.id)!, on)));
+
+  test('JB Hi-Fi: one high-priority alert that takes over the drop alert; again only at a new low', async () => {
+    const t = tracked();
+    await t.price(41800);
+    const p = buy(t, 41800);
+    const r = await t.price(37900);
+    expect(kinds(r)).toEqual(['bought_drop/high']);
+    expect(r[0]).toMatchObject({ title: 'Down $39 since you bought it: Google TV Streamer 4K', tags: ['moneybag'] });
+    expect(r[0]!.message).toBe('$379 at JB Hi-Fi now; you paid $418 on 1 Dec (down $39).\nJB Hi-Fi takes change-of-mind returns for 30 days (until 31 Dec): Unused and unopened, packaging in good condition; Proof of purchase.');
+    expect(t.repo.purchase(p.id)!.alerted_cents).toBe(37900);
+    await t.price(40000);
+    expect(kinds(await t.price(38500))).toEqual(['drop/default']); // under what was paid, not under the last alert: just the ordinary drop
+    expect(kinds(await t.price(36900))).toEqual(['bought_drop/high']);
+  });
+
+  test('not while out of stock; "Back in stock" rides along when it returns cheaper', async () => {
+    const t = tracked();
+    await t.price(41800);
+    buy(t, 41800);
+    expect(kinds(await t.price(null, 'out_of_stock'))).toEqual([]);
+    const r = await t.price(37900);
+    expect(kinds(r)).toEqual(['bought_drop/high']);
+    expect(r[0]!.message.split('\n').at(-1)).toBe('Back in stock.');
+  });
+
+  test('a store with no change-of-mind returns: only the ordinary drop alert; Scorptec: default priority, says why', async () => {
+    const cc = tracked({ url: 'https://www.centrecom.com.au/thing', store: 'Centre Com', domain: 'centrecom.com.au' });
+    await cc.price(41800); buy(cc, 41800);
+    expect(kinds(await cc.price(30000))).toEqual(['big_drop/high']);
+    const sc = tracked({ url: 'https://www.scorptec.com.au/product/thing', store: 'Scorptec', domain: 'scorptec.com.au' });
+    await sc.price(41800); buy(sc, 41800);
+    const r = await sc.price(37900);
+    expect(kinds(r)).toEqual(['bought_drop/default']);
+    expect(r[0]!.message).toContain('Scorptec refunds the lesser of what you paid and today’s price');
+  });
+
+  test('after the watch ends (bought 40 days earlier at JB): no purchase alert', async () => {
+    const t = tracked();
+    await t.price(41800);
+    buy(t, 41800, '2026-10-20');
+    expect(kinds(await t.price(37900))).not.toContain('bought_drop/high');
+  });
 });

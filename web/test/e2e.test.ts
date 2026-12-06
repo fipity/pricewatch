@@ -606,3 +606,52 @@ describe('Amazon buy box', () => {
     repo.deleteItem(a.id); repo.deleteItem(b.id);
   });
 });
+
+describe('I bought this', () => {
+  test('phone: mark it bought (current price, today), see the returns window, a drop shows; Week and policies; remove it', async () => {
+    const it = repo.createItem({ url: 'https://www.officeworks.com.au/shop/officeworks/p/bought-demo', store: 'Officeworks', domain: 'officeworks.com.au', title: 'Bought Demo Shredder' });
+    recordCheck(repo, cfg, it.id, ok(41800), 'schedule', new Date(), new Date());
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    const row = page.locator(`li.listing[data-item="${it.id}"]`);
+    await row.locator('.listing-row').click();
+    await page.click('li.listing.open .purchase button:has-text("I bought this")');
+    expect(await page.inputValue('li.listing.open .buy-form input[type=number]')).toBe('418');
+    await page.click('li.listing.open .buy-form button[type=submit]');
+    await page.waitForSelector('li.listing.open .purchase strong');
+    expect(await page.textContent('li.listing.open .purchase strong')).toMatch(/^Bought for \$418 on \d+ \w{3}$/);
+    expect(await page.textContent('li.listing.open .purchase')).toContain('Officeworks takes change-of-mind returns for 30 days (until');
+    expect(await row.locator('.bought').textContent()).toMatch(/^Bought for \$418 on \d+ \w{3} · returns until \d+ \w{3}$/);
+
+    // The price drops: the server alerts (one "down since you bought it") and the listing says so.
+    recordCheck(repo, cfg, it.id, ok(37900), 'schedule', new Date(), new Date());
+    await page.reload();
+    await page.waitForSelector('header.top');
+    await page.locator(`li.listing[data-item="${it.id}"] .listing-row`).click();
+    expect(await page.textContent('li.listing.open .bought-down')).toBe(' · $39 cheaper now');
+    await page.screenshot({ path: `${SHOTS}/web-bought.png`, fullPage: true });
+
+    await page.click('nav.tabs a:has-text("Week")');
+    await page.waitForSelector('section.week-part[data-part="bought"]');
+    expect(await page.textContent('section.week-part[data-part="bought"] li')).toMatch(/^Bought Demo Shredder at Officeworks: \$379 now, paid \$418 on \d+ \w{3} · returns until \d+ \w{3}$/);
+
+    await page.goto(`${base}/#/price-match`);
+    await page.waitForSelector('table.after-table');
+    expect(await page.textContent('table.after-table tr[data-store="target.com.au"] td')).toMatch(/^60 days; OnePass members: 365 days/);
+    expect(await page.textContent('table.after-table tr[data-store="thegoodguys.com.au"] td:nth-of-type(2)')).toBe('120% of the difference as store credit when the price drops there or at an approved competitor, within 30 days (Gold Service Extras bought in the same transaction)');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: `${SHOTS}/web-after-policies.png`, fullPage: true });
+
+    await page.goto(`${base}/#/`);
+    await page.waitForSelector(`li.listing[data-item="${it.id}"]`);
+    // The dashboard remembers the open listing: open it only if it isn't.
+    if (!(await page.locator(`li.listing.open[data-item="${it.id}"]`).count())) await page.locator(`li.listing[data-item="${it.id}"] .listing-row`).click();
+    await page.click('li.listing.open .purchase button:has-text("Remove purchase")');
+    await page.waitForSelector('li.listing.open .purchase button:has-text("I bought this")');
+    expect(repo.latestPurchase(it.id)).toBeUndefined();
+    noErrors(page);
+    await ctx.close();
+    repo.deleteItem(it.id);
+  });
+});

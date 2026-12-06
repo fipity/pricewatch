@@ -184,6 +184,20 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE items ADD COLUMN seller TEXT;
    ALTER TABLE items ADD COLUMN ships_from TEXT;
    ALTER TABLE items ADD COLUMN availability TEXT;`,
+  // 10: "I bought this": the price paid, the day (in TIMEZONE), and the returns
+  // window worked out then (JSON, aftersales.ts PurchaseWindow), so a later
+  // policy change doesn't rewrite it. alerted_cents: the lowest price already
+  // alerted as "down since you bought it".
+  `CREATE TABLE purchases (
+     id            INTEGER PRIMARY KEY,
+     item_id       INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+     price_cents   INTEGER NOT NULL,
+     bought_on     TEXT NOT NULL,
+     window        TEXT NOT NULL,
+     alerted_cents INTEGER,
+     created_at    TEXT NOT NULL
+   );
+   CREATE INDEX purchases_item ON purchases(item_id, bought_on);`,
 ];
 
 export function openDb(path: string): DB {

@@ -4,13 +4,15 @@ import type { Config } from './config.ts';
 import { lastReadAt, type ItemRow, type Repo } from './repo.ts';
 import type { CheckEvent } from './record.ts';
 import { priceStats } from './stats.ts';
-import { alertHint, hintsFor } from './pricematch.ts';
+import { alertHint, FRESH_DAYS, hintsFor } from './pricematch.ts';
 import { unflagged } from './identity.ts';
+import { canRecover, purchaseDropLines, type PurchaseWindow } from './aftersales.ts';
+import { localDate, partsIn } from './backups.ts';
 
 /** Amazon's "No featured offer: see all buying options". */
 export const noOffer = (availability: string | null | undefined) => !!availability?.startsWith('No featured offer');
 
-export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'broken' | 'found' | 'unwell' | 'recovered' | 'backup_failed' | 'summary' | 'test';
+export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'bought_drop' | 'broken' | 'found' | 'unwell' | 'recovered' | 'backup_failed' | 'summary' | 'test';
 
 export interface Alert {
   kind: AlertKind;
@@ -26,6 +28,8 @@ export interface Alert {
 
 const PRIORITY_NUM = { default: 3, high: 4 } as const;
 const PRICE_KINDS: AlertKind[] = ['drop', 'big_drop', 'target'];
+/** What a "down since you bought it" alert says for them. */
+const TAKEN_OVER: AlertKind[] = ['drop', 'big_drop', 'target', 'back_in_stock'];
 /** Readings while browsing don't repeat an alert from this long ago or less. */
 export const REPEAT_WINDOW_MS = 7 * 86_400_000;
 const money = (c: number) => formatCents(c);
@@ -187,6 +191,9 @@ export class Alerter {
       const hint = alertHint(ev.item.id, hintsFor(unflagged(this.repo.itemsInGroup(ev.item.group_id)), new Date(lastReadAt(ev.item) ?? Date.now())));
       if (hint) alerts = alerts.map((a) => (PRICE_KINDS.includes(a.kind) ? { ...a, message: `${a.message}\n${hint}` } : a));
     }
+    // Down since you bought it: one alert that carries this check's other news.
+    const bought = this.purchaseAlert(ev, alerts);
+    if (bought) alerts = [...alerts.filter((a) => !TAKEN_OVER.includes(a.kind)), bought.alert];
     // Held, not sent: broken_alerted stays 0, so the listing's next failed check
     // alerts if it's still failing once pricewatch is well again.
     if (alerts.some((a) => a.kind === 'broken') && await this.holdBroken().catch(() => false)) {
@@ -204,11 +211,49 @@ export class Alerter {
     }
     const fresh = tx(this.repo.db, () => {
       this.repo.db.prepare('UPDATE items SET alert_ref_cents = ?, target_alerted = ? WHERE id = ?').run(refCents, targetAlerted, ev.item.id);
+      if (bought) this.repo.setPurchaseAlerted(bought.purchaseId, bought.cents);
       if (alerts.some((a) => a.kind === 'broken')) this.repo.db.prepare('UPDATE items SET broken_alerted = 1 WHERE id = ?').run(ev.item.id);
       return alerts.filter((a) => this.insert(a));
     });
     for (const a of fresh) await this.deliver(a);
     return fresh;
+  }
+
+  /**
+   * "Down $39 since you bought it": the listing's latest purchase, a price
+   * under what was paid and under the last one alerted, in stock (you'd buy
+   * it again), while its window is watched. Not for a store that takes no
+   * change-of-mind returns (the ordinary drop alert still goes). High priority
+   * only when a return (or a price guarantee) could get the drop back.
+   */
+  private purchaseAlert(ev: CheckEvent, others: Alert[]): { alert: Alert; purchaseId: number; cents: number } | null {
+    if (ev.outcome.status !== 'ok' || !ev.next || ev.next.priceCents === null || ev.next.stock !== 'in_stock') return null;
+    const p = this.repo.latestPurchase(ev.item.id);
+    if (!p) return null;
+    const nowCents = ev.next.priceCents;
+    if (nowCents >= Math.min(p.price_cents, p.alerted_cents ?? p.price_cents)) return null;
+    const w = JSON.parse(p.window) as PurchaseWindow;
+    const at = new Date(lastReadAt(ev.item) ?? Date.now());
+    const today = localDate(partsIn(at, this.cfg.TIMEZONE));
+    if (w.kind === 'none' || !w.watchUntil || today > w.watchUntil || today < p.bought_on) return null;
+    const item = ev.item;
+    const elsewhere = unflagged(this.repo.itemsInGroup(item.group_id))
+      .filter((o) => o.id !== item.id && !o.paused && o.stock === 'in_stock' && o.price_cents !== null && o.price_cents < nowCents)
+      .filter((o) => { const r = lastReadAt(o); return !!r && at.getTime() - Date.parse(r) <= FRESH_DAYS * 86_400_000; })
+      .sort((a, b) => a.price_cents! - b.price_cents!).map((o) => ({ store: o.store, priceCents: o.price_cents! }));
+    const lines = purchaseDropLines({ item, paidCents: p.price_cents, boughtOn: p.bought_on, nowCents, window: w, today, elsewhere });
+    for (const a of others) {
+      if (a.kind === 'back_in_stock') lines.push('Back in stock.');
+      if (a.kind === 'target') lines.push(`At or under your target price (${money(item.target_price_cents!)}).`);
+    }
+    const recover = canRecover(w, today) || (!!w.guarantee && today <= w.guarantee.until);
+    return {
+      purchaseId: p.id, cents: nowCents,
+      alert: {
+        kind: 'bought_drop', itemId: item.id, dedupeKey: `${item.id}:bought:${p.id}:${nowCents}`, priority: recover ? 'high' : 'default',
+        title: `Down ${money(p.price_cents - nowCents)} since you bought it: ${short(item.title)}`, message: lines.join('\n'), tags: ['moneybag'], url: item.url,
+      },
+    };
   }
 
   /** Was this listing alerted about the same thing in the last week? (Drops: to this price or lower.) */

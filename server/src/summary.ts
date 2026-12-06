@@ -10,6 +10,7 @@ import { priceStats } from './stats.ts';
 import { localDate, partsIn, zonedInstant } from './backups.ts';
 import { daysUntil, seasonFor, SOON_DAYS } from './seasons.ts';
 import { productConflicts } from './identity.ts';
+import { addDays, dayText, windowShort, type PurchaseWindow } from './aftersales.ts';
 
 const DAY = 86_400_000;
 /** Lines per section in the alert; the page shows them all. */
@@ -34,6 +35,8 @@ export interface Entry {
   season?: string; startsIn?: number; startsOn?: string;
   /** Check these: the listing's own title, and why it may be a different item. */
   title?: string; reason?: string;
+  /** Since you bought: what was paid, when, and the returns window ("returns until 2 Jan"). */
+  paidCents?: number; boughtOn?: string; returns?: string; endsSoon?: boolean;
 }
 export interface FindEntry { findId: number; groupId: number; name: string; stores: number; cheapestCents: number | null; cheapestStore: string | null; auto: boolean; finishedAt: string }
 export interface Summary {
@@ -43,6 +46,8 @@ export interface Summary {
   soon: Entry[];
   /** Listings that may be a different item from the rest of their product (until Separated or marked the same). */
   check: Entry[];
+  /** Purchases now cheaper than you paid while drops are watched, or whose returns window ends within a week. */
+  bought: Entry[];
   health: { ok: boolean; lines: string[] };
   /** Nothing to say: no alert. */
   empty: boolean;
@@ -62,7 +67,9 @@ export function buildSummary(repo: Repo, cfg: Config, deps: SummaryDeps = {}, no
   const fromMs = now.getTime() - days * DAY;
   const from = new Date(fromMs).toISOString();
   const groups = new Map(repo.groups().map((g) => [g.id, g]));
-  const drops: Entry[] = [], lows: Entry[] = [], backInStock: Entry[] = [], failing: Entry[] = [], soon: Entry[] = [], check: Entry[] = [];
+  const drops: Entry[] = [], lows: Entry[] = [], backInStock: Entry[] = [], failing: Entry[] = [], soon: Entry[] = [], check: Entry[] = [], bought: Entry[] = [];
+  const purchases = repo.latestPurchases();
+  const today = localDate(partsIn(now, cfg.TIMEZONE));
   const byGroup = new Map<number, ItemRow[]>();
   for (const i of repo.items()) byGroup.set(i.group_id, [...(byGroup.get(i.group_id) ?? []), i]);
   const flags = new Map<number, string>();
@@ -73,6 +80,13 @@ export function buildSummary(repo: Repo, cfg: Config, deps: SummaryDeps = {}, no
     const base = { itemId: it.id, groupId: it.group_id, name, store: it.store, url: it.url, priceCents: it.price_cents };
     if (it.paused) continue;
     if (flags.has(it.id)) check.push({ ...base, title: it.title, reason: flags.get(it.id)! });
+    const pu = purchases.get(it.id);
+    if (pu) {
+      const w = JSON.parse(pu.window) as PurchaseWindow;
+      const below = buyable(it) && it.price_cents! < pu.price_cents && w.kind !== 'none' && !!w.watchUntil && today <= w.watchUntil && today >= pu.bought_on;
+      const endsSoon = !!w.until && w.kind === 'days' && !w.refundsLesser && today <= w.until && w.until <= addDays(today, 7);
+      if (below || endsSoon) bought.push({ ...base, paidCents: pu.price_cents, boughtOn: pu.bought_on, returns: windowShort(w, today), endsSoon });
+    }
 
     // Not checking: the server's checks of it fail (browse-only listings aren't checked).
     if (!it.browse_only && it.last_status && it.last_status !== 'ok' && it.fail_streak >= 1) {
@@ -135,8 +149,8 @@ export function buildSummary(repo: Repo, cfg: Config, deps: SummaryDeps = {}, no
     lines.push(`All well: ${parts.join(', ')}.`);
   }
 
-  const empty = !drops.length && !lows.length && !backInStock.length && !failing.length && !finds.length && !soon.length && !check.length && ok;
-  return { from, to: now.toISOString(), days, drops, lows, backInStock, failing, finds, soon, check, health: { ok, lines }, empty };
+  const empty = !drops.length && !lows.length && !backInStock.length && !failing.length && !finds.length && !soon.length && !check.length && !bought.length && ok;
+  return { from, to: now.toISOString(), days, drops, lows, backInStock, failing, finds, soon, check, bought, health: { ok, lines }, empty };
 }
 
 /** "last worked 3 days ago", "last worked today", "never worked". */
@@ -160,6 +174,7 @@ export function summaryText(s: Summary, now = new Date()): { title: string; mess
   if (s.finds.length) counts.push(n(s.finds.length, 'new find'));
   if (s.soon.length) counts.push(n(s.soon.length, 'sale coming up', 'sales coming up'));
   if (s.check.length) counts.push(`${s.check.length} to check`);
+  if (s.bought.length) counts.push(`${s.bought.length} since you bought`);
   if (s.failing.length) counts.push(`${s.failing.length} not checking`);
   if (!s.health.ok) counts.push('needs a look');
   const title = counts.length ? `Your week: ${counts.join(', ')}` : 'Your week in pricewatch';
@@ -175,6 +190,7 @@ export function summaryText(s: Summary, now = new Date()): { title: string; mess
   section('Back in stock', s.backInStock, (e) => `${short(e.name)} at ${e.store}: ${money(e.priceCents)}`);
   section('Found at other stores', s.finds, (f) => `${short(f.name)}: ${n(f.stores, 'store')}${f.cheapestCents !== null ? `, from ${money(f.cheapestCents)} at ${f.cheapestStore}` : ''}`);
   section('Sales coming up', s.soon, (e) => `${short(e.name)} at ${e.store}: ${e.season!.replace(/^Usually/, 'usually').replace(/^Cheapest/, 'cheapest')} (${startsText(e.startsIn!, e.startsOn!)})`);
+  section('Since you bought', s.bought, (e) => `${short(e.name)} at ${e.store}: ${e.priceCents !== null ? `${money(e.priceCents)} now, ` : ''}paid ${money(e.paidCents!)} on ${dayText(e.boughtOn!)} · ${e.returns}`);
   section('Check these: maybe a different item', s.check, (e) => `${short(e.title!)} at ${e.store}: ${e.reason}`);
   section('Not checking', s.failing, (e) => `${short(e.name)} at ${e.store}: ${e.error ?? 'failing'} (${lastWorked(e.lastOkAt, now)})`);
   out.push(...s.health.lines);

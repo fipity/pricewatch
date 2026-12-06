@@ -6,7 +6,7 @@ import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
 import { browseOnlyStore, storeNameFor } from '@pricewatch/shared';
 import type { Config } from './config.ts';
-import { itemPublic, lastReadAt, type GroupRow, type ItemRow, type Repo } from './repo.ts';
+import { itemPublic, lastReadAt, type GroupRow, type ItemRow, type PurchaseRow, type Repo } from './repo.ts';
 import type { Scheduler } from './scheduler.ts';
 import { testAlert, type Alerter } from './alerts.ts';
 import { recordCheck, recordObservation } from './record.ts';
@@ -19,6 +19,8 @@ import { seasonFor } from './seasons.ts';
 import { identitySig, productConflicts, wouldConflict } from './identity.ts';
 import { buildSummary, type WeeklySummary } from './summary.ts';
 import { normaliseUrl } from './urls.ts';
+import { AFTER_POLICIES, NO_LIMIT_WATCH_DAYS, NOT_FOUND_WATCH_DAYS, canRecover, windowFor, windowLine, windowShort, type PurchaseWindow } from './aftersales.ts';
+import { localDate, partsIn } from './backups.ts';
 import type { Finder } from './finder.ts';
 import type { Watchdog } from './watchdog.ts';
 import type { Backups } from './backups.ts';
@@ -91,7 +93,26 @@ export interface Deps { cfg: Config; repo: Repo; scheduler: () => Scheduler; ale
 export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlerter, finder: getFinder, watchdog: getWatchdog, backups: getBackups, summary: getSummary, logger = false }: Deps): FastifyInstance {
   const app = Fastify({ logger: logger as boolean, bodyLimit: 256 * 1024 });
   const keyHash = createHash('sha256').update(cfg.API_KEY).digest();
-  const pubBase = (r: ItemRow) => itemPublic(r, cfg.DEFAULT_DROP_THRESHOLD);
+  const today = () => localDate(partsIn(new Date(), cfg.TIMEZONE));
+  /** The listing's latest purchase, as the popup and dashboard show it. */
+  const purchaseOut = (p: PurchaseRow | undefined) => {
+    if (!p) return null;
+    const w = JSON.parse(p.window) as PurchaseWindow, t = today();
+    return {
+      id: p.id, priceCents: p.price_cents, boughtOn: p.bought_on, kind: w.kind, until: w.until, watchUntil: w.watchUntil,
+      /** "returns until 2 Jan" */
+      short: windowShort(w, t),
+      /** "Officeworks takes change-of-mind returns for 30 days (until 2 Jan): …" */
+      line: windowLine(w, t),
+      guarantee: w.guarantee ? { text: w.guarantee.text, requires: w.guarantee.requires, claim: w.guarantee.claim, until: w.guarantee.until } : null,
+      note: w.note, source: w.source, checked: w.checked,
+      /** A return could still get a drop back. */
+      returnsOpen: canRecover(w, t),
+      /** Price drops below what was paid are still alerted. */
+      watching: w.kind !== 'none' && !!w.watchUntil && t <= w.watchUntil,
+    };
+  };
+  const pubBase = (r: ItemRow) => ({ ...itemPublic(r, cfg.DEFAULT_DROP_THRESHOLD), purchase: purchaseOut(repo.latestPurchase(r.id)) });
   /** A listing with its wrong-product warning, judged against the rest of its product. */
   const pub = (r: ItemRow) => withFlag(r, productConflicts(repo.itemsInGroup(r.group_id)));
   const mustItem = (id: number) => { const i = repo.item(id); if (!i) throw new HttpError(404, 'item not found'); return i; };
@@ -194,7 +215,11 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   });
 
   /** The stores' price-match policies behind the hints, with where and when they were read. */
-  app.get('/api/price-match', async () => policiesOut());
+  app.get('/api/price-match', async () => ({
+    ...policiesOut(),
+    /** After you buy: change-of-mind returns and post-purchase price guarantees, from each store's pages. */
+    afterPurchase: { policies: AFTER_POLICIES, noLimitWatchDays: NO_LIMIT_WATCH_DAYS, notFoundWatchDays: NOT_FOUND_WATCH_DAYS },
+  }));
 
   app.get('/api/health', { logLevel: 'warn' }, async () => ({ ok: true, version: VERSION }));
 
@@ -300,6 +325,29 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
       repo.deleteGroupIfEmpty(before.group_id);
     }
     return { item: pub(repo.item(id)!) };
+  });
+
+  // ---- "I bought this" ----
+  /** Record a purchase: the price paid (default: the current price) and the day (default: today, in TIMEZONE). */
+  app.post('/api/items/:id/purchases', async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const item = mustItem(id);
+    const b = z.object({ priceCents: cents.positive().optional(), boughtOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).parse(req.body ?? {});
+    const price = b.priceCents ?? item.price_cents;
+    if (price === null || price === undefined) throw new HttpError(400, 'no current price: say what you paid');
+    const t = today();
+    const on = b.boughtOn ?? t;
+    if (Number.isNaN(Date.parse(`${on}T00:00:00Z`)) || on > t) throw new HttpError(400, 'the day you bought it can’t be in the future');
+    if (on < new Date(Date.parse(`${t}T00:00:00Z`) - 366 * 86_400_000).toISOString().slice(0, 10)) throw new HttpError(400, 'that’s more than a year ago');
+    repo.addPurchase(id, price, on, JSON.stringify(windowFor(item, on)));
+    return reply.code(201).send({ item: pub(repo.item(id)!) });
+  });
+  app.delete('/api/purchases/:id', async (req) => {
+    const { id } = idParam.parse(req.params);
+    const p = repo.purchase(id);
+    if (!p) throw new HttpError(404, 'purchase not found');
+    repo.deletePurchase(id);
+    return { item: pub(repo.item(p.item_id)!) };
   });
 
   app.delete('/api/items/:id', async (req, reply) => {

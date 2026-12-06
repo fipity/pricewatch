@@ -1080,3 +1080,68 @@ their 8 history rows (all carousel prices) deleted; price, was price,
 drop-alert reference and baseline cleared; target re-armed. Backup first:
 backups/pricewatch-20261206-012137.db. A check right after recorded each as
 out of stock with no price (no featured offer), as the new baseline.
+
+## Phase 23: price drop after you buy (done 2026-12-06 Sydney time)
+
+**Research (each store's own pages, read 2026-12-06 from the server).**
+Research texts and probes in ~/.cache/pricewatch-research/returns.
+
+| Store | Change of mind | After-purchase price |
+|---|---|---|
+| Amazon AU | 30 days from delivery, unopened, items fulfilled by Amazon AU (incl. sellers' items shipped from Amazon); Apple-branded new: 14 days; $7 return shipping unless "Free Returns" ($50 large); bought 1 Nov–31 Dec 2026: until 31 Jan 2027; seller-shipped: the seller's policy | none |
+| JB Hi-Fi | 30 days, unused and unopened (CDs/DVDs/games 90) | none |
+| The Good Guys | 30 days, unused and unopened (2020 brochure, still linked) | 30-Day Price Guarantee: with Gold Service Extras, 120% of a drop there or at an approved competitor as store credit, claim online within 30 days |
+| Officeworks | 30 days, in store, unused, original packaging, receipt, ID over $50 (page updated 21 May 2026) | none (price beat says nothing about past purchases) |
+| Bunnings | no time limit stated; unused, original packaging, receipt; Marketplace items go back to the seller | none |
+| Anaconda | 28 days | before buying only |
+| Supercheap, BCF | 30 days; bought 1 Nov–26 Dec 2026: 60 | none |
+| Rebel | 30 days; bought 1 Nov–31 Dec 2026: 60 | none |
+| Myer | 30 days; bought Nov–Dec (every year): end of January; not clearance | before buying only |
+| Appliances Online | 30 days from delivery, unopened (opened: credit less 20%) | none |
+| Umart | 30 days, factory sealed, price paid refunded | none |
+| Scorptec | 30 days, unopened, under $1,000; refunds the lesser of price paid and current price | none |
+| Target | 60 days (OnePass 365) | none |
+| Costco | any time; 90 days for TVs, computers, major appliances | none |
+| Centre Com, Mwave | no change-of-mind returns | none |
+| PLE | not stated | none |
+
+The Good Guys' approved-competitor list is a script-filled dropdown on its
+claim form: not read.
+
+**Built.**
+- server/src/aftersales.ts: AFTER_POLICIES (dated, linked), `windowFor()`
+  (days / no_limit / none / not_found / seller; dated extensions, Myer's every
+  year; Apple at Amazon; marketplace items to the seller), fixed at purchase
+  time and stored as JSON on the purchase. Watch lengths: no limit 90 days,
+  not found / seller 30 days. `purchaseDropLines()`.
+- Migration 10: purchases (price_cents, bought_on in TIMEZONE, window JSON,
+  alerted_cents). POST /api/items/:id/purchases (defaults: current price,
+  today; no future day, at most a year back), DELETE /api/purchases/:id;
+  listings carry `purchase` (short, line, guarantee, returnsOpen, watching).
+  /api/price-match carries `afterPurchase`.
+- Alert `bought_drop`: latest purchase, in stock, under the price paid and
+  under the last one alerted, while watched; takes over that check's drop,
+  target and back-in-stock news (one notification). High only when a
+  return or the guarantee could recover it. The Good Guys line names the
+  cheapest unflagged, in-stock, fresh listing elsewhere. Amazon: says when
+  the seller changed since you bought. No alert for no-returns stores.
+- Weekly summary: "Since you bought" (under the price paid while watched,
+  or the window ending within 7 days).
+- Popup and dashboard: I bought this (price, day), "Bought for … · returns
+  until …" line, the purchase box (policy line, guarantee, store's page,
+  Remove purchase, Pause checks once no longer watched). Week tab section,
+  policies page "After you buy" table, 💰 in Alerts. The policies page no
+  longer says pricewatch can't see the marketplace seller (phase 22).
+  Extension 0.9.0.
+
+**Live.** Deployed (backup backups/pricewatch-20261206-014750.db). No
+purchases created on the live server: the user adds a real one.
+
+**Tests.** aftersales.test.ts with fixed dates (3 Dec + 30 = 2 Jan, BCF and
+Supercheap 26 vs 27 Dec, Rebel 31 Dec, Amazon 2026 vs 2027, Myer November
+2027, Apple 14 days, seller-shipped vs ships from Amazon, no limit / none /
+not found / Bunnings Marketplace, Scorptec, the Good Guys guarantee line,
+seller changed), alert tests (takeover, new low only, out of stock,
+Back in stock riding along, Centre Com, Scorptec default, after the
+watch), API, summary, dashboard e2e (buy, drop, Week, policies table,
+remove), popup e2e. 272 shared, 247 server, 17 extension, 15 web.

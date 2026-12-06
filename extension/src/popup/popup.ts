@@ -7,7 +7,7 @@ import { readTab, type PageProduct } from '../lib/page.ts';
 import { getSettings } from '../lib/settings.ts';
 import { serverBuild, serverNotices } from '../lib/updates.ts';
 import { sparkline } from '../lib/sparkline.ts';
-import { autoFindField, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
+import { autoFindField, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
 import { allowStores, browseUpdatesOn, canRead, observeTab } from '../lib/browsing.ts';
 import { browseOnlyStore, domainOf, sameListing } from '../../../shared/src/urls.ts';
 import type { Group, Item, Suggestion } from '../lib/types.ts';
@@ -271,6 +271,7 @@ function itemEl(it: Item): HTMLLIElement {
         h('span.store', null, it.store),
       ),
       sellerLine(it),
+      purchaseLine(it),
       problemLine(it),
     ),
     sparkBtn(it.title, it, it.groupId),
@@ -312,6 +313,7 @@ function groupEl(g: Group, its: Item[]): HTMLLIElement {
         flagBadge(it),
         isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
         sellerLine(it),
+        purchaseLine(it),
         problemLine(it),
       ),
       sopen ? details(it, its.length, g) : null);
@@ -427,8 +429,15 @@ function details(it: Item, groupSize: number, g?: Group): HTMLElement {
     same: async () => { try { await api.setIdentityOk(it.id, true); await load(); } catch (e) { fail(e); } },
   });
 
+  const bought = purchaseBlock(it, {
+    buy: async (b) => { await api.addPurchase(it.id, b); await load(); },
+    remove: async (id) => { try { await api.deletePurchase(id); await load(); } catch (e) { fail(e); } },
+    pause: async () => { try { await api.updateItem(it.id, { paused: true }); await load(); } catch (e) { fail(e); } },
+  });
+
   return h('div.details', null,
     flag,
+    bought,
     h('div.settings', null,
       h('label', null, anyDrop, 'Alert on any price drop'), h('span'),
       h('label', null, 'Big-drop alert (high priority) at'), h('label', null, threshold, '%'),

@@ -18,6 +18,7 @@ export interface ItemRow {
   /** The buy box, where the page says: seller ("Amazon AU", "Prismtek"), shipper when someone else, availability line. */
   seller: string | null; ships_from: string | null; availability: string | null;
 }
+export interface PurchaseRow { id: number; item_id: number; price_cents: number; bought_on: string; window: string; alerted_cents: number | null; created_at: string }
 export interface GroupRow { id: number; name: string; gtin: string | null; mpn: string | null; created_at: string; auto_find: number }
 export interface HistoryRow { id: number; item_id: number; observed_at: string; price_cents: number | null; was_price_cents: number | null; stock: Stock; source: string }
 
@@ -123,6 +124,28 @@ export class Repo {
   }
 
   /** Delete an item; removes its group too if that leaves the group empty. */
+  // ---------- purchases ("I bought this") ----------
+
+  addPurchase(itemId: number, priceCents: number, boughtOn: string, window: string, now = new Date()): PurchaseRow {
+    const r = this.db.prepare('INSERT INTO purchases (item_id, price_cents, bought_on, window, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(itemId, priceCents, boughtOn, window, now.toISOString());
+    return this.purchase(Number(r.lastInsertRowid))!;
+  }
+  purchase(id: number): PurchaseRow | undefined {
+    return this.db.prepare('SELECT * FROM purchases WHERE id = ?').get(id) as unknown as PurchaseRow | undefined;
+  }
+  /** The listing's latest purchase (the one alerts and the listing talk about). */
+  latestPurchase(itemId: number): PurchaseRow | undefined {
+    return this.db.prepare('SELECT * FROM purchases WHERE item_id = ? ORDER BY bought_on DESC, id DESC LIMIT 1').get(itemId) as unknown as PurchaseRow | undefined;
+  }
+  /** Every listing's latest purchase, by listing id. */
+  latestPurchases(): Map<number, PurchaseRow> {
+    const rows = this.db.prepare('SELECT * FROM purchases ORDER BY bought_on, id').all() as unknown as PurchaseRow[];
+    return new Map(rows.map((r) => [r.item_id, r]));
+  }
+  setPurchaseAlerted(id: number, cents: number) { this.db.prepare('UPDATE purchases SET alerted_cents = ? WHERE id = ?').run(cents, id); }
+  deletePurchase(id: number) { this.db.prepare('DELETE FROM purchases WHERE id = ?').run(id); }
+
   deleteItem(id: number) {
     tx(this.db, () => {
       const item = this.item(id);

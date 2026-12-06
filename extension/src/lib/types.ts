@@ -20,10 +20,22 @@ export interface Item {
   marketplace?: boolean | null;
   /** The buy box, where the page says (Amazon AU): who sells it, who ships it when someone else, the page's availability line. */
   seller?: string | null; shipsFrom?: string | null; availability?: string | null;
+  /** "I bought this": the latest purchase and its returns window, from the store's own pages. */
+  purchase?: Purchase | null;
   /** Sale-pattern stats, when requested with ?stats=1 (and on history series). */
   stats?: ItemStats;
   /** [time, cents | null (out of stock)] when requested with ?spark= */
   spark?: [string, number | null][];
+}
+
+export interface Purchase {
+  id: number; priceCents: number; boughtOn: string;
+  kind: 'days' | 'no_limit' | 'none' | 'not_found' | 'seller'; until: string | null; watchUntil: string | null;
+  /** "returns until 2 Jan" */ short: string;
+  /** "Officeworks takes change-of-mind returns for 30 days (until 2 Jan): …" */ line: string;
+  guarantee: { text: string; requires: string; claim: string; until: string } | null;
+  note: string | null; source: string | null; checked: string | null;
+  returnsOpen: boolean; watching: boolean;
 }
 
 export interface Group {
@@ -61,7 +73,15 @@ export interface Policy {
   rules: { physicalStore?: boolean; noMarketplace?: boolean; noMembersOnly?: boolean; excludes?: string[] };
   excludedBrands?: string[]; ownMarketplaceExcluded?: string;
 }
-export interface Policies { checked: string; freshDays: number; policies: Policy[] }
+export interface Policies { checked: string; freshDays: number; policies: Policy[]; afterPurchase?: AfterPurchasePolicies }
+/** After you buy (aftersales.ts): change-of-mind returns and post-purchase price guarantees. */
+export interface AfterPolicy {
+  domain: string; store: string; source: string; checked: string; pageDated?: string;
+  changeOfMind: { kind: 'days' | 'no_limit' | 'none' | 'not_found'; days?: number; fromDelivery?: boolean; conditions: string[]; refundsLesser?: boolean; marketplaceToSeller?: boolean; note?: string;
+    extensions?: { from: string; to: string; days?: number; until?: string; yearly?: boolean; label: string }[]; brandDays?: { brand: string; days: number }[] };
+  priceGuarantee?: { days: number; text: string; requires: string; claim: string };
+}
+export interface AfterPurchasePolicies { policies: AfterPolicy[]; noLimitWatchDays: number; notFoundWatchDays: number }
 
 // ---- find at other stores ----
 export type FindStatus = 'queued' | 'running' | 'done' | 'cancelled';
@@ -155,11 +175,13 @@ export interface SummaryEntry {
   season?: string; startsIn?: number; startsOn?: string;
   /** Check these: the listing's own title, and why it may be a different item. */
   title?: string; reason?: string;
+  /** Since you bought. */
+  paidCents?: number; boughtOn?: string; returns?: string; endsSoon?: boolean;
 }
 export interface SummaryFind { findId: number; groupId: number; name: string; stores: number; cheapestCents: number | null; cheapestStore: string | null; auto: boolean; finishedAt: string }
 export interface WeekSummary {
   from: string; to: string; days: number;
-  drops: SummaryEntry[]; lows: SummaryEntry[]; backInStock: SummaryEntry[]; failing: SummaryEntry[]; finds: SummaryFind[]; soon?: SummaryEntry[]; check?: SummaryEntry[];
+  drops: SummaryEntry[]; lows: SummaryEntry[]; backInStock: SummaryEntry[]; failing: SummaryEntry[]; finds: SummaryFind[]; soon?: SummaryEntry[]; check?: SummaryEntry[]; bought?: SummaryEntry[];
   health: { ok: boolean; lines: string[] }; empty: boolean;
 }
 export interface SummarySchedule { on: boolean; day: string; time: string; timeZone: string; nextAt: string | null }

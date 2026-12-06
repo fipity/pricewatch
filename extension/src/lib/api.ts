@@ -84,6 +84,9 @@ export const api = {
   mergeGroups: (intoId: number, fromGroupId: number) => call<{ group: Group }>('POST', `/api/groups/${intoId}/merge`, { fromGroupId }).then((r) => r.group),
   /** "It's the same product" (true), or undo it (false). */
   setIdentityOk: (id: number, ok: boolean) => call<{ item: Item }>('PATCH', `/api/items/${id}`, { identityOk: ok }).then((r) => r.item),
+  /** "I bought this": price paid and day default to the current price and today (server's time zone). */
+  addPurchase: (itemId: number, body: { priceCents?: number; boughtOn?: string }) => call<{ item: Item }>('POST', `/api/items/${itemId}/purchases`, body).then((r) => r.item),
+  deletePurchase: (id: number) => call<{ item: Item }>('DELETE', `/api/purchases/${id}`).then((r) => r.item),
   splitItem: (itemId: number) => call<{ group: Group }>('POST', `/api/items/${itemId}/split`).then((r) => r.group),
   testAlert: () => call<{ ok: boolean; topic: string }>('POST', '/api/alerts/test'),
   alerts: (limit = 50) => call<{ alerts: AlertEntry[] }>('GET', `/api/alerts?limit=${limit}`).then((r) => r.alerts),

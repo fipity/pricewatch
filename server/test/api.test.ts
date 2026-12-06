@@ -440,3 +440,28 @@ describe('wrong-product warnings', () => {
     expect(s.map((x: { conflict: string | null }) => x.conflict)).toEqual(['WH-1000XM5 here, WH-1000XM6 on JB Hi-Fi']);
   });
 });
+
+describe('I bought this', () => {
+  test('records the current price and today by default; the listing shows the window; future days refused; removable', async () => {
+    const it = (await add({ url: 'https://www.officeworks.com.au/shop/officeworks/p/bought-1', title: 'Bought Thing', priceCents: 41800, stock: 'in_stock' })).json().item;
+    recordCheck(repo, cfg, it.id, ok({ priceCents: 41800 }), 'schedule', new Date(), new Date());
+    const res = await app.inject({ method: 'POST', url: `/api/items/${it.id}/purchases`, headers: auth, payload: {} });
+    expect(res.statusCode).toBe(201);
+    const p = res.json().item.purchase;
+    expect(p).toMatchObject({ priceCents: 41800, kind: 'days', returnsOpen: true, watching: true, source: 'https://www.officeworks.com.au/information/policies/return-policy' });
+    expect(p.short).toMatch(/^returns until \d+ \w{3}/);
+    expect(p.line).toMatch(/^Officeworks takes change-of-mind returns for 30 days \(until /);
+    const bad = await app.inject({ method: 'POST', url: `/api/items/${it.id}/purchases`, headers: auth, payload: { boughtOn: '2999-01-01' } });
+    expect([bad.statusCode, bad.json().message]).toEqual([400, 'the day you bought it can’t be in the future']);
+    // An older purchase with a price: the latest stays the one shown.
+    await app.inject({ method: 'POST', url: `/api/items/${it.id}/purchases`, headers: auth, payload: { priceCents: 39900, boughtOn: '2026-01-05' } });
+    expect((await app.inject({ url: `/api/items/${it.id}`, headers: auth })).json().item.purchase.id).toBe(p.id);
+    expect((await app.inject({ method: 'DELETE', url: `/api/purchases/${p.id}`, headers: auth })).json().item.purchase).toMatchObject({ priceCents: 39900, watching: false });
+  });
+
+  test('the policies are on /api/price-match', async () => {
+    const r = (await app.inject({ url: '/api/price-match', headers: auth })).json().afterPurchase;
+    expect(r.policies.find((x: { store: string }) => x.store === 'Target').changeOfMind.days).toBe(60);
+    expect([r.noLimitWatchDays, r.notFoundWatchDays]).toEqual([90, 30]);
+  });
+});

@@ -177,3 +177,53 @@ export function flagBlock(it: Item, groupSize: number, act: { separate: () => Pr
 
 /** Before adding or tracking a found listing: "⚠ Maybe a different item: …". */
 export const conflictLine = (reason: string | null | undefined) => (reason ? h('span.conflict-line', null, `⚠ Maybe a different item: ${reason}`) : null);
+
+// ---------- "I bought this" ----------
+
+const shortDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/** On the listing: "Bought for $418 on 3 Dec · returns until 2 Jan". */
+export const purchaseLine = (it: Item) => (it.purchase
+  ? h('span.bought', null, `Bought for ${money(it.purchase.priceCents)} on ${shortDay(it.purchase.boughtOn)} · ${it.purchase.short}`)
+  : null);
+
+/**
+ * In the listing's details: "I bought this" (price paid and day, defaulting
+ * to the current price and today), or the purchase with what the store offers
+ * after buying, a link to its page, and once drops are no longer watched,
+ * Pause checks in one tap.
+ */
+export function purchaseBlock(it: Item, act: { buy: (b: { priceCents: number; boughtOn: string }) => Promise<void>; remove: (id: number) => Promise<void>; pause: () => Promise<void> }) {
+  const p = it.purchase;
+  const busy = (fn: () => Promise<void>) => async (e: Event) => { const b = e.currentTarget as HTMLButtonElement; b.disabled = true; try { await fn(); } finally { b.disabled = false; } };
+  if (p) {
+    const ended = !p.watching;
+    return h('div.purchase', { role: 'group', 'aria-label': 'Your purchase' },
+      h('div', null, h('strong', null, `Bought for ${money(p.priceCents)} on ${shortDay(p.boughtOn)}`),
+        it.priceCents !== null && it.priceCents < p.priceCents ? h('span.bought-down', null, ` · ${money(p.priceCents - it.priceCents)} cheaper now`) : null),
+      h('div', null, `${p.line}.`),
+      p.guarantee ? h('div.muted', null, `If you bought ${p.guarantee.requires.replace(/ bought in the same transaction$/, '')} with it: ${p.guarantee.text}, until ${shortDay(p.guarantee.until)}. ${p.guarantee.claim}.`) : null,
+      p.note ? h('div.muted', null, p.note) : null,
+      h('div.muted', null,
+        p.watching ? `You’ll get an alert if it drops below ${money(p.priceCents)} by ${shortDay(p.watchUntil!)}.` : p.kind === 'none' ? 'No purchase alerts here: ordinary drop alerts still come.' : 'Drops below what you paid are no longer alerted.',
+        p.source ? h('span', null, ' ', h('a', { href: p.source, target: '_blank', rel: 'noopener noreferrer' }, 'Store’s policy'), p.checked ? ` (read ${shortDay(p.checked)})` : '') : null),
+      h('div.actions', null,
+        ended && !it.paused ? h('button', { onclick: busy(act.pause) }, 'Pause checks') : null,
+        h('button.link', { onclick: busy(() => act.remove(p.id)) }, 'Remove purchase')));
+  }
+  const price = h('input', { type: 'number', min: '0.01', step: '0.01', required: true, value: it.priceCents !== null ? (it.priceCents / 100).toFixed(it.priceCents % 100 ? 2 : 0) : '', 'aria-label': 'Price paid ($)' });
+  const day = h('input', { type: 'date', required: true, value: localToday(), max: localToday(), 'aria-label': 'Day you bought it' });
+  const err = h('span.error');
+  const form = h('form.buy-form', { hidden: true, onsubmit: async (e: Event) => {
+    e.preventDefault();
+    const cents = Math.round(Number(price.value) * 100);
+    if (!Number.isFinite(cents) || cents < 1) { err.textContent = 'Enter the price you paid.'; return; }
+    const b = form.querySelector('button[type=submit]') as HTMLButtonElement; b.disabled = true;
+    try { await act.buy({ priceCents: cents, boughtOn: day.value }); } catch (x) { err.textContent = (x as Error).message; b.disabled = false; }
+  } },
+    h('label', null, 'Paid $', price), h('label', null, 'on ', day),
+    h('button.primary', { type: 'submit' }, 'Save'), err);
+  const open = h('button', { onclick: () => { form.hidden = false; open.hidden = true; price.focus(); } }, 'I bought this');
+  return h('div.purchase.none', null, open, form);
+}
