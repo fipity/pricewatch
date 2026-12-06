@@ -664,7 +664,8 @@ describe('I bought this', () => {
     const ctx = await phone();
     const page = await open(ctx);
     await signIn(page);
-    await page.click('footer.foot a:has-text("Settings")');
+    await page.screenshot({ path: `${SHOTS}/web-header-phone.png` });
+    await page.click('header.top a.settings-link');
     await page.waitForSelector('form.location');
     await page.fill('form.location input[name="postcode"]', '2000');
     await page.fill('form.location input[name="suburb"]', 'haymarket');

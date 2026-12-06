@@ -37,6 +37,7 @@ function shell(...content: (Node | null)[]) {
     h('header.top', null,
       h('a.brand', { href: '#/' }, h('img', { src: '/icon.svg', alt: '', width: 22, height: 22 }), 'pricewatch'),
       h('nav.tabs', { 'aria-label': 'Sections' }, tab('list', `Products${items.length ? ` (${new Set(items.map((i) => i.groupId)).size})` : ''}`), tab('summary', 'Week'), tab('compare', 'Compare'), tab('add', 'Add'), tab('alerts', 'Alerts')),
+      h('a.settings-link', { href: '#/settings', 'aria-current': route() === 'settings' ? 'page' : null }, 'Settings'),
       h('button.link.signout', { onclick: () => { clearKey(); void start(); } }, 'Sign out'),
     ),
     ...[healthBanner(), ...content].filter((c): c is Node => c !== null),
@@ -658,7 +659,7 @@ async function renderSettings() {
   };
   shell(
     h('h1', null, 'Settings'),
-    h('section.settings', null,
+    h('section.settings-page', null,
       h('h2', null, 'Your location'),
       h('p', null, 'Used to work out delivery costs and to suggest your nearest store for each chain. It stays on your pricewatch server: it isn’t sent to any store, and alerts never mention it.'),
       h('form.location', { onsubmit: (e: Event) => { e.preventDefault(); void save({ postcode: postcode.value.trim(), suburb: suburb.value.trim() }); } },
