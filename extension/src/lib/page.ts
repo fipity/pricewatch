@@ -8,7 +8,7 @@ export interface PageProduct {
   product?: {
     title?: string; priceCents?: number; wasPriceCents?: number; currency?: string; stock: 'in_stock' | 'out_of_stock' | 'unknown';
     imageUrl?: string; canonicalUrl?: string; gtin?: string; mpn?: string; brand?: string; sku?: string;
-    seller?: string; shipsFrom?: string; availability?: string; marketplace?: boolean;
+    seller?: string; shipsFrom?: string; availability?: string; marketplace?: boolean; memberPriceCents?: number;
   };
   url?: string;
 }

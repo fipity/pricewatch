@@ -22,6 +22,8 @@ export interface Item {
   seller?: string | null; shipsFrom?: string | null; availability?: string | null;
   /** Your home store for this chain (set on the dashboard) and its stock there at the last check (null: not read yet). */
   homeStore?: { name: string; stock: 'in_stock' | 'out_of_stock' | 'unknown' | null; note: string | null } | null;
+  /** Set when the price shown is your member price there: the program, and the price everyone pays. */
+  member?: { program: string | null; publicPriceCents: number | null } | null;
   /** Standard delivery for this item on its own, from the store's delivery page (null: store not in the table). */
   delivery?: { feeCents: number | null; totalCents: number | null; text: string; kind: string; freeCollect: boolean } | null;
   /** "I bought this": the latest purchase and its returns window, from the store's own pages. */
@@ -155,7 +157,7 @@ export interface ExtractResponse {
   store: string | null;
   product: {
     title?: string; priceCents?: number; wasPriceCents?: number; currency?: string; stock: Stock;
-    imageUrl?: string; canonicalUrl?: string; gtin?: string; mpn?: string; brand?: string; sku?: string;
+    imageUrl?: string; canonicalUrl?: string; gtin?: string; mpn?: string; brand?: string; sku?: string; memberPriceCents?: number;
   } | null;
 }
 
@@ -201,4 +203,7 @@ export interface UserLocation { postcode: string; suburb: string; state: string 
 /** GET /api/home-stores */
 export interface HomeStoreChain { id: string; name: string; choice: string | null; stores: { id: string; name: string; state: string }[] }
 export interface HomeStores { state: string | null; checked: string; chains: HomeStoreChain[] }
+
+/** GET /api/settings/memberships */
+export interface MemberProgram { id: string; name: string; memberPrices: boolean; note: string | null; member: boolean }
 

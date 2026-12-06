@@ -31,11 +31,12 @@ export function extract(doc: Document, href: string): ExtractResult {
   let isProduct = false;
   const settled = new Set<Field>();
   const noGuess = new Set<Field>();
+  let memberOffers: { memberCents: number; regularCents: number }[] = [];
   for (const [name, run] of strategies) {
     let part: Partial_ | null = null;
     try { part = run(); } catch (e) { console.warn(`[pricewatch] ${name} extractor failed`, e); }
     if (!part) continue;
-    if (name === 'site') { for (const f of part.settled ?? []) settled.add(f); for (const f of part.noGuess ?? []) noGuess.add(f); }
+    if (name === 'site') { for (const f of part.settled ?? []) settled.add(f); for (const f of part.noGuess ?? []) noGuess.add(f); memberOffers = part.memberOffers ?? []; }
     if (name === 'site' && part.isProduct === false) {
       return { ok: false, error: 'not_product', extractor: site!.id, store: site!.store, product, sources, version: VERSION };
     }
@@ -54,6 +55,9 @@ export function extract(doc: Document, href: string): ExtractResult {
     }
   }
 
+  // A member price only beside the regular price that was read, and below it.
+  const member = memberOffers.find((o) => o.regularCents === product.priceCents && o.memberCents < o.regularCents);
+  if (member) { product.memberPriceCents = member.memberCents; sources.memberPriceCents = 'site'; }
   // A "was" price must be higher than the current price to mean anything.
   if (product.wasPriceCents !== undefined && (product.priceCents === undefined || product.wasPriceCents <= product.priceCents)) {
     delete product.wasPriceCents;

@@ -1,7 +1,7 @@
 import { findDollarAmount } from '../money.ts';
 import { hostIs } from '../dom.ts';
 import type { Extractor } from '../types.ts';
-import { buttonStock, priceAt } from './_helpers.ts';
+import { buttonStock, priceAt, memberPairs } from './_helpers.ts';
 import { cardSearch, q } from './_search.ts';
 
 /**
@@ -29,6 +29,8 @@ export const anaconda: Extractor = {
   }),
   extract(doc, url) {
     if (!/^\/(en-au\/)?p\//.test(url.pathname)) return null;
-    return { isProduct: true, priceCents: priceAt(doc, '.price.price-standard'), stock: buttonStock(doc, '#addToCart') };
+    return { isProduct: true, priceCents: priceAt(doc, '.price.price-standard'), stock: buttonStock(doc, '#addToCart'),
+      // CLUB (Adventure Club members) beside the full price.
+      memberOffers: memberPairs([...doc.querySelectorAll('.price.price-vip')].map((e) => e.parentElement!), (b) => priceAt(b, '.price.price-vip .amount'), (b) => priceAt(b, '.price.price-standard .amount')), };
   },
 };

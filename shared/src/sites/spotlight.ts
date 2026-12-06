@@ -1,7 +1,7 @@
 import { hostIs } from '../dom.ts';
 import { findDollarAmount } from '../money.ts';
 import type { Extractor } from '../types.ts';
-import { buttonStock, NO_GUESS, NOT_PRODUCT, priceAt } from './_helpers.ts';
+import { buttonStock, NO_GUESS, NOT_PRODUCT, priceAt, memberPairs } from './_helpers.ts';
 import { cardSearch, q } from './_search.ts';
 
 /** /en-au/p/<slug>/<BP code>-<colour>: each colour is its own page. (/en-nz/ is the NZ store.) */
@@ -37,6 +37,8 @@ export const spotlight: Extractor = {
       isProduct: true, noGuess: [...NO_GUESS],
       priceCents: priceAt(doc, '.price.price-standard'), stock: buttonStock(doc, '#addToCart'),
       canonicalUrl: `${url.origin}${url.pathname}`,
+      // VIP beside the full price.
+      memberOffers: memberPairs([...doc.querySelectorAll('.price.price-vip')].map((e) => e.parentElement!), (b) => priceAt(b, '.price.price-vip .amount'), (b) => priceAt(b, '.price.price-standard .amount')),
     };
   },
 };

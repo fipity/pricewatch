@@ -1327,3 +1327,50 @@ per-item delivery line, which depends on the address Amazon guesses from
 the server's IP). Extension 0.13.0.
 
 **Tests.** 414 shared, 265 server, 17 extension, 18 web.
+
+## Phase 29: member prices (done 2026-12-06 Sydney time)
+
+**Asked.** The user is in every member-price program offered (Kathmandu,
+Macpac, Anaconda, Rebel, Spotlight VIP, Petbarn, Priceline Pulse, Repco
+Rewards, Club BCF, Supercheap) and no delivery-only one (OnePass, ClubTED,
+IKEA Family, David Jones card). Kept in `settings.memberships`, set on the
+dashboard (Settings → Member programs); the Repco/BCF/Supercheap answer
+ticked all three.
+
+**Readers.** `memberPriceCents` on ProductData, from member/regular pairs a
+site extractor finds (`memberOffers`): extract() keeps the first whose regular
+price is the price finally read and whose member price is lower, so another
+size's or a carousel's pair never counts. Kathmandu ("Regular:"/"Member:" in
+x-price), Macpac (club-price), Anaconda (CLUB) and Spotlight (VIP)
+`.price-vip`, Petbarn (memberPrice/nonMemberPrice), Rebel/BCF/Supercheap
+(JSON-LD priceSpecification with validForMemberTier, else "Member Price").
+Fixtures: existing ones plus `bcf-member` (Club BCF $299.99 on $399.99,
+live). Supercheap: same platform, no member price seen on three products.
+Priceline and Repco show none on product pages.
+
+**Your price.** Migration 13: `public_price_cents`, `member_price_cents` on
+items and price_history (backfilled), `items.member_applied`. `price_cents`
+is your price (members.ts `effectivePrice`), so drops, targets, cheapest,
+stats, seasons and the summary need no change; alerts and the summary say
+"(member price)". Joining or leaving recomputes the store's listings and
+history from the two kept prices in one transaction and moves the alert
+reference with them: no alert. A target your member price meets alerts at
+the next check. Browser visits: the extension (0.14.0) always sends
+`memberPriceCents` (null for none); older ones don't, and where your
+membership applies their reading leaves the price alone (stock only). The
+add forms send it too. Your own logged-in browser may lay prices out
+differently from what the server sees: not checked.
+
+**Hints.** Both sides compare public prices (policies exclude member prices);
+a hint is dropped when your member price at the matcher is already at or
+under what the policy would give.
+
+**Delivery.** Member offers are structured (program id, free or free over
+$X) and applied for your programs: Pulse Rewards free standard delivery over
+$60 at Priceline. Kathmandu's two claims disagree ($5 on product pages, free
+in its help centre): shown, not applied.
+
+**Tests.** members.test.ts (join/leave round trip, no alert, member-price
+drop alert, old-client visit, hints, Pulse delivery), API, readers, e2e.
+
+**Tests.** 424 shared, 270 server, 17 extension, 19 web.

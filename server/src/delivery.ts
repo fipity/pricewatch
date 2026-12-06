@@ -33,8 +33,11 @@ export interface DeliveryRule {
   metro?: boolean;
   /** Click & collect is free, where its pages say so. */
   freeCollect?: boolean;
-  /** Member offers: data only until phase 29. */
-  members?: { program: string; text: string }[];
+  /**
+   * Member offers: `program` is a members.ts id. Applied for the programs you're
+   * in when structured (free, or free over an amount); text-only ones are shown.
+   */
+  members?: { program: string; text: string; free?: boolean; freeOverCents?: number }[];
   /** Short caveat: bulky items, limited-time fees, other areas. */
   note?: string;
   source: string | null;
@@ -47,12 +50,12 @@ const c = (dollars: number) => Math.round(dollars * 100);
 
 export const DELIVERY: DeliveryRule[] = [
   D({ domain: 'officeworks.com.au', store: 'Officeworks', kind: 'threshold', feeCents: c(7.95), freeOverCents: c(65), metro: true,
-    note: 'Metro next-day delivery. Regional $9.95, rural $25.95; large items cost more.', members: [{ program: 'OnePass', text: 'Free next-day metro delivery' }],
+    note: 'Metro next-day delivery. Regional $9.95, rural $25.95; large items cost more.', members: [{ program: 'onepass', text: 'OnePass: free next-day metro delivery', free: true }],
     source: 'https://www.officeworks.com.au/information/policies/delivery-offer' }),
   D({ domain: 'myer.com.au', store: 'Myer', kind: 'threshold', feeCents: c(9.95), freeOverCents: c(99), orMore: true, freeCollect: true,
     source: 'https://www.myer.com.au/content/payment-and-delivery' }),
   D({ domain: 'davidjones.com', store: 'David Jones', kind: 'threshold', feeCents: c(9.95), freeOverCents: c(100), note: 'Oversized items $29.95.',
-    members: [{ program: 'David Jones credit card', text: 'Free standard delivery' }], source: 'https://www.davidjones.com/delivery-choices' }),
+    members: [{ program: 'djcard', text: 'David Jones credit card: free standard delivery', free: true }], source: 'https://www.davidjones.com/delivery-choices' }),
   D({ domain: 'target.com.au', store: 'Target', kind: 'threshold', feeCents: c(8), freeOverCents: c(60),
     note: 'A limited-time fee ($9 before); not large items.', source: 'https://www.target.com.au/help/payment-delivery' }),
   D({ domain: 'macpac.com.au', store: 'Macpac', kind: 'threshold', feeCents: c(12), freeOverCents: c(100), orMore: true, note: 'Bulky items $20.',
@@ -62,9 +65,9 @@ export const DELIVERY: DeliveryRule[] = [
   D({ domain: 'petbarn.com.au', store: 'Petbarn', kind: 'threshold', feeCents: c(6.95), freeOverCents: c(49), orMore: true, metro: true,
     note: 'Metro areas; other areas pay a fee whatever the order. Fresh and frozen food $10.95.', source: 'https://www.petbarn.com.au/delivery-information' }),
   D({ domain: 'teds.com.au', store: "Ted's Cameras", kind: 'flat', feeCents: c(9.95), note: 'Large frames $39.95 each.',
-    members: [{ program: 'ClubTED', text: 'Free standard shipping over $500' }], source: 'https://www.teds.com.au/pages/shipping-information-returns' }),
+    members: [{ program: 'clubted', text: 'ClubTED: free standard shipping over $500', freeOverCents: c(500) }], source: 'https://www.teds.com.au/pages/shipping-information-returns' }),
   D({ domain: 'priceline.com.au', store: 'Priceline', kind: 'flat', feeCents: c(9.95), freeCollect: true,
-    members: [{ program: 'Pulse Rewards', text: 'Free standard delivery over $60' }], source: 'https://www.priceline.com.au/delivery' }),
+    members: [{ program: 'priceline', text: 'Pulse Rewards: free standard delivery over $60', freeOverCents: c(60) }], source: 'https://www.priceline.com.au/delivery' }),
   D({ domain: 'sydneytools.com.au', store: 'Sydney Tools', kind: 'threshold', feeCents: null, freeOverCents: c(99), note: 'Not oversize items; regional areas may pay freight.',
     source: 'https://sydneytools.com.au/p/shipping' }),
   D({ domain: 'supercheapauto.com.au', store: 'Supercheap Auto', kind: 'threshold', feeCents: null, freeOverCents: c(130), freeCollect: true,
@@ -81,13 +84,13 @@ export const DELIVERY: DeliveryRule[] = [
     source: 'https://www.appliancesonline.com.au/article/appliancesonlinedeliveryservice/' }),
   D({ domain: 'costco.com.au', store: 'Costco', kind: 'included', note: '“Price includes delivery” on its product pages.', source: null }),
   D({ domain: 'ikea.com', store: 'IKEA', kind: 'from', feeCents: c(9.99), note: 'Parcel delivery; orders of $15 or more; the price depends on your postcode.',
-    members: [{ program: 'IKEA Family', text: 'Parcel delivery $5.99 over $100 in some postcodes' }], source: 'https://www.ikea.com/au/en/customer-service/services/delivery/' }),
+    members: [{ program: 'ikeafamily', text: 'IKEA Family: parcel delivery $5.99 over $100 in some postcodes' }], source: 'https://www.ikea.com/au/en/customer-service/services/delivery/' }),
   D({ domain: 'jbhifi.com.au', store: 'JB Hi-Fi', kind: 'checkout', note: 'By size and address.',
     source: 'https://www.jbhifi.com.au/pages/help-and-support/what-are-the-delivery-options-for-online-purchases' }),
   D({ domain: 'chemistwarehouse.com.au', store: 'Chemist Warehouse', kind: 'checkout', source: 'https://www.chemistwarehouse.com.au/help-centre/shipping-and-delivery' }),
   D({ domain: 'centrecom.com.au', store: 'Centre Com', kind: 'checkout', note: 'Per item or per kg.', freeCollect: true, source: 'https://www.centrecom.com.au/shipping' }),
   D({ domain: 'bunnings.com.au', store: 'Bunnings', kind: 'checkout', note: 'Free on eligible tool orders over $99.',
-    members: [{ program: 'OnePass', text: 'Free delivery on eligible orders' }], source: 'https://www.bunnings.com.au/services/in-store/click-deliver' }),
+    members: [{ program: 'onepass', text: 'OnePass: free delivery on eligible orders' }], source: 'https://www.bunnings.com.au/services/in-store/click-deliver' }),
   D({ domain: 'umart.com.au', store: 'Umart', kind: 'unknown', note: 'Its page gives only local same-day delivery ($10 over $259).', source: 'https://www.umart.com.au/help/when-will-my-order-be-delivered-1044' }),
   D({ domain: 'msy.com.au', store: 'MSY', kind: 'unknown', source: 'https://www.msy.com.au/help/when-will-my-order-be-delivered-563' }),
   D({ domain: 'ple.com.au', store: 'PLE', kind: 'unknown', note: 'Same-day courier from $11.', source: 'https://www.ple.com.au/ShippingGuide' }),
@@ -95,7 +98,7 @@ export const DELIVERY: DeliveryRule[] = [
   D({ domain: 'mwave.com.au', store: 'Mwave', kind: 'unknown', note: 'Free delivery during its sales (December 2026).', source: 'https://www.mwave.com.au/policies/shipping-policy' }),
   D({ domain: 'amazon.com.au', store: 'Amazon AU', kind: 'unknown', note: 'Shown per item on the product page.', source: 'https://www.amazon.com.au/gp/help/customer/display.html?nodeId=201910060' }),
   D({ domain: 'thegoodguys.com.au', store: 'The Good Guys', kind: 'unknown', source: 'https://www.thegoodguys.com.au/help-centre/delivery-collection' }),
-  D({ domain: 'kathmandu.com.au', store: 'Kathmandu', kind: 'unknown', members: [{ program: 'Out There Rewards', text: '$5 standard shipping' }],
+  D({ domain: 'kathmandu.com.au', store: 'Kathmandu', kind: 'unknown', members: [{ program: 'kathmandu', text: 'Out There Rewards: its product pages say $5 standard shipping, its help centre free standard delivery; not applied until they agree' }],
     source: 'https://help.kathmandu.com.au/support/solutions/folders/51000025907' }),
   D({ domain: 'autobarn.com.au', store: 'Autobarn', kind: 'unknown', source: 'https://autobarn.com.au/ab/pages/shipping' }),
   D({ domain: 'repco.com.au', store: 'Repco', kind: 'unknown', freeCollect: true, note: 'Shown per item on the product page once you choose a store.', source: null }),
@@ -114,10 +117,16 @@ export interface DeliveryQuote {
   kind: DeliveryKind;
 }
 
-/** Standard delivery for one item at this price (null price: the rule's text without a total). */
-export function deliveryFor(domain: string, priceCents: number | null): DeliveryQuote | null {
+/**
+ * Standard delivery for one item at this price (null price: the rule's text
+ * without a total). `memberships`: your programs (members.ts); a structured
+ * member offer you qualify for replaces the standard fee.
+ */
+export function deliveryFor(domain: string, priceCents: number | null, memberships: Set<string> = new Set()): DeliveryQuote | null {
   const r = deliveryRule(domain);
   if (!r) return null;
+  const offer = r.members?.find((m) => memberships.has(m.program) && (m.free || (m.freeOverCents !== undefined && priceCents !== null && priceCents > m.freeOverCents)));
+  if (offer) return { feeCents: 0, totalCents: priceCents, text: `Free delivery (${offer.text.split(':')[0]})`, kind: r.kind };
   const over = r.freeOverCents !== undefined ? `free on orders ${r.orMore ? `of ${money(r.freeOverCents)} or more` : `over ${money(r.freeOverCents)}`}` : '';
   let feeCents: number | null = null;
   let text: string;

@@ -3,7 +3,7 @@ import { parsePriceCents } from '../money.ts';
 import { stockFromSchema } from '../stock.ts';
 import { jsonLdNodes } from '../generic/jsonld.ts';
 import type { Extractor } from '../types.ts';
-import { NO_GUESS, NOT_PRODUCT, priceAt } from './_helpers.ts';
+import { NO_GUESS, NOT_PRODUCT, priceAt, memberPairs } from './_helpers.ts';
 import { cardSearch, q } from './_search.ts';
 
 /** /p/<slug> or /p/<slug>/<size sku>. */
@@ -50,6 +50,8 @@ export const petbarn: Extractor = {
       gtin: v.gtin13 ?? v.gtin ?? undefined,
       sku: String(v.sku),
       canonicalUrl: offer.url || undefined,
+      // "Member Price $84.00 · Non-Member: $88.99" (Friends for Life)
+      memberOffers: memberPairs(doc.querySelectorAll('[class*="ProductPrice_priceBlock"]'), (b) => priceAt(b, '[class*="ProductPrice_memberPrice"]'), (b) => priceAt(b, '[class*="ProductPrice_nonMemberPrice"]')),
     };
   },
 };

@@ -7,7 +7,7 @@ import { readTab, type PageProduct } from '../lib/page.ts';
 import { getSettings } from '../lib/settings.ts';
 import { serverBuild, serverNotices } from '../lib/updates.ts';
 import { sparkline } from '../lib/sparkline.ts';
-import { autoFindField, deliveryLine, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
+import { autoFindField, memberLine, deliveryLine, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
 import { allowStores, browseUpdatesOn, canRead, observeTab } from '../lib/browsing.ts';
 import { browseOnlyStore, domainOf, sameListing } from '../../../shared/src/urls.ts';
 import type { Group, Item, Suggestion } from '../lib/types.ts';
@@ -183,7 +183,7 @@ function renderConfirm(r: PageProduct, suggestions: Suggestion[] = []) {
     try {
       const pct = Number(threshold.value);
       await api.addItem({
-        url, title: title.value.trim(), readTitle: p.title ?? undefined, store: r.store, priceCents: p.priceCents ?? null, wasPriceCents: p.wasPriceCents ?? null, stock: p.stock,
+        url, title: title.value.trim(), readTitle: p.title ?? undefined, store: r.store, priceCents: p.priceCents ?? null, memberPriceCents: p.memberPriceCents ?? null, wasPriceCents: p.wasPriceCents ?? null, stock: p.stock,
         currency: p.currency, imageUrl: p.imageUrl ?? null, gtin: p.gtin ?? null, mpn: p.mpn ?? null, sku: p.sku ?? null, brand: p.brand ?? null,
         settings: { alertAnyDrop: anyDrop.checked, dropThresholdPct: pct === defaultThreshold ? null : pct, alertBackInStock: backInStock.checked, targetPriceCents: target.value() },
         groupId: choice.value(), browseOnly: browseOnly.checked,
@@ -271,6 +271,7 @@ function itemEl(it: Item): HTMLLIElement {
         h('span.store', null, it.store),
       ),
       sellerLine(it),
+      memberLine(it),
       homeStoreLine(it),
       deliveryLine(it),
       purchaseLine(it),

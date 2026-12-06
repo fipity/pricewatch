@@ -26,6 +26,7 @@ import type { Watchdog } from './watchdog.ts';
 import type { Backups } from './backups.ts';
 import { getLocation, setLocation, stateOf } from './location.ts';
 import { DELIVERY, DELIVERY_CHECKED, deliveryFor, deliveryRule } from './delivery.ts';
+import { PROGRAMS, effectivePrice, getMemberships, memberProgramFor, setMemberships } from './members.ts';
 import { CHAINS, STORES, STORES_CHECKED, getChoices, homeStoreFor, setChoice, type Chain } from './homestores.ts';
 
 export const VERSION = '0.1.0';
@@ -56,6 +57,8 @@ const newItem = z.object({
   settings: settings.optional(),
   /** Default: on for stores that block the server. */
   browseOnly: z.boolean().optional(),
+  /** The page's member price, beside priceCents (the price everyone pays). */
+  memberPriceCents: cents.nullable().optional(),
   /** The title the page gave (the add form shows it to edit): unchanged, checks keep it current. */
   readTitle: z.string().optional(),
 });
@@ -81,6 +84,8 @@ const observation = z.object({
   gtin: nullStr(20), mpn: nullStr(100), sku: nullStr(100), brand: nullStr(100),
   /** Amazon's buy box, as the page says it. */
   seller: nullStr(120), shipsFrom: nullStr(120), availability: nullStr(120), marketplace: z.boolean().nullable().optional(),
+  /** The page's member price; extensions from 0.14 always send it (null: none). */
+  memberPriceCents: cents.nullable().optional(),
 });
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const rangeQuery = z.object({ days: z.union([z.coerce.number().int().min(1).max(3650), z.literal('all')]).default(30) });
@@ -164,11 +169,16 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   /** A listing as the API returns it, with its wrong-product warning (if any). */
   const withFlag = (r: ItemRow, flags: Map<number, { reason: string; with: number[] }>) => {
     const f = flags.get(r.id);
-    return { ...pubBase(r), identity: { flagged: !!f, reason: f?.reason ?? null, with: f?.with ?? [], ok: !!r.identity_ok && r.identity_ok === identitySig(r) }, homeStore: homeStoreOut(r), delivery: deliveryOut(r) };
+    return { ...pubBase(r), identity: { flagged: !!f, reason: f?.reason ?? null, with: f?.with ?? [], ok: !!r.identity_ok && r.identity_ok === identitySig(r) }, homeStore: homeStoreOut(r), delivery: deliveryOut(r), member: memberOut(r) };
+  };
+  /** Your member price here, when it's the price shown: the program and the price everyone pays. */
+  const memberOut = (r: ItemRow) => {
+    if (!r.member_applied) return null;
+    return { program: memberProgramFor(getMemberships(repo.db), r.domain)?.name ?? null, publicPriceCents: r.public_price_cents };
   };
   /** Standard delivery for this listing on its own (delivery.ts); free click & collect where its pages say so. */
   const deliveryOut = (r: ItemRow) => {
-    const q = deliveryFor(r.domain, r.price_cents);
+    const q = deliveryFor(r.domain, r.price_cents, getMemberships(repo.db));
     return q && { ...q, freeCollect: !!deliveryRule(r.domain)?.freeCollect };
   };
   /** Your home store for this listing's chain, and its stock there at the last check (only if read for that store). */
@@ -258,6 +268,16 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
    * Home stores: each chain's stores (in your saved location's state, else all,
    * by state) and the one you chose. Store lists are public directory data.
    */
+  /** Member programs: which you're in (private, on this server). */
+  app.get('/api/settings/memberships', async () => {
+    const mine = getMemberships(repo.db);
+    return { programs: PROGRAMS.map((p) => ({ id: p.id, name: p.name, memberPrices: p.memberPrices, note: p.note ?? null, member: mine.has(p.id) })) };
+  });
+  app.put('/api/settings/memberships', async (req) => {
+    const { programs } = z.object({ programs: z.array(z.string().max(30)).max(50) }).parse(req.body);
+    return { programs: [...setMemberships(repo.db, programs)] };
+  });
+
   app.get('/api/home-stores', async () => {
     const choices = getChoices(repo.db);
     const state = getLocation(repo.db)?.state ?? null;
@@ -326,7 +346,11 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
       alertBackInStock: b.settings?.alertBackInStock, targetPriceCents: b.settings?.targetPriceCents,
       browseOnly: b.browseOnly ?? !!browseOnlyStore(u.hostname),
       titleFromPage: b.readTitle !== undefined && b.readTitle.trim() === b.title,
-      seen: { priceCents: b.priceCents, wasPriceCents: b.wasPriceCents, stock: b.stock },
+      seen: (() => {
+        const member = !!memberProgramFor(getMemberships(repo.db), u.hostname) && b.priceCents != null && b.memberPriceCents != null;
+        return { priceCents: effectivePrice(b.priceCents ?? null, b.memberPriceCents ?? null, member), wasPriceCents: b.wasPriceCents, stock: b.stock,
+          publicCents: b.priceCents ?? null, memberCents: b.priceCents != null ? b.memberPriceCents ?? null : null, memberApplied: member };
+      })(),
     });
     return reply.code(201).send({ item: pub(row) });
   });

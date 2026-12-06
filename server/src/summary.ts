@@ -77,7 +77,7 @@ export function buildSummary(repo: Repo, cfg: Config, deps: SummaryDeps = {}, no
 
   for (const it of repo.items()) {
     const name = groups.get(it.group_id)?.name ?? it.title;
-    const base = { itemId: it.id, groupId: it.group_id, name, store: it.store, url: it.url, priceCents: it.price_cents };
+    const base = { itemId: it.id, groupId: it.group_id, name, store: it.member_applied ? `${it.store} (member price)` : it.store, url: it.url, priceCents: it.price_cents };
     if (it.paused) continue;
     if (flags.has(it.id)) check.push({ ...base, title: it.title, reason: flags.get(it.id)! });
     const pu = purchases.get(it.id);

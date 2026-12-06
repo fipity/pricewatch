@@ -1,5 +1,5 @@
 import { getSettings, originPattern } from './settings.ts';
-import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, ServerStatus, StoreSection, Suggestion, BackupStatus, Policies, WeekSummary, SummarySchedule, UserLocation, HomeStores } from './types.ts';
+import type { AlertEntry, ExtractResponse, Find, FindTiming, Group, GroupHistory, Item, LastFind, Range, ServerStatus, StoreSection, Suggestion, BackupStatus, Policies, WeekSummary, SummarySchedule, UserLocation, HomeStores, MemberProgram } from './types.ts';
 
 export type ApiErrorKind = 'not_configured' | 'no_permission' | 'unreachable' | 'unauthorized' | 'exists' | 'http';
 
@@ -75,6 +75,8 @@ export const api = {
   /** Your location (private, on your server): for delivery costs and home stores. */
   location: () => call<{ location: UserLocation | null }>('GET', '/api/settings/location').then((r) => r.location),
   setLocation: (loc: { postcode: string; suburb: string } | null) => call<{ location: UserLocation | null }>('PUT', '/api/settings/location', loc).then((r) => r.location),
+  memberships: () => call<{ programs: MemberProgram[] }>('GET', '/api/settings/memberships').then((r) => r.programs),
+  setMemberships: (programs: string[]) => call<{ programs: string[] }>('PUT', '/api/settings/memberships', { programs }).then((r) => r.programs),
   homeStores: () => call<HomeStores>('GET', '/api/home-stores'),
   setHomeStore: (chain: string, storeId: string | null) => call<{ choice: string | null }>('PUT', `/api/home-stores/${chain}`, { storeId }),
   summary: (days = 7) => call<{ summary: WeekSummary; schedule: SummarySchedule | null }>('GET', `/api/summary?days=${days}`),

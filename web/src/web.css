@@ -201,3 +201,6 @@ form.location input[name="postcode"] { width: 6em; }
 .home-stores { display: grid; gap: 8px; margin-bottom: 10px; }
 .home-stores label { display: grid; grid-template-columns: 9em 1fr; gap: 8px; align-items: center; }
 .home-stores select { max-width: 100%; }
+.programs { display: grid; gap: 8px; margin-bottom: 10px; }
+.programs label.program { display: flex; gap: 8px; align-items: baseline; }
+

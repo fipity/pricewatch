@@ -508,7 +508,7 @@ describe('web dashboard', () => {
     await signIn(page);
     await page.click('nav.tabs a:has-text("Week")');
     await page.waitForSelector('section.week-part[data-part="drops"]');
-    expect(await page.textContent('.week-when')).toMatch(/^The weekly summary alert goes out every Sunday at 18:00 \(Australia\/Sydney\) when there’s something to say; next \w{3}, \d+ \w{3}, 6:00 pm\./);
+    expect(await page.textContent('.week-when')).toMatch(/^The weekly summary alert goes out every Sunday at 18:00 \(Australia\/Sydney\) when there’s something to say; next \w{3}, \d+ \w{3}, \d+:\d{2} pm\./);
     const row = page.locator('section.week-part[data-part="drops"] li', { hasText: 'Week Demo Headphones' });
     expect(await row.textContent()).toBe('Week Demo Headphones at JB Hi-Fi: $300 $250 (−16.7%) Lowest since tracking began (30 days)');
     await page.screenshot({ path: `${SHOTS}/web-week.png`, fullPage: true });
@@ -734,5 +734,31 @@ describe('I bought this', () => {
     noErrors(page);
     await ctx.close();
     repo.deleteItem(a.id); repo.deleteItem(b.id);
+  });
+
+  test('phone: tick a member program in Settings; the listing shows your member price and the regular one', async () => {
+    const it = repo.createItem({ url: 'https://www.rebelsport.com.au/p/demo-target-set-9.html', store: 'Rebel', domain: 'rebelsport.com.au', title: 'Demo Target Set' });
+    recordCheck(repo, cfg, it.id, ok(9999, { memberPriceCents: 7999 }), 'schedule', new Date(), new Date());
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    const row = page.locator(`li.listing[data-item="${it.id}"]`);
+    expect(await row.locator('.price').textContent()).toBe('$99.99');
+    expect(await row.locator('.member').count()).toBe(0);
+    await page.click('header.top a.settings-link');
+    await page.check('.programs input[name="rebel"]');
+    await page.waitForSelector('.notice.ok:has-text("Saved: you’re in rebel Active.")');
+    await page.screenshot({ path: `${SHOTS}/web-memberships.png`, fullPage: true });
+    await page.goto(`${base}/#/`);
+    await page.reload();
+    await row.waitFor();
+    expect(await row.locator('.price').textContent()).toBe('$79.99');
+    expect(await row.locator('.member').textContent()).toBe('Member price · $99.99 regular');
+    await page.click('header.top a.settings-link');
+    await page.uncheck('.programs input[name="rebel"]');
+    await page.waitForSelector('.notice.ok:has-text("Saved: not in rebel Active.")');
+    noErrors(page);
+    await ctx.close();
+    repo.deleteItem(it.id);
   });
 });

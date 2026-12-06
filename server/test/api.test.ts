@@ -521,3 +521,22 @@ describe('home stores', () => {
     repo.deleteItem(it.id);
   });
 });
+
+describe('memberships', () => {
+  test('lists programs, saves yours, and a listing shows its member price with the price everyone pays', async () => {
+    const list = (await app.inject({ url: '/api/settings/memberships', headers: auth })).json().programs;
+    expect(list.find((p: { id: string }) => p.id === 'rebel')).toMatchObject({ name: 'rebel Active', memberPrices: true, member: false });
+    expect(list.find((p: { id: string }) => p.id === 'repco').note).toMatch(/No member prices/);
+    const put = await app.inject({ method: 'PUT', url: '/api/settings/memberships', headers: auth, payload: { programs: ['rebel'] } });
+    expect(put.json()).toEqual({ programs: ['rebel'] });
+    const res = await add({ url: 'https://www.rebelsport.com.au/p/target-set-1.html', title: 'Target set', priceCents: 9999, memberPriceCents: 7999, stock: 'in_stock' });
+    const id = res.json().item.id;
+    // What the add form saw is the first reading: your (member) price, both kept.
+    expect(res.json().item.member).toEqual({ program: 'rebel Active', publicPriceCents: 9999 });
+    expect(repo.history(id).map((h) => [h.price_cents, h.public_price_cents, h.member_price_cents])).toEqual([[7999, 9999, 7999]]);
+    await app.inject({ method: 'PUT', url: '/api/settings/memberships', headers: auth, payload: { programs: [] } });
+    expect((await app.inject({ url: `/api/items/${id}`, headers: auth })).json().item.member).toBeNull();
+    expect(repo.history(id)[0]!.price_cents).toBe(9999);
+    repo.deleteItem(res.json().item.id);
+  });
+});

@@ -394,10 +394,13 @@ export const countsDelivery = (p: Policy) => !!p.conditions?.some((c) => /^Their
 
 export function hintsFor(items: ItemRow[], now = new Date()): Hint[] {
   const out: Hint[] = [];
+  // Policies compare the prices everyone pays: member prices on neither side.
+  const pub = (r: ItemRow) => r.public_price_cents ?? r.price_cents;
   for (const m of items) {
     const policy = policyFor(m.domain);
     if (!policy || !OFFERS.includes(policy.kind)) continue;
-    if (m.price_cents === null || m.stock === 'out_of_stock' || m.paused) continue;
+    const mp = pub(m);
+    if (mp === null || m.stock === 'out_of_stock' || m.paused) continue;
     // Its own marketplace sellers' items aren't covered (Bunnings Marketplace).
     if (policy.ownMarketplaceExcluded && m.marketplace === 1) continue;
     const brandText = `${m.brand ?? ''} ${m.title}`.toLowerCase();
@@ -406,12 +409,13 @@ export function hintsFor(items: ItemRow[], now = new Date()): Hint[] {
     let best: Hint | null = null;
     for (const c of items) {
       if (c.id === m.id || bare(c.domain) === bare(m.domain) || c.paused) continue;
-      if (c.stock !== 'in_stock' || c.price_cents === null || c.price_cents >= m.price_cents) continue;
+      const cp = pub(c);
+      if (c.stock !== 'in_stock' || cp === null || cp >= mp) continue;
       // Where the policy counts delivery, the competitor's price is with its delivery (when known).
       const withDelivery = countsDelivery(policy);
-      const fee = withDelivery ? deliveryFor(c.domain, c.price_cents)?.feeCents ?? null : undefined;
-      const theirs = c.price_cents + (fee ?? 0);
-      if (theirs >= m.price_cents) continue;
+      const fee = withDelivery ? deliveryFor(c.domain, cp)?.feeCents ?? null : undefined;
+      const theirs = cp + (fee ?? 0);
+      if (theirs >= mp) continue;
       const readAt = lastReadAt(c);
       if (!readAt || now.getTime() - Date.parse(readAt) > FRESH_DAYS * 86_400_000) continue;
       const id = identity(m, c);
@@ -440,16 +444,18 @@ export function hintsFor(items: ItemRow[], now = new Date()): Hint[] {
       const kind = policy.kind as Hint['kind'];
       const pct = kind === 'beat' ? policy.pct! : null;
       const resultCents = pct !== null ? Math.round(theirs * (1 - pct / 100)) : theirs;
-      const shown = fee ? `${money(theirs)} with delivery` : money(c.price_cents);
+      const shown = fee ? `${money(theirs)} with delivery` : money(cp);
       const h: Hint = {
-        matcherItemId: m.id, matcherStore: m.store, matcherPriceCents: m.price_cents,
-        competitorItemId: c.id, competitorStore: c.store, competitorPriceCents: c.price_cents, ...(withDelivery && { competitorDeliveryCents: fee }),
+        matcherItemId: m.id, matcherStore: m.store, matcherPriceCents: mp,
+        competitorItemId: c.id, competitorStore: c.store, competitorPriceCents: cp, ...(withDelivery && { competitorDeliveryCents: fee }),
         kind, pct, resultCents, identity: id, caveats, competitorReadAt: readAt, competitorBrowseOnly: !!c.browse_only,
         policy: { store: policy.store, source: policy.source, checked: policy.checked, claim: policy.claim ?? null, conditions: policy.conditions ?? [] },
         text: '', competitorText: '',
       };
       h.text = `${c.store} has it for ${shown}: ${policy.store} ${offerPhrase(kind, pct, 'that')}${kind === 'match' || kind === 'may_match' ? '' : `, ${resultPhrase(h)}`}`;
       h.competitorText = `${policy.store} ${offerPhrase(kind, pct, 'this')}: show them ${shown} at ${c.store}${kind === 'match' || kind === 'may_match' ? '' : `, ${resultPhrase(h)}`}`;
+      // You already pay less there as a member: nothing to ask for.
+      if (m.member_applied && m.price_cents !== null && m.price_cents <= h.resultCents) continue;
       if (!best || h.resultCents < best.resultCents) best = h;
     }
     if (best) out.push(best);

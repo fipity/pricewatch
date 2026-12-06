@@ -26,3 +26,14 @@ export function cardAround(el: Element, sel: string, maxUp = 8): Element | null 
   for (let i = 0; e && i < maxUp; i++, e = e.parentElement) if (e.querySelector(sel)) return e;
   return null;
 }
+
+/** Member/regular pairs from blocks on the page (extract() keeps the one matching the price read). */
+export function memberPairs(blocks: Iterable<Element>, member: (b: Element) => number | undefined, regular: (b: Element) => number | undefined) {
+  const out: { memberCents: number; regularCents: number }[] = [];
+  for (const b of blocks) {
+    const m = member(b), r = regular(b);
+    if (m !== undefined && r !== undefined) out.push({ memberCents: m, regularCents: r });
+  }
+  return out;
+}
+

@@ -1,5 +1,8 @@
 import { clean, hostIs } from '../dom.ts';
 import { storeStockFromText } from '../stock.ts';
+import { parsePriceCents } from '../money.ts';
+import { jsonLdNodes } from '../generic/jsonld.ts';
+import { memberPairs, priceAt } from './_helpers.ts';
 import type { Extractor, StoreStock } from '../types.ts';
 import { cardSearch, q } from './_search.ts';
 
@@ -27,6 +30,25 @@ function yourStore(doc: Document): StoreStock | undefined {
   return stock && { stock };
 }
 
+/**
+ * Member prices (rebel Active, Club BCF, Supercheap Club): JSON-LD's
+ * priceSpecification has one valid for a member tier beside the regular one;
+ * else the page's "Member Price" beside the sale price.
+ */
+function memberOffers(doc: Document) {
+  const out: { memberCents: number; regularCents: number }[] = [];
+  for (const n of jsonLdNodes(doc)) {
+    const offers = Array.isArray(n.offers) ? n.offers : n.offers ? [n.offers] : [];
+    for (const o of offers) {
+      const specs: Record<string, unknown>[] = Array.isArray(o?.priceSpecification) ? o.priceSpecification : [];
+      const member = parsePriceCents(specs.find((s) => s.validForMemberTier)?.price as string | undefined);
+      const regular = parsePriceCents(specs.find((s) => !s.validForMemberTier)?.price as string | undefined);
+      if (member !== undefined && regular !== undefined) out.push({ memberCents: member, regularCents: regular });
+    }
+  }
+  return [...out, ...memberPairs(doc.querySelectorAll('.product-price.has-memberprice'), (b) => priceAt(b, '.member-price .text-club-price'), (b) => priceAt(b, '.price-sales'))];
+}
+
 const srg = (id: string, store: string, domain: string): Extractor => ({
   id, store,
   matches: (url) => hostIs(url, domain),
@@ -38,7 +60,7 @@ const srg = (id: string, store: string, domain: string): Extractor => ({
     price: '.product-sales-price, .price-sales',
     isProductUrl: (url) => /^\/p\/.+\.html$/.test(url.pathname),
   }),
-  extract: (doc, url) => (/^\/p\/.+\.html$/.test(url.pathname) ? { isProduct: true, storeStock: yourStore(doc) } : null),
+  extract: (doc, url) => (/^\/p\/.+\.html$/.test(url.pathname) ? { isProduct: true, storeStock: yourStore(doc), memberOffers: memberOffers(doc) } : null),
 });
 
 export const bcf = srg('bcf', 'BCF', 'bcf.com.au');

@@ -207,6 +207,17 @@ const MIGRATIONS: string[] = [
   // (JSON: { id: the store it was read for, stock, note? }); null without one.
   // Not in price_history: online stock stays the stock that alerts and history use.
   `ALTER TABLE items ADD COLUMN store_stock TEXT;`,
+  // 13: member prices. price_cents is your price: the member price where you're
+  // in that store's program (members.ts), else the price everyone pays. Both
+  // are kept, on the listing and each history row, so joining or leaving
+  // recomputes everything; member_applied says which one price_cents is.
+  `ALTER TABLE items ADD COLUMN public_price_cents INTEGER;
+   ALTER TABLE items ADD COLUMN member_price_cents INTEGER;
+   ALTER TABLE items ADD COLUMN member_applied INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE price_history ADD COLUMN public_price_cents INTEGER;
+   ALTER TABLE price_history ADD COLUMN member_price_cents INTEGER;
+   UPDATE items SET public_price_cents = price_cents;
+   UPDATE price_history SET public_price_cents = price_cents;`,
 ];
 
 export function openDb(path: string): DB {

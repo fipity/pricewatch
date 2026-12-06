@@ -1,6 +1,6 @@
 import { hostIs } from '../dom.ts';
 import type { Extractor } from '../types.ts';
-import { NO_GUESS, NOT_PRODUCT, priceAt } from './_helpers.ts';
+import { NO_GUESS, NOT_PRODUCT, priceAt, memberPairs } from './_helpers.ts';
 import { cardSearch, q } from './_search.ts';
 
 const PRODUCT = /^\/[^/]+\/\d{6}\.html$/;
@@ -31,6 +31,10 @@ export const macpac: Extractor = {
   }),
   extract(doc, url) {
     if (!PRODUCT.test(url.pathname)) return NOT_PRODUCT;
-    return { isProduct: true, noGuess: [...NO_GUESS] };
+    return {
+      isProduct: true, noGuess: [...NO_GUESS],
+      // "A$299.99 | Members A$239.99"
+      memberOffers: memberPairs(doc.querySelectorAll('.product-price'), (b) => priceAt(b, '.price-sales.club-price .price-value'), (b) => priceAt(b, '.price-standard.has-club-price')),
+    };
   },
 };

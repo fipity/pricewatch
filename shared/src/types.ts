@@ -32,6 +32,13 @@ export interface ProductData {
    * the site guessed, so the server keeps it only where you chose a store.
    */
   storeStock?: StoreStock;
+  /**
+   * The store's member price (Round 6: Kathmandu, Macpac, Rebel, Anaconda…),
+   * only when the page pairs it with the regular price that is `priceCents`.
+   * `priceCents` stays the price everyone pays; the server decides whose price
+   * counts, from the programs you're in.
+   */
+  memberPriceCents?: number;
 }
 
 export interface StoreStock { stock: Stock; note?: string }
@@ -56,6 +63,12 @@ export type Partial_ = Partial<ProductData> & {
    * carousel's.
    */
   noGuess?: Field[];
+  /**
+   * Member/regular price pairs seen on the page (site extractors). The first
+   * whose regular price is the price finally read, with a lower member price,
+   * becomes `memberPriceCents`: another size's or a carousel's pair doesn't count.
+   */
+  memberOffers?: { memberCents: number; regularCents: number }[];
 };
 
 export interface Extractor {

@@ -7,8 +7,8 @@ import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
-import { autoFindField, deliveryLine, withDeliverySummary, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
-import type { DeliveryRule, HomeStores, HomeStoreChain, AfterPolicy, AfterPurchasePolicies, SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
+import { autoFindField, memberLine, deliveryLine, withDeliverySummary, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
+import type { MemberProgram, DeliveryRule, HomeStores, HomeStoreChain, AfterPolicy, AfterPurchasePolicies, SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
 const app = document.getElementById('app')!;
@@ -154,6 +154,7 @@ function listing(it: Item, g: Group, groupSize: number, isCheapest: boolean) {
       h('span.store', null, it.store),
       h('span.price', null, it.priceCents !== null ? money(it.priceCents, it.currency) : it.lastCheckedAt ? '–' : 'Checking…'),
       it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
+      memberLine(it),
       stockBadge(it), targetBadge(it), browseBadge(it), flagBadge(it), sellerLine(it), homeStoreLine(it), deliveryLine(it), purchaseLine(it),
       isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
       it.paused ? h('span.badge.unknown', null, 'Paused') : null,
@@ -368,7 +369,7 @@ function confirmForm(r: ExtractResponse, suggestions: Suggestion[]) {
       const pct = Number(threshold.value);
       const groupId = Number((choice?.querySelector('input:checked') as HTMLInputElement | null)?.value) || undefined;
       const item = await api.addItem({
-        url, title: title.value.trim(), readTitle: p.title ?? undefined, store: r.store ?? undefined, priceCents: p.priceCents ?? null, wasPriceCents: p.wasPriceCents ?? null, stock: p.stock,
+        url, title: title.value.trim(), readTitle: p.title ?? undefined, store: r.store ?? undefined, priceCents: p.priceCents ?? null, memberPriceCents: p.memberPriceCents ?? null, wasPriceCents: p.wasPriceCents ?? null, stock: p.stock,
         currency: p.currency, imageUrl: p.imageUrl ?? null, gtin: p.gtin ?? null, mpn: p.mpn ?? null, sku: p.sku ?? null, brand: p.brand ?? null,
         settings: { alertAnyDrop: anyDrop.checked, dropThresholdPct: pct === defaultThreshold ? null : pct, alertBackInStock: back.checked, targetPriceCents: target.value() },
         groupId,
@@ -645,8 +646,8 @@ const OFFERS = ['beat', 'beat_unstated', 'match', 'may_match'];
 /** What each store says it does, where that was read and when: the facts behind the hints. */
 async function renderSettings() {
   shell(h('p.muted.loading', null, 'Loading…'));
-  let loc, homes;
-  try { [loc, homes] = await Promise.all([api.location(), api.homeStores()]); } catch (e) { handle(e); return; }
+  let loc, homes, programs;
+  try { [loc, homes, programs] = await Promise.all([api.location(), api.homeStores(), api.memberships()]); } catch (e) { handle(e); return; }
   if (route() !== 'settings') return;
   const postcode = h('input', { name: 'postcode', inputmode: 'numeric', pattern: '\\d{4}', maxlength: 4, required: true, autocomplete: 'postal-code', value: loc?.postcode ?? '' }) as HTMLInputElement;
   const suburb = h('input', { name: 'suburb', maxlength: 40, required: true, autocomplete: 'address-level2', value: loc?.suburb ?? '' }) as HTMLInputElement;
@@ -669,7 +670,28 @@ async function renderSettings() {
         loc ? h('button.link', { type: 'button', onclick: () => void save(null) }, 'Clear') : null),
       msg),
     homeStoresSection(homes),
+    membershipsSection(programs),
   );
+}
+
+function membershipsSection(programs: MemberProgram[]) {
+  const msg = h('div');
+  const boxes: HTMLInputElement[] = [];
+  const row = (p: MemberProgram) => {
+    const box = h('input', { type: 'checkbox', name: p.id, checked: p.member ? true : null, onchange: async () => {
+      try {
+        await api.setMemberships(boxes.filter((b) => b.checked).map((b) => b.name));
+        msg.replaceChildren(notice('ok', box.checked ? `Saved: you’re in ${p.name}.` : `Saved: not in ${p.name}.`));
+      } catch (e) { msg.replaceChildren(notice('error', errText(e))); }
+    } }) as HTMLInputElement;
+    boxes.push(box);
+    return h('label.program', null, box, h('span', null, p.name, p.note ? h('span.muted', null, ` · ${p.note}`) : null));
+  };
+  return h('section.settings-page', null,
+    h('h2', null, 'Member programs'),
+    h('p', null, 'Tick the programs you’re in. Where a store shows a member price, it becomes your price there: drops, targets, the cheapest store, history and the weekly summary use it, marked “member price”. Price-match hints still use the price everyone pays (stores exclude member prices). Member delivery offers apply too. This stays on your server.'),
+    h('div.programs', null, ...programs.map(row)),
+    msg);
 }
 
 function homeStoresSection(homes: HomeStores) {

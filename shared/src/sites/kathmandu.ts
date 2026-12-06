@@ -2,7 +2,7 @@ import { clean, hostIs } from '../dom.ts';
 import { parsePriceCents } from '../money.ts';
 import { jsonLdNodes } from '../generic/jsonld.ts';
 import type { Extractor } from '../types.ts';
-import { NO_GUESS, NOT_PRODUCT, priceAt } from './_helpers.ts';
+import { NO_GUESS, NOT_PRODUCT, priceAt, memberPairs } from './_helpers.ts';
 import { cardSearch, q } from './_search.ts';
 
 const PRODUCT = /^\/products\/[^/]+\/?$/;
@@ -35,7 +35,10 @@ export const kathmandu: Extractor = {
   }),
   extract(doc, url) {
     if (!PRODUCT.test(url.pathname) || url.pathname.includes('gift-card')) return NOT_PRODUCT;
-    const base = { isProduct: true, noGuess: [...NO_GUESS], title: clean(doc.querySelector('h1')?.textContent) || undefined };
+    // "Regular: $199.98 · Member: $139.98" (Out There Rewards): every x-price block on the page; extract() keeps the product's.
+    const labelled = (b: Element, label: string) => parsePriceCents(clean([...b.querySelectorAll('p.text-label')].find((p) => clean(p.textContent) === label)?.nextElementSibling?.textContent));
+    const memberOffers = memberPairs(doc.querySelectorAll('x-price'), (b) => labelled(b, 'Member:'), (b) => labelled(b, 'Regular:'));
+    const base = { isProduct: true, noGuess: [...NO_GUESS], title: clean(doc.querySelector('h1')?.textContent) || undefined, memberOffers };
     const group = jsonLdNodes(doc).find((n) => n['@type'] === 'ProductGroup') as Obj | undefined;
     const variants: { v: Obj; o: Obj; u: URL | null }[] = (Array.isArray(group?.hasVariant) ? group!.hasVariant : []).map((v: Obj) => {
       const o: Obj = (Array.isArray(v.offers) ? v.offers[0] : v.offers) ?? {};

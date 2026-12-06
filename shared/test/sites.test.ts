@@ -178,6 +178,26 @@ describe('stock at your home store (Round 6): captured with a Sydney store from 
   });
 });
 
+describe('member prices are read beside the regular price, never as it', () => {
+  test.each([
+    ['kathmandu-member', 19998, 13998], ['kathmandu-locked', 4998, 3498], ['macpac-jacket', 29999, 23999],
+    ['anaconda-tent', 159900, 89900], ['spotlight-vip', 22000, 15400], ['rebel-archery', 9999, 7999],
+    ['bcf-member', 39999, 29999], ['petbarn-sizes', 17599, 11900],
+  ] as const)('%s: %i, member %i', (f, price, member) => {
+    const r = extractFixture(f);
+    expect([r.product.priceCents, r.product.memberPriceCents]).toEqual([price, member]);
+  });
+
+  test('a pair whose regular price isn’t the price read (carousels, other sizes) is no member price', () => {
+    expect(extractFixture('petbarn-single').product.memberPriceCents).toBeUndefined(); // the page's pairs are other products'
+    expect(extractFixture('rebel-sale').product.memberPriceCents).toBeUndefined();
+    const { doc, url } = loadFixture('kathmandu-member');
+    for (const p of doc.querySelectorAll('x-price p')) if (p.textContent?.trim() === '$199.98') p.textContent = '$189.98';
+    const r = extract(doc, url);
+    expect([r.product.priceCents, r.product.memberPriceCents]).toEqual([19998, undefined]);
+  });
+});
+
 describe('member and club prices are not the tracked price', () => {
   test('Rebel: member price ($79.99) is ignored', () => expect(extractFixture('rebel-archery').product.priceCents).toBe(9999));
   test('Anaconda: CLUB price ($899) is ignored', () => expect(extractFixture('anaconda-tent').product.priceCents).toBe(159900));

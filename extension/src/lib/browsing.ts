@@ -100,6 +100,8 @@ export async function observeTab(tabId: number, item: Watched, opts: { force?: b
       url: r.url ?? item.url, priceCents: p.priceCents ?? null, wasPriceCents: p.wasPriceCents ?? null, stock: p.stock, currency: p.currency,
       imageUrl: p.imageUrl ?? null, gtin: p.gtin ?? null, mpn: p.mpn ?? null, sku: p.sku ?? null, brand: p.brand ?? null,
       seller: p.seller ?? null, shipsFrom: p.shipsFrom ?? null, availability: p.availability ?? null, marketplace: p.marketplace ?? null,
+      // Always sent (null: none on the page), so the server knows this reader reads member prices.
+      memberPriceCents: p.memberPriceCents ?? null,
     });
     return remember(res.recorded
       ? { ...base, outcome: res.changed ? 'recorded' : 'unchanged', priceCents: p.priceCents ?? null, alerts: res.alerts }

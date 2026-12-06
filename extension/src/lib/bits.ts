@@ -22,6 +22,12 @@ export const sellerLine = (it: Item) => (it.seller
   ? h('span.seller', { title: it.marketplace ? 'A marketplace seller: store price-match policies often leave these out' : '' }, `Sold by ${it.seller}${it.shipsFrom ? ` · ships from ${it.shipsFrom}` : ''}`)
   : it.availability?.startsWith('No featured offer') ? h('span.seller', null, 'No featured offer: only other sellers’ offers (see all buying options)') : null);
 
+/** "Member price · $199.98 regular": the price shown is your member price (not a sale: no strike-through). */
+export const memberLine = (it: Item) => (it.member
+  ? h('span.member', { title: it.member.program ? `Your ${it.member.program} price (Settings → Member programs)` : '' },
+    'Member price', it.member.publicPriceCents !== null ? ` · ${money(it.member.publicPriceCents, it.currency)} regular` : '')
+  : null);
+
 /** Standard delivery for this item alone: "+$9.95 delivery (free on orders over $99) · free click & collect". */
 export const deliveryLine = (it: Item) => {
   const d = it.delivery;

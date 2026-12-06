@@ -94,7 +94,7 @@ export function decideAlerts(ev: CheckEvent, cfg: Config, ctx: { note?: string |
       const change = pct(oldPrice, newPrice);
       const fromRef = pct(ref, newPrice);
       const big = fromRef >= threshold;
-      const lines = [`${money(oldPrice)} → ${money(newPrice)} (−${fmtPct(change)}) at ${item.store}`];
+      const lines = [`${money(oldPrice)} → ${money(newPrice)} (−${fmtPct(change)}) at ${item.store}${memberTag(item)}`];
       if (big && ref !== oldPrice) lines.push(`Down ${fmtPct(fromRef)} from ${money(ref)}`);
       if (ctx.note) lines.push(ctx.note);
       if (item.was_price_cents && item.was_price_cents > newPrice) lines.push(`Store's "was" price: ${money(item.was_price_cents)}`);
@@ -134,9 +134,12 @@ export function decideAlerts(ev: CheckEvent, cfg: Config, ctx: { note?: string |
   return { alerts, refCents: ref, targetAlerted };
 }
 
+/** " (member price)" where your price at this listing is the store's member price. */
+const memberTag = (item: ItemRow) => (item.member_applied ? ' (member price)' : '');
+
 /** "At your target" alert: price, target, plus any lines from the alerts it replaces. */
 export function targetAlert(item: ItemRow, price: number, dedupeKey: string, extra: string[]): Alert {
-  const lines = [`${money(price)} at ${item.store} (your target: ${money(item.target_price_cents!)})`, ...extra];
+  const lines = [`${money(price)} at ${item.store}${memberTag(item)} (your target: ${money(item.target_price_cents!)})`, ...extra];
   if (item.was_price_cents && item.was_price_cents > price) lines.push(`Store's "was" price: ${money(item.was_price_cents)}`);
   return {
     kind: 'target', itemId: item.id, dedupeKey, priority: 'high',

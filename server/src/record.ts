@@ -3,6 +3,7 @@ import { nowIso, tx } from './db.ts';
 import type { ItemRow, Repo } from './repo.ts';
 import type { Config } from './config.ts';
 import { homeStoreFor } from './homestores.ts';
+import { effectivePrice, getMemberships, memberProgramFor } from './members.ts';
 import type { CheckOutcome, Trigger } from './checker/types.ts';
 
 /** What changed in one check, for alerting (phase 3) and logs. */
@@ -55,7 +56,11 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
 
     if (status === 'ok' && p) {
       const last = repo.lastReading(itemId); // server or browse: a drop already seen while browsing isn't news
-      const price = p.priceCents ?? null;
+      // Your price: the member price where you're in the store's program (members.ts).
+      const publicCents = p.priceCents ?? null;
+      const memberCents = publicCents !== null ? p.memberPriceCents ?? null : null;
+      const member = !!memberProgramFor(getMemberships(repo.db), before.domain);
+      const price = effectivePrice(publicCents, memberCents, member);
       const stock = p.stock;
       ev.baseline = !before.baseline_at;
       ev.prev = last ? { priceCents: last.price_cents, stock: last.stock } : undefined;
@@ -66,7 +71,7 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
       // A hidden price on an out-of-stock page is not a price change.
       const priceChanged = price !== null && price !== last?.price_cents;
       if (!last || priceChanged || stock !== last.stock) {
-        repo.addHistory(itemId, at, price, p.wasPriceCents ?? null, stock, 'server');
+        repo.addHistory(itemId, at, price, p.wasPriceCents ?? null, stock, 'server', { publicCents, memberCents });
         ev.historyId = Number((repo.db.prepare('SELECT last_insert_rowid() AS id').get() as { id: number }).id);
       }
       repo.db.prepare(`UPDATE items SET
@@ -82,6 +87,10 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
         price, p.wasPriceCents ?? null, stock, p.title ?? null, siteStore, siteStore, p.imageUrl ?? null, p.gtin ?? null, p.mpn ?? null, p.sku ?? null, p.brand ?? null,
         ...buyBoxArgs(p),
         at, at, at, nextCheckAt(cfg, now), itemId);
+      if (publicCents !== null) {
+        repo.db.prepare('UPDATE items SET public_price_cents = ?, member_price_cents = ?, member_applied = ? WHERE id = ?')
+          .run(publicCents, memberCents, member && memberCents !== null ? 1 : 0, itemId);
+      }
       // Stock at your home store: only where you chose one (pages also show a store
       // the site guessed from the server's IP), and remembered with the store it was for.
       const home = homeStoreFor(repo.db, before.domain);
@@ -129,6 +138,12 @@ export interface Observation {
   priceCents: number | null; wasPriceCents: number | null; stock: Stock;
   title?: string | null; imageUrl?: string | null; gtin?: string | null; mpn?: string | null; sku?: string | null; brand?: string | null;
   seller?: string | null; shipsFrom?: string | null; availability?: string | null; marketplace?: boolean | null;
+  /**
+   * The page's member price (null: none shown). Undefined: an extension older
+   * than 0.14, which doesn't send it; where your membership applies its price
+   * isn't comparable to yours, so only stock is taken from it.
+   */
+  memberPriceCents?: number | null;
 }
 export type ObserveSkip = 'recent' | 'paused' | 'no_price' | 'gone';
 
@@ -150,7 +165,11 @@ export function recordObservation(repo: Repo, itemId: number, o: Observation, no
 
     const at = nowIso(now);
     const last = repo.lastReading(itemId);
-    const price = o.priceCents;
+    const member = !!memberProgramFor(getMemberships(repo.db), before.domain);
+    const oldClient = member && o.memberPriceCents === undefined;
+    const publicCents = oldClient ? before.public_price_cents : o.priceCents;
+    const memberCents = oldClient ? before.member_price_cents : publicCents !== null ? o.memberPriceCents ?? null : null;
+    const price = oldClient ? before.price_cents : effectivePrice(publicCents, memberCents, member);
     const was = o.wasPriceCents !== null && price !== null && o.wasPriceCents > price ? o.wasPriceCents : null;
     const ev: CheckEvent = {
       item: before, before, trigger: 'browse', baseline: !before.baseline_at, retrying: false, becameBroken: false,
@@ -160,7 +179,7 @@ export function recordObservation(repo: Repo, itemId: number, o: Observation, no
     };
     const priceChanged = price !== null && price !== last?.price_cents;
     if (!last || priceChanged || o.stock !== last.stock) {
-      repo.addHistory(itemId, at, price, was, o.stock, 'browse');
+      repo.addHistory(itemId, at, price, was, o.stock, 'browse', { publicCents, memberCents });
       ev.historyId = Number((repo.db.prepare('SELECT last_insert_rowid() AS id').get() as { id: number }).id);
     }
     repo.db.prepare(`UPDATE items SET
@@ -169,6 +188,10 @@ export function recordObservation(repo: Repo, itemId: number, o: Observation, no
         marketplace = CASE WHEN ? THEN ? ELSE COALESCE(?, marketplace) END,
         seller = CASE WHEN ? THEN ? ELSE seller END, ships_from = CASE WHEN ? THEN ? ELSE ships_from END, availability = CASE WHEN ? THEN ? ELSE availability END
       WHERE id = ?`).run(price, was, o.stock, at, at, o.imageUrl ?? null, o.gtin ?? null, o.mpn ?? null, o.sku ?? null, o.brand ?? null, ...buyBoxArgs(o), itemId);
+    if (!oldClient && publicCents !== null) {
+      repo.db.prepare('UPDATE items SET public_price_cents = ?, member_price_cents = ?, member_applied = ? WHERE id = ?')
+        .run(publicCents, memberCents, member && memberCents !== null ? 1 : 0, itemId);
+    }
     ev.item = repo.item(itemId)!;
     return ev;
   });

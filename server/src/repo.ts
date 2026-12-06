@@ -21,10 +21,12 @@ export interface ItemRow {
   title_edited: number;
   /** JSON { id, stock, note? }: stock at your home store at the last check (homestores.ts). */
   store_stock: string | null;
+  /** The price everyone pays, and the member price (members.ts); price_cents is yours. */
+  public_price_cents: number | null; member_price_cents: number | null; member_applied: number;
 }
 export interface PurchaseRow { id: number; item_id: number; price_cents: number; bought_on: string; window: string; alerted_cents: number | null; created_at: string }
 export interface GroupRow { id: number; name: string; gtin: string | null; mpn: string | null; created_at: string; auto_find: number }
-export interface HistoryRow { id: number; item_id: number; observed_at: string; price_cents: number | null; was_price_cents: number | null; stock: Stock; source: string }
+export interface HistoryRow { id: number; item_id: number; observed_at: string; price_cents: number | null; was_price_cents: number | null; stock: Stock; source: string; public_price_cents?: number | null; member_price_cents?: number | null }
 
 export interface NewItem {
   url: string; store: string; domain: string; title: string; imageUrl?: string | null; currency?: string;
@@ -36,7 +38,8 @@ export interface NewItem {
   /** The title is the page's own (default: yours, kept as given). */
   titleFromPage?: boolean;
   /** What the extension saw when the item was added; stored as history, never alerted on. */
-  seen?: { priceCents?: number | null; wasPriceCents?: number | null; stock?: Stock };
+  /** What the add form saw. priceCents is your price; publicCents/memberCents the two the page showed (members.ts). */
+  seen?: { priceCents?: number | null; wasPriceCents?: number | null; stock?: Stock; publicCents?: number | null; memberCents?: number | null; memberApplied?: boolean };
 }
 
 /** The last good reading, by a server check or while browsing. */
@@ -61,6 +64,8 @@ export const itemPublic = (r: ItemRow, defaultThreshold: number) => ({
   seller: r.seller, shipsFrom: r.ships_from, availability: r.availability,
 });
 export type ItemPublic = ReturnType<typeof itemPublic>;
+
+const prices = (seen: NonNullable<NewItem['seen']>) => ({ publicCents: seen.publicCents !== undefined ? seen.publicCents : seen.priceCents ?? null, memberCents: seen.memberCents ?? null });
 
 export class Repo {
   readonly db: DB;
@@ -112,11 +117,15 @@ export class Repo {
         // No server check will set a baseline: what you saw when adding it is the
         // first reading (its baseline, never alerted), as if seen while browsing.
         const at = nowIso(now);
-        this.addHistory(id, at, seen.priceCents ?? null, seen.wasPriceCents ?? null, seen.stock ?? 'unknown', 'browse');
+        this.addHistory(id, at, seen.priceCents ?? null, seen.wasPriceCents ?? null, seen.stock ?? 'unknown', 'browse', prices(seen));
         this.db.prepare('UPDATE items SET price_cents = ?, was_price_cents = ?, stock = ?, baseline_at = ?, last_seen_at = ?, alert_ref_cents = ? WHERE id = ?')
           .run(seen.priceCents ?? null, seen.wasPriceCents ?? null, seen.stock ?? 'unknown', at, at, seen.priceCents ?? null, id);
       } else if (seen) {
-        this.addHistory(id, nowIso(now), seen.priceCents ?? null, seen.wasPriceCents ?? null, seen.stock ?? 'unknown', 'extension');
+        this.addHistory(id, nowIso(now), seen.priceCents ?? null, seen.wasPriceCents ?? null, seen.stock ?? 'unknown', 'extension', prices(seen));
+      }
+      if (seen) {
+        const pr = prices(seen);
+        this.db.prepare('UPDATE items SET public_price_cents = ?, member_price_cents = ?, member_applied = ? WHERE id = ?').run(pr.publicCents, pr.memberCents, seen.memberApplied ? 1 : 0, id);
       }
       return this.item(id)!;
     });
@@ -166,9 +175,10 @@ export class Repo {
     if (n.n === 0) this.db.prepare('DELETE FROM groups WHERE id = ?').run(groupId);
   }
 
-  addHistory(itemId: number, at: string, price: number | null, was: number | null, stock: Stock, source = 'server') {
-    this.db.prepare('INSERT INTO price_history (item_id, observed_at, price_cents, was_price_cents, stock, source) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(itemId, at, price, was, stock, source);
+  /** `prices`: the two the page showed (members.ts), when price is your price from them. */
+  addHistory(itemId: number, at: string, price: number | null, was: number | null, stock: Stock, source = 'server', prices?: { publicCents: number | null; memberCents: number | null }) {
+    this.db.prepare('INSERT INTO price_history (item_id, observed_at, price_cents, was_price_cents, stock, source, public_price_cents, member_price_cents) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(itemId, at, price, was, stock, source, prices ? prices.publicCents : price, prices?.memberCents ?? null);
   }
 
   /**
