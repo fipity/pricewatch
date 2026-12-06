@@ -235,9 +235,10 @@ export function purchaseDropLines(d: PurchaseDrop): string[] {
   lines.push(`${windowLine(d.window, d.today)}.`);
   const g = d.window.guarantee;
   if (g && d.today <= g.until) {
-    const low = Math.min(d.nowCents, ...d.elsewhere.map((e) => e.priceCents));
-    const at = low < d.nowCents ? ` (lowest now: ${money(low)} at ${d.elsewhere[0]!.store})` : '';
-    lines.push(`If you bought Gold Service Extras with it: ${d.window.store} gives ${g.text} within ${g.days} days (until ${dayText(g.until, d.today)}), about ${money(Math.round((d.paidCents - low) * 1.2))}${at}. ${g.claim}.`);
+    // Its approved-competitor list couldn't be read: another store's price is only an "if".
+    const other = d.elsewhere[0];
+    const also = other ? ` ${other.store} has it for ${money(other.priceCents)}: if it’s on the approved list, about ${money(Math.round((d.paidCents - other.priceCents) * 1.2))}.` : '';
+    lines.push(`If you bought Gold Service Extras with it: ${d.window.store} gives ${g.text} within ${g.days} days (until ${dayText(g.until, d.today)}), about ${money(Math.round(down * 1.2))} for its own drop.${also} ${g.claim}.`);
   }
   if (d.window.seller && d.item.seller && d.item.seller !== d.window.seller) lines.push(`Sold by ${d.item.seller} now (you bought from ${d.window.seller}).`);
   return lines;

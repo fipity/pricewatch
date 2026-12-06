@@ -1144,4 +1144,4 @@ not found / Bunnings Marketplace, Scorptec, the Good Guys guarantee line,
 seller changed), alert tests (takeover, new low only, out of stock,
 Back in stock riding along, Centre Com, Scorptec default, after the
 watch), API, summary, dashboard e2e (buy, drop, Week, policies table,
-remove), popup e2e. 272 shared, 247 server, 17 extension, 15 web.
+remove), popup e2e, a browse reading right after an ordinary drop alert. 272 shared, 248 server, 17 extension, 15 web.

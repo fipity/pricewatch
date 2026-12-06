@@ -211,7 +211,8 @@ export class Alerter {
     }
     const fresh = tx(this.repo.db, () => {
       this.repo.db.prepare('UPDATE items SET alert_ref_cents = ?, target_alerted = ? WHERE id = ?').run(refCents, targetAlerted, ev.item.id);
-      if (bought) this.repo.setPurchaseAlerted(bought.purchaseId, bought.cents);
+      // Only once it's really going out (never held): a later check at this price would otherwise stay quiet.
+      if (bought && alerts.some((a) => a.dedupeKey === bought.alert.dedupeKey)) this.repo.setPurchaseAlerted(bought.purchaseId, bought.cents);
       if (alerts.some((a) => a.kind === 'broken')) this.repo.db.prepare('UPDATE items SET broken_alerted = 1 WHERE id = ?').run(ev.item.id);
       return alerts.filter((a) => this.insert(a));
     });

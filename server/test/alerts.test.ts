@@ -1,7 +1,7 @@
 import { windowFor } from '../src/aftersales.ts';
 import { describe, expect, test } from 'vitest';
 import { Alerter, decideAlerts, type Alert } from '../src/alerts.ts';
-import { recordCheck } from '../src/record.ts';
+import { recordCheck, recordObservation, type CheckEvent } from '../src/record.ts';
 import { fail, newItem, ok, silentLog, testConfig, testRepo } from './helpers.ts';
 import type { CheckOutcome } from '../src/checker/types.ts';
 import type { Stock } from '@pricewatch/shared';
@@ -301,6 +301,17 @@ describe('down since you bought it', () => {
     await t.price(40000);
     expect(kinds(await t.price(38500))).toEqual(['drop/default']); // under what was paid, not under the last alert: just the ordinary drop
     expect(kinds(await t.price(36900))).toEqual(['bought_drop/high']);
+  });
+
+  test('a reading while browsing, right after an ordinary drop alert at that price: the purchase alert still goes out', async () => {
+    const t = tracked();
+    await t.price(41800);
+    expect(kinds(await t.price(37900))).toEqual(['drop/default']);
+    const p = buy(t, 41800);
+    const ev = recordObservation(t.repo, t.id, { priceCents: 37800, wasPriceCents: null, stock: 'in_stock' }, new Date(Date.UTC(2026, 11, 1, 9)));
+    const r = await t.alerter.onCheck(ev as CheckEvent);
+    expect(kinds(r)).toEqual(['bought_drop/high']);
+    expect(t.repo.purchase(p.id)!.alerted_cents).toBe(37800);
   });
 
   test('not while out of stock; "Back in stock" rides along when it returns cheaper', async () => {

@@ -71,7 +71,7 @@ describe('the alert lines', () => {
   });
   test('The Good Guys: the Gold Service Extras guarantee, with a cheaper store', () => {
     const lines = drop(tgg, [{ store: 'JB Hi-Fi', priceCents: 36900 }]);
-    expect(lines[2]).toBe('If you bought Gold Service Extras with it: The Good Guys gives 120% of the difference as store credit when the price drops there or at an approved competitor within 30 days (until 2 Jan), about $58.80 (lowest now: $369 at JB Hi-Fi). Online claim form at thegoodguys.com.au/30-day-price-guarantee, with the lower price’s URL and date.');
+    expect(lines[2]).toBe('If you bought Gold Service Extras with it: The Good Guys gives 120% of the difference as store credit when the price drops there or at an approved competitor within 30 days (until 2 Jan), about $46.80 for its own drop. JB Hi-Fi has it for $369: if it’s on the approved list, about $58.80. Online claim form at thegoodguys.com.au/30-day-price-guarantee, with the lower price’s URL and date.');
   });
   test('Amazon: the seller changed since you bought', () => {
     const w = windowFor(at('amazon.com.au', 'Amazon AU', { seller: 'Amazon AU', marketplace: 0 }), '2026-12-03');
