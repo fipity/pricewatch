@@ -316,3 +316,32 @@ Also found:
   page title and image text alike, so the reader is unchanged; rename the
   listing (renames now stick).
 
+
+## Round 7 (planned 2026-12-06)
+
+Chosen by the user (2026-12-06): **sale-week checking** only. Not chosen:
+buttons on phone alerts, back-in-stock watch, search watch, per-item
+delivery fees, faster finds, price history export, loose ends (Tommy store
+name, Kathmandu member delivery, Supercheap member price, a weekly reader
+self-check). Same rules: one phase at a time, commit and push after each,
+stop with "how to test".
+
+Why: listings are checked every 6 hours. During the big sales, prices move
+within hours: a Boxing Day price can start online on the 24th or 25th, and a
+doorbuster can sell out before the next check. Boxing Day is about three
+weeks away. The calendar already exists (seasons.ts: EOFY, Prime Day, Black
+Friday, Boxing Day; Click Frenzy left out), but it is used only for season
+notes, not for checking.
+
+### Decisions
+
+| Topic | Decision |
+|---|---|
+| Sale dates | The general calendar from seasons.ts, plus each tracked store's own start and end where the store or its press releases publish them (for example an online Boxing Day sale starting on the 24th or an Amazon Boxing Day week starting earlier), dated and linked like the policy tables. Unpublished store dates fall back to the general window; nothing is guessed. |
+| Checking during a sale | Listings at a store whose sale is on (plus the day before it starts) are checked more often: default every 2 hours instead of 6, still within the per-store gap and jitter, never for paused or browser-only listings. The phase 31 report gives the load per store; the user confirms the interval. A setting turns sale-week checking off or changes the interval. The watchdog expects the faster rate during a sale. |
+| Telling you | The dashboard says "Boxing Day sales: checking every 2 h until 3 Jan". Drop and target alerts during a sale name it ("Boxing Day sales") and say whether the price is really the lowest pricewatch has seen, or only back to an earlier low. One sale-start alert per sale, only when something you track has already dropped ("Boxing Day sales: 3 of your listings are down, biggest −25% at JB Hi-Fi"); otherwise nothing. Alerts never name the home store. |
+
+### Phases
+
+31. **Sale dates: research.** For every store with a tracked listing (Amazon AU, Bunnings, Centre Com, JB Hi-Fi, Myer, Officeworks, Scorptec, The Good Guys, Tommy) and the other supported stores: last year's and this year's Boxing Day, EOFY and Black Friday start and end, online and in store, from the store's own pages or press releases. Report table, check load at 2-hourly checks per store, the user confirms the interval.
+32. **Sale-week checking.** Per-store sale windows (seasons.ts), faster scheduling during them, the setting, the dashboard note, sale names and "real low?" in alerts, the sale-start alert, watchdog, tests, README. Round 7 finished.
