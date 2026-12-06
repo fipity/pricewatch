@@ -18,6 +18,8 @@ export interface Item {
   lastSeenAt: string | null;
   /** Sold by a marketplace seller (true), by the store (false), or not known (null). */
   marketplace?: boolean | null;
+  /** The buy box, where the page says (Amazon AU): who sells it, who ships it when someone else, the page's availability line. */
+  seller?: string | null; shipsFrom?: string | null; availability?: string | null;
   /** Sale-pattern stats, when requested with ?stats=1 (and on history series). */
   stats?: ItemStats;
   /** [time, cents | null (out of stock)] when requested with ?spark= */

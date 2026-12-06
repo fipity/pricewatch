@@ -11,7 +11,16 @@ export const productImg = (src: string | null | undefined) => {
   return img;
 };
 
-export const stockBadge = (it: Item) => h('span', { class: `badge ${it.stock}` }, STOCK_LABEL[it.stock]);
+/** In stock / Out of stock, in the page's own words where it has them ("Only 3 left in stock", "Currently unavailable"). */
+export const stockBadge = (it: Item) => {
+  const own = it.availability?.startsWith('No featured offer') ? 'No featured offer' : it.availability;
+  return h('span', { class: `badge ${it.stock}`, title: it.availability ?? '' }, own && own.length <= 40 ? own : STOCK_LABEL[it.stock]);
+};
+
+/** "Sold by Prismtek · ships from Amazon", where the page says (Amazon's buy box). */
+export const sellerLine = (it: Item) => (it.seller
+  ? h('span.seller', { title: it.marketplace ? 'A marketplace seller: store price-match policies often leave these out' : '' }, `Sold by ${it.seller}${it.shipsFrom ? ` · ships from ${it.shipsFrom}` : ''}`)
+  : it.availability?.startsWith('No featured offer') ? h('span.seller', null, 'No featured offer: only other sellers’ offers (see all buying options)') : null);
 
 /** "Updates on visits": a browse-only listing (no server checks). */
 export const browseBadge = (it: Item) => (it.browseOnly

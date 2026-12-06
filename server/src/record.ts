@@ -73,12 +73,13 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
           title = CASE WHEN title = '' THEN COALESCE(?, title) ELSE title END,
           store = CASE WHEN ? IS NOT NULL AND store IN (domain, 'www.' || domain) THEN ? ELSE store END,
           image_url = COALESCE(image_url, ?), gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?), sku = COALESCE(sku, ?), brand = COALESCE(brand, ?),
-          marketplace = COALESCE(?, marketplace),
+          marketplace = CASE WHEN ? THEN ? ELSE COALESCE(?, marketplace) END,
+          seller = CASE WHEN ? THEN ? ELSE seller END, ships_from = CASE WHEN ? THEN ? ELSE ships_from END, availability = CASE WHEN ? THEN ? ELSE availability END,
           last_status = 'ok', last_error = NULL, last_checked_at = ?, last_ok_at = ?, baseline_at = COALESCE(baseline_at, ?),
           retry_attempt = 0, fail_streak = 0, broken_alerted = 0, next_check_at = ?
         WHERE id = ?`).run(
         price, p.wasPriceCents ?? null, stock, p.title ?? null, siteStore, siteStore, p.imageUrl ?? null, p.gtin ?? null, p.mpn ?? null, p.sku ?? null, p.brand ?? null,
-        p.marketplace === undefined ? null : p.marketplace ? 1 : 0,
+        ...buyBoxArgs(p),
         at, at, at, nextCheckAt(cfg, now), itemId);
     } else {
       const error = outcome.error ?? outcome.result?.error ?? status;
@@ -100,6 +101,18 @@ export function recordCheck(repo: Repo, cfg: Config, itemId: number, outcome: Ch
   });
 }
 
+/**
+ * A page that reports its buy box (seller or availability line: Amazon AU)
+ * replaces all of it, gaps included: a listing that loses its featured offer
+ * mustn't keep saying "Sold by Prismtek". Other pages only ever add a
+ * marketplace flag (Bunnings).
+ */
+export function buyBoxArgs(p: { seller?: string | null; shipsFrom?: string | null; availability?: string | null; marketplace?: boolean | null }) {
+  const box = p.seller != null || p.availability != null ? 1 : 0;
+  const mp = p.marketplace == null ? null : p.marketplace ? 1 : 0;
+  return [box, mp, mp, box, p.seller ?? null, box, p.shipsFrom ?? null, box, p.availability ?? null];
+}
+
 // ---------- readings from your own browsing ----------
 
 /** At most one reading per listing per 10 minutes (reloads, tabs left open). */
@@ -109,6 +122,7 @@ export const OBSERVE_EVERY_MS = 10 * 60_000;
 export interface Observation {
   priceCents: number | null; wasPriceCents: number | null; stock: Stock;
   title?: string | null; imageUrl?: string | null; gtin?: string | null; mpn?: string | null; sku?: string | null; brand?: string | null;
+  seller?: string | null; shipsFrom?: string | null; availability?: string | null; marketplace?: boolean | null;
 }
 export type ObserveSkip = 'recent' | 'paused' | 'no_price' | 'gone';
 
@@ -145,8 +159,10 @@ export function recordObservation(repo: Repo, itemId: number, o: Observation, no
     }
     repo.db.prepare(`UPDATE items SET
         price_cents = COALESCE(?, price_cents), was_price_cents = ?, stock = ?, last_seen_at = ?, baseline_at = COALESCE(baseline_at, ?),
-        image_url = COALESCE(image_url, ?), gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?), sku = COALESCE(sku, ?), brand = COALESCE(brand, ?)
-      WHERE id = ?`).run(price, was, o.stock, at, at, o.imageUrl ?? null, o.gtin ?? null, o.mpn ?? null, o.sku ?? null, o.brand ?? null, itemId);
+        image_url = COALESCE(image_url, ?), gtin = COALESCE(gtin, ?), mpn = COALESCE(mpn, ?), sku = COALESCE(sku, ?), brand = COALESCE(brand, ?),
+        marketplace = CASE WHEN ? THEN ? ELSE COALESCE(?, marketplace) END,
+        seller = CASE WHEN ? THEN ? ELSE seller END, ships_from = CASE WHEN ? THEN ? ELSE ships_from END, availability = CASE WHEN ? THEN ? ELSE availability END
+      WHERE id = ?`).run(price, was, o.stock, at, at, o.imageUrl ?? null, o.gtin ?? null, o.mpn ?? null, o.sku ?? null, o.brand ?? null, ...buyBoxArgs(o), itemId);
     ev.item = repo.item(itemId)!;
     return ev;
   });

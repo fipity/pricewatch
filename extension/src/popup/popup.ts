@@ -7,7 +7,7 @@ import { readTab, type PageProduct } from '../lib/page.ts';
 import { getSettings } from '../lib/settings.ts';
 import { serverBuild, serverNotices } from '../lib/updates.ts';
 import { sparkline } from '../lib/sparkline.ts';
-import { autoFindField, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
+import { autoFindField, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, problemLine, productImg, stockBadge, targetBadge, targetInput, whenText } from '../lib/bits.ts';
 import { allowStores, browseUpdatesOn, canRead, observeTab } from '../lib/browsing.ts';
 import { browseOnlyStore, domainOf, sameListing } from '../../../shared/src/urls.ts';
 import type { Group, Item, Suggestion } from '../lib/types.ts';
@@ -270,6 +270,7 @@ function itemEl(it: Item): HTMLLIElement {
         browseBadge(it),
         h('span.store', null, it.store),
       ),
+      sellerLine(it),
       problemLine(it),
     ),
     sparkBtn(it.title, it, it.groupId),
@@ -310,6 +311,7 @@ function groupEl(g: Group, its: Item[]): HTMLLIElement {
         browseBadge(it),
         flagBadge(it),
         isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
+        sellerLine(it),
         problemLine(it),
       ),
       sopen ? details(it, its.length, g) : null);

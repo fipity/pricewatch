@@ -99,4 +99,19 @@ describe('recordCheck', () => {
     recordCheck(repo, cfg, named.id, site('jbhifi', 'JB Hi-Fi'), 'added', t0, at(0));
     expect(repo.item(named.id)!.store).toBe('JB');
   });
+
+  test('a page that reports its buy box replaces all of it; other pages only add a marketplace flag', () => {
+    const repo = testRepo();
+    const { id } = repo.createItem(newItem(), t0);
+    recordCheck(repo, cfg, id, ok({ priceCents: 52900, seller: 'Prismtek', marketplace: true, availability: 'Only 2 left in stock' }), 'added', t0, at(0));
+    expect(repo.item(id)).toMatchObject({ seller: 'Prismtek', ships_from: null, marketplace: 1, availability: 'Only 2 left in stock' });
+    recordCheck(repo, cfg, id, ok({ priceCents: 49900, seller: 'Amazon AU', marketplace: false, availability: 'In stock' }), 'schedule', at(6), at(6));
+    expect(repo.item(id)).toMatchObject({ seller: 'Amazon AU', marketplace: 0, availability: 'In stock' });
+    // A reading without a buy box (another store's reader, say) leaves it alone.
+    recordCheck(repo, cfg, id, ok({ priceCents: 49900 }), 'schedule', at(12), at(12));
+    expect(repo.item(id)).toMatchObject({ seller: 'Amazon AU', marketplace: 0, availability: 'In stock' });
+    // Bunnings-style: just the flag.
+    recordCheck(repo, cfg, id, ok({ priceCents: 49900, marketplace: true }), 'schedule', at(18), at(18));
+    expect(repo.item(id)).toMatchObject({ seller: 'Amazon AU', marketplace: 1 });
+  });
 });

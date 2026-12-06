@@ -7,7 +7,7 @@ let id = 0;
 const row = (store: string, title: string, gtin: string | null = null, mpn: string | null = null, over: Partial<ItemRow> = {}): ItemRow => ({
   id: ++id, group_id: 1, url: `https://example.com/${id}`, store, domain: 'example.com', title, image_url: null, currency: 'AUD', gtin, mpn, sku: null, brand: 'Sony',
   alert_any_drop: 1, drop_threshold_pct: null, alert_back_in_stock: 1, target_price_cents: null, target_alerted: 0, price_cents: 50000, was_price_cents: null,
-  stock: 'in_stock', last_status: 'ok', last_error: null, browse_only: 0, last_seen_at: null, marketplace: null, identity_ok: null,
+  stock: 'in_stock', last_status: 'ok', last_error: null, browse_only: 0, last_seen_at: null, marketplace: null, identity_ok: null, seller: null, ships_from: null, availability: null,
   paused: 0, next_check_at: '', last_checked_at: null, last_ok_at: null, retry_attempt: 0, fail_streak: 0, broken_alerted: 0, created_at: '',
   ...over,
 } as ItemRow);

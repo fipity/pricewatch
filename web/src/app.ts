@@ -7,7 +7,7 @@ import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
-import { autoFindField, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
+import { autoFindField, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
 import type { SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
@@ -152,7 +152,7 @@ function listing(it: Item, g: Group, groupSize: number, isCheapest: boolean) {
       h('span.store', null, it.store),
       h('span.price', null, it.priceCents !== null ? money(it.priceCents, it.currency) : it.lastCheckedAt ? '–' : 'Checking…'),
       it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
-      stockBadge(it), targetBadge(it), browseBadge(it), flagBadge(it),
+      stockBadge(it), targetBadge(it), browseBadge(it), flagBadge(it), sellerLine(it),
       isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
       it.paused ? h('span.badge.unknown', null, 'Paused') : null,
       it.stats?.note ? h('span.note', null, it.stats.note) : null,

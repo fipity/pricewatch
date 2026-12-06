@@ -580,3 +580,29 @@ describe('wrong-product warnings', () => {
     for (const it of [jb, ow, my]) repo.deleteItem(it.id);
   });
 });
+
+describe('Amazon buy box', () => {
+  test('phone: "Sold by … · ships from Amazon" and "Only 4 left in stock"; a listing with no featured offer says so', async () => {
+    const a = repo.createItem({ url: 'https://www.amazon.com.au/dp/B0793LP27M', store: 'Amazon AU', domain: 'amazon.com.au', title: 'LEGO Kylo Ren’s Shuttle 30380' });
+    const b = repo.createItem({ url: 'https://www.amazon.com.au/dp/B0DBM2QF8F', store: 'Amazon AU', domain: 'amazon.com.au', title: 'Google TV Streamer 4K (buy box demo)' });
+    recordCheck(repo, cfg, a.id, ok(3494, { seller: 'THIL TRADING AU', shipsFrom: 'Amazon', marketplace: true, availability: 'Only 4 left in stock' }), 'schedule', new Date(), new Date());
+    recordCheck(repo, cfg, b.id, ok(15900, { seller: 'Amazon AU', marketplace: false, availability: 'In stock' }), 'schedule', new Date(), new Date());
+    recordCheck(repo, cfg, b.id, { status: 'price_not_found', durationMs: 5, result: { ok: false, error: 'price_not_found', extractor: 'amazon-au', store: 'Amazon AU', version: '2', sources: {}, product: { stock: 'out_of_stock', availability: 'No featured offer: see all buying options' } } }, 'schedule', new Date(), new Date());
+
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    const rowA = page.locator(`li.listing[data-item="${a.id}"]`);
+    expect(await rowA.locator('.badge.in_stock').textContent()).toBe('Only 4 left in stock');
+    expect(await rowA.locator('.seller').textContent()).toBe('Sold by THIL TRADING AU · ships from Amazon');
+    const rowB = page.locator(`li.listing[data-item="${b.id}"]`);
+    expect(await rowB.locator('.badge.out_of_stock').textContent()).toBe('No featured offer');
+    expect(await rowB.locator('.seller').textContent()).toBe('No featured offer: only other sellers’ offers (see all buying options)');
+    await rowA.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOTS}/web-amazon-seller.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    noErrors(page);
+    await ctx.close();
+    repo.deleteItem(a.id); repo.deleteItem(b.id);
+  });
+});

@@ -15,6 +15,8 @@ export interface ItemRow {
   marketplace: number | null;
   /** "It's the same product": identitySig() when it was said (identity.ts). */
   identity_ok: string | null;
+  /** The buy box, where the page says: seller ("Amazon AU", "Prismtek"), shipper when someone else, availability line. */
+  seller: string | null; ships_from: string | null; availability: string | null;
 }
 export interface GroupRow { id: number; name: string; gtin: string | null; mpn: string | null; created_at: string; auto_find: number }
 export interface HistoryRow { id: number; item_id: number; observed_at: string; price_cents: number | null; was_price_cents: number | null; stock: Stock; source: string }
@@ -49,6 +51,7 @@ export const itemPublic = (r: ItemRow, defaultThreshold: number) => ({
   nextCheckAt: r.next_check_at, failStreak: r.fail_streak, paused: !!r.paused, createdAt: r.created_at,
   browseOnly: !!r.browse_only, lastSeenAt: r.last_seen_at,
   marketplace: r.marketplace === null ? null : !!r.marketplace,
+  seller: r.seller, shipsFrom: r.ships_from, availability: r.availability,
 });
 export type ItemPublic = ReturnType<typeof itemPublic>;
 

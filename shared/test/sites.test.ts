@@ -1,11 +1,16 @@
 import { describe, expect, test } from 'vitest';
-import { extractFixture } from './helpers.ts';
+import { extractFixture, loadFixture } from './helpers.ts';
+import { fromHeuristics } from '../src/generic/heuristics.ts';
 
 // Saved, trimmed pages from each store (see tools/capture-fixture.mjs).
 // Expected values were read off the live pages when they were captured.
 const cases = [
   { fixture: 'amazon-instock', extractor: 'amazon-au', store: 'Amazon AU', title: /^LISEN 2 Pack 240W USB C/, price: 1599, was: 1999, stock: 'in_stock', sku: 'B0DPKLYCLK' },
   { fixture: 'amazon-sale', extractor: 'amazon-au', store: 'Amazon AU', title: /^BlueAnt X2i/, price: 4900, was: 14900, stock: 'in_stock', sku: 'B0BN28MBJ1', mpn: 'X2i', brand: 'BlueAnt' },
+  { fixture: 'amazon-by-amazon', extractor: 'amazon-au', store: 'Amazon AU', title: /^Amazon Kindle Paperwhite \(16 GB\)/, price: 24900, was: 36900, stock: 'in_stock', sku: 'B0CFPL6CFY' },
+  { fixture: 'amazon-lowstock-fba', extractor: 'amazon-au', store: 'Amazon AU', title: /^LEGO, Star Wars, Kylo Ren's Shuttle/, price: 3494, was: undefined, stock: 'in_stock', sku: 'B0793LP27M' },
+  { fixture: 'amazon-seller-ships', extractor: 'amazon-au', store: 'Amazon AU', title: /^Sony WH1000XM6/, price: 52900, was: undefined, stock: 'in_stock', sku: 'B0F7S442X8' },
+  { fixture: 'amazon-temp-oos', extractor: 'amazon-au', store: 'Amazon AU', title: /^Winning Moves Monopoly Central Coast/, price: 5998, was: 7000, stock: 'out_of_stock', sku: 'B0FWBWYBXG' },
   { fixture: 'amazon-lego', extractor: 'amazon-au', store: 'Amazon AU', title: /^LEGO Classic Medium Creative Brick Box/, price: 3895, was: 4999, stock: 'in_stock', sku: 'B00NVDP3ZU', mpn: '10696', brand: 'LEGO' },
   { fixture: 'jbhifi-instock', extractor: 'jbhifi', store: 'JB Hi-Fi', title: /^Google TV Streamer 4K$/, price: 15900, was: 21900, stock: 'in_stock', gtin: '810037291247' },
   { fixture: 'jbhifi-headphones', extractor: 'jbhifi', store: 'JB Hi-Fi', title: /^Sony 1000X THE COLLEXION/, price: 79900, was: undefined, stock: 'in_stock', gtin: '4548736171305' },
@@ -122,5 +127,46 @@ describe('stock stays with JSON-LD where the store publishes it', () => {
   });
   test.each(['costco-tree', 'anaconda-tent'])('%s reads the main buy button (no availability in markup)', (f) => {
     expect(extractFixture(f).sources.stock).toBe('site');
+  });
+});
+
+// Amazon AU's buy box (pages captured 2026-12-06): who sells it, who ships it,
+// the availability line, and pages without a featured offer.
+describe('Amazon buy box', () => {
+  const buy = (f: string) => { const p = extractFixture(f).product; return [p.seller, p.shipsFrom, p.marketplace, p.availability]; };
+  test('sold by Amazon itself', () => {
+    expect(buy('amazon-by-amazon')).toEqual(['Amazon AU', undefined, false, 'In stock']);
+    expect(buy('amazon-lego')).toEqual(['Amazon AU', undefined, false, 'In stock']);
+  });
+  test('a marketplace seller, shipped by Amazon or by themselves', () => {
+    expect(buy('amazon-lowstock-fba')).toEqual(['THIL TRADING AU', 'Amazon', true, 'Only 4 left in stock']);
+    expect(buy('amazon-instock')).toEqual(['LISEN Space', 'Amazon', true, 'In stock']);
+    expect(buy('amazon-seller-ships')).toEqual(['Prismtek', undefined, true, 'In stock']);
+  });
+  test('temporarily out of stock (still orderable): out of stock, seller kept, short line', () => {
+    expect(buy('amazon-temp-oos')).toEqual(['Amazon AU', undefined, false, 'Temporarily out of stock']);
+  });
+  test('currently unavailable: out of stock, no price, a successful reading', () => {
+    const r = extractFixture('amazon-unavailable');
+    expect([r.error, r.product.stock, r.product.priceCents, r.product.availability]).toEqual(['price_not_found', 'out_of_stock', undefined, 'Currently unavailable']);
+  });
+  test('no featured offer: no price (not a carousel’s), out of stock, said so', () => {
+    // The trap is in the fixture: the generic reader alone finds a sponsored item's price.
+    const { doc, url } = loadFixture('amazon-no-offer');
+    expect(fromHeuristics(doc, new URL(url)).priceCents).toBeDefined();
+    const r = extractFixture('amazon-no-offer');
+    expect(r.product.title).toMatch(/^Google - TV Streamer 4K/);
+    expect([r.error, r.product.priceCents, r.product.stock, r.product.seller, r.product.marketplace]).toEqual(['price_not_found', undefined, 'out_of_stock', undefined, undefined]);
+    expect(r.product.availability).toBe('No featured offer: see all buying options');
+  });
+});
+
+describe('Myer Marketplace', () => {
+  test('a partner’s item names them; Myer’s own item says nothing (not known)', () => {
+    const r = extractFixture('myer-marketplace');
+    expect(r.ok).toBe(true);
+    expect([r.product.marketplace, r.product.seller]).toEqual([true, 'My Plaza']);
+    const own = extractFixture('myer-perfume').product;
+    expect([own.marketplace, own.seller]).toEqual([undefined, undefined]);
   });
 });

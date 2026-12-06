@@ -8,7 +8,7 @@ import type { ExtractResult, Field, Partial_, ProductData } from './types.ts';
 
 export const VERSION = '2';
 
-const FIELDS: Field[] = ['title', 'priceCents', 'wasPriceCents', 'currency', 'stock', 'imageUrl', 'canonicalUrl', 'gtin', 'mpn', 'brand', 'sku', 'marketplace'];
+const FIELDS: Field[] = ['title', 'priceCents', 'wasPriceCents', 'currency', 'stock', 'imageUrl', 'canonicalUrl', 'gtin', 'mpn', 'brand', 'sku', 'marketplace', 'seller', 'shipsFrom', 'availability'];
 
 /**
  * Read a product from a page. Order: the site extractor for the URL (if any),
@@ -29,15 +29,18 @@ export function extract(doc: Document, href: string): ExtractResult {
   const product: ProductData = { stock: 'unknown' };
   const sources: ExtractResult['sources'] = {};
   let isProduct = false;
+  const settled = new Set<Field>();
   for (const [name, run] of strategies) {
     let part: Partial_ | null = null;
     try { part = run(); } catch (e) { console.warn(`[pricewatch] ${name} extractor failed`, e); }
     if (!part) continue;
+    if (name === 'site') for (const f of part.settled ?? []) settled.add(f);
     if (name === 'site' && part.isProduct === false) {
       return { ok: false, error: 'not_product', extractor: site!.id, store: site!.store, product, sources, version: VERSION };
     }
     if (part.isProduct) isProduct = true;
     for (const f of FIELDS) {
+      if (name !== 'site' && settled.has(f)) continue;
       const v = part[f];
       if (v === undefined || v === null || v === '') continue;
       if (f === 'stock' ? product.stock !== 'unknown' : product[f] !== undefined) continue;

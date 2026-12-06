@@ -72,6 +72,8 @@ const observation = z.object({
   currency: z.string().length(3).optional(),
   imageUrl: z.string().url().max(2000).nullable().optional(),
   gtin: nullStr(20), mpn: nullStr(100), sku: nullStr(100), brand: nullStr(100),
+  /** Amazon's buy box, as the page says it. */
+  seller: nullStr(120), shipsFrom: nullStr(120), availability: nullStr(120), marketplace: z.boolean().nullable().optional(),
 });
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const rangeQuery = z.object({ days: z.union([z.coerce.number().int().min(1).max(3650), z.literal('all')]).default(30) });

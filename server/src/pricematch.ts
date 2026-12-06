@@ -316,7 +316,9 @@ export function hintsFor(items: ItemRow[], now = new Date()): Hint[] {
 
       const caveats: string[] = [];
       if (id === 'unconfirmed') caveats.push('Check it’s the same model: pricewatch couldn’t compare model numbers');
-      if (t.marketplace === 'some' && c.marketplace !== 0) caveats.push(r.noMarketplace ? `Only if ${c.store} sells it itself, not a marketplace seller` : `${c.store} may be selling it for a marketplace seller`);
+      // Known seller (Amazon's buy box): say who; not known: say it might not be the store.
+      if (c.marketplace === 1 && c.seller) caveats.push(`Sold by ${c.seller}, a marketplace seller on ${c.store}`);
+      else if (t.marketplace === 'some' && c.marketplace !== 0) caveats.push(r.noMarketplace ? `Only if ${c.store} sells it itself, not a marketplace seller` : `${c.store} may be selling it for a marketplace seller`);
       if (policy.ownMarketplaceExcluded && m.marketplace !== 0) caveats.push(policy.ownMarketplaceExcluded);
       const age = now.getTime() - Date.parse(readAt);
       if (c.browse_only) caveats.push(`${c.store}’s price was seen ${ageText(age)} ago, when you visited`);

@@ -4,6 +4,23 @@ import { attr, clean, hostIs, text } from '../dom.ts';
 import type { Extractor } from '../types.ts';
 import { cardSearch, q } from './_search.ts';
 
+/** How Amazon AU names itself as the seller (checked on its own listings, 2026-12-06). */
+const AMAZON = 'Amazon AU';
+
+/** An element's text without its inline scripts and styles. */
+function visible(el: Element | null): string | undefined {
+  if (!el) return undefined;
+  const c = el.cloneNode(true) as Element;
+  c.querySelectorAll('script, style').forEach((x) => x.remove());
+  return clean(c.textContent) || undefined;
+}
+
+/** "Temporarily out of stock. Order now and…" → "Temporarily out of stock". */
+function shortAvailability(t: string | undefined): string | undefined {
+  const first = t?.split(/(?<=[a-z0-9)])\.\s/i)[0]?.replace(/\.$/, '').trim();
+  return first ? first.slice(0, 80) : undefined;
+}
+
 const ASIN = /\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:[/?]|$)/;
 
 /** Amazon has no JSON-LD on product pages, so everything comes from the DOM. */
@@ -44,12 +61,25 @@ export const amazonAu: Extractor = {
       text(doc, '#corePriceDisplay_desktop_feature_div .a-text-price .a-offscreen') ??
       text(doc, '#corePrice_feature_div .a-text-price .a-offscreen');
 
-    const availability = text(doc, '#availability') ?? text(doc, '#outOfStock');
+    // #availability holds inline scripts (JSON) next to the visible words.
+    const availability = visible(doc.querySelector('#availability')) ?? visible(doc.querySelector('#outOfStock'));
     const unavailable = /currently unavailable|out of stock/i.test(availability ?? '') || !!doc.querySelector('#outOfStock');
-    let stock = unavailable ? 'out_of_stock' as const : stockFromText(availability);
+    const buyable = !!doc.querySelector('#add-to-cart-button, #buy-now-button');
+    // No featured offer ("See All Buying Options", often when sellers' prices are
+    // higher than usual): Amazon shows no price of its own. Nothing to buy at a
+    // price here, so no price (and no guess from the page's carousels) and out of stock.
+    const noOffer = !buyable && !priceText && !unavailable && !!doc.querySelector('#buybox-see-all-buying-choices, #buybox-see-all-buying-choices-announce');
+    let stock = unavailable || noOffer ? 'out_of_stock' as const : stockFromText(availability);
     // "Only 3 left in stock", "Usually dispatched within…" both mean you can buy it.
     if (!stock && availability && /left in stock|dispatched|ships within|in stock/i.test(availability)) stock = 'in_stock';
-    if (!stock && doc.querySelector('#add-to-cart-button, #buy-now-button')) stock = 'in_stock';
+    if (!stock && buyable) stock = 'in_stock';
+
+    // The buy box's seller: "Sold by" (with "Ships from" above it) or "Shipper / Seller".
+    // The first row in the buy box; a used offer's row never names it.
+    const row = (sel: string) => [...doc.querySelectorAll(`#buybox ${sel}, ${sel}`)].find((e) => !e.closest('[id^="usedAccordionRow"]'));
+    const seller = noOffer ? undefined : clean(row('#merchantInfoFeature_feature_div')?.querySelector('.offer-display-feature-text-message')?.textContent) || undefined;
+    const shipsFromText = noOffer ? undefined : clean(row('#fulfillerInfoFeature_feature_div')?.querySelector('.offer-display-feature-text-message')?.textContent) || undefined;
+    const shipsFrom = shipsFromText && shipsFromText !== seller ? shipsFromText : undefined;
 
     let mpn: string | undefined;
     for (const row of doc.querySelectorAll('#productDetails_feature_div tr, #detailBullets_feature_div li')) {
@@ -60,14 +90,21 @@ export const amazonAu: Extractor = {
 
     return {
       isProduct: true,
+      // What the buy box says is the whole story: no price here means none, not a guess.
+      settled: ['priceCents', 'wasPriceCents', 'stock', 'seller', 'shipsFrom', 'availability', 'marketplace'],
       title,
-      priceCents: unavailable && !priceText ? undefined : parsePriceCents(priceText),
+      priceCents: (unavailable || noOffer) && !priceText ? undefined : parsePriceCents(priceText),
       wasPriceCents: parsePriceCents(wasText),
       currency: 'AUD',
       stock,
       imageUrl: attr(doc, '#landingImage', 'data-old-hires') || attr(doc, '#landingImage', 'src') || attr(doc, '#imgBlkFront', 'src'),
       sku: asin,
       mpn,
+      seller,
+      shipsFrom,
+      // Sold by Amazon itself, or a marketplace seller (whoever ships it).
+      marketplace: seller ? seller !== AMAZON : undefined,
+      availability: noOffer ? 'No featured offer: see all buying options' : shortAvailability(availability),
       brand: text(doc, '#bylineInfo')?.replace(/^(Visit the |Brand: )/i, '').replace(/ Store$/i, ''),
     };
   },

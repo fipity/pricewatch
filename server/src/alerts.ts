@@ -7,6 +7,9 @@ import { priceStats } from './stats.ts';
 import { alertHint, hintsFor } from './pricematch.ts';
 import { unflagged } from './identity.ts';
 
+/** Amazon's "No featured offer: see all buying options". */
+export const noOffer = (availability: string | null | undefined) => !!availability?.startsWith('No featured offer');
+
 export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'broken' | 'found' | 'unwell' | 'recovered' | 'backup_failed' | 'summary' | 'test';
 
 export interface Alert {
@@ -109,8 +112,9 @@ export function decideAlerts(ev: CheckEvent, cfg: Config, ctx: { note?: string |
     const price = newPrice ?? item.price_cents;
     alerts.push({
       kind: 'back_in_stock', itemId: item.id, dedupeKey: `${item.id}:stock:in_stock:${ev.historyId}`, priority: 'default',
-      title: `Back in stock: ${title}`,
-      message: `${item.store}${price !== null ? ` · ${money(price)}` : ''}${oldPrice !== null && price !== null && price !== oldPrice ? ` (was ${money(oldPrice)})` : ''}`,
+      // Amazon with no featured offer wasn't sold out: it had no price to buy at.
+      title: noOffer(ev.before.availability) ? `Buyable again: ${title}` : `Back in stock: ${title}`,
+      message: `${item.store}${noOffer(ev.before.availability) ? ' has a featured offer again' : ''}${price !== null ? ` · ${money(price)}` : ''}${oldPrice !== null && price !== null && price !== oldPrice && !noOffer(ev.before.availability) ? ` (was ${money(oldPrice)})` : ''}${item.seller ? ` · sold by ${item.seller}` : ''}`,
       tags: ['package'], url: item.url,
     });
   }

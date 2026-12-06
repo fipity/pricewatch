@@ -30,6 +30,9 @@ export function scrub(html) {
     .replace(/(Deliver(?:ing)? to\s+)[A-Z][A-Za-z' -]{1,40}?\s\d{4}\b/g, '$1Sydney 2000')
     // Appliances Online: "<suburb> <STATE> <postcode>" span.
     .replace(/(class="postcode">(?:&nbsp;|\s)*)[A-Z]{2,3}\s\d{4}/g, '$1NSW 2000')
+    // Myer: the postcode guessed for delivery and the store picker.
+    .replace(/(data-automation="(?:delivery|store)-postcode">)\d{4}/g, '$12000')
+    .replace(/(Delivery to <span[^>]*>)\d{4}/g, '$12000')
     // Chat widgets carry per-visit session ids in their config attributes.
     .replace(/<chat-messenger\b[\s\S]*?<\/chat-messenger>/g, '')
     .replace(/(&quot;|")(\w*session\w*)\1:\1[^&"]{8,}\1/gi, '$1$2$1:$1REDACTED$1')

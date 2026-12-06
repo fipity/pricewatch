@@ -179,6 +179,11 @@ const MIGRATIONS: string[] = [
   // 8: "It's the same product" for a listing flagged as maybe a different item:
   // the barcode|model number it was said for (asked again when they change).
   `ALTER TABLE items ADD COLUMN identity_ok TEXT;`,
+  // 9: the buy box, where the page says (Amazon AU): who sells it, who ships it
+  // (when someone else), and the page's availability line ("Only 3 left in stock").
+  `ALTER TABLE items ADD COLUMN seller TEXT;
+   ALTER TABLE items ADD COLUMN ships_from TEXT;
+   ALTER TABLE items ADD COLUMN availability TEXT;`,
 ];
 
 export function openDb(path: string): DB {

@@ -19,7 +19,7 @@ function row(store: string, domain: string, price: number | null, over: Partial<
     price_cents: price, was_price_cents: null, stock: 'in_stock', last_status: 'ok', last_error: null,
     last_checked_at: hoursAgo(1), last_ok_at: hoursAgo(1), baseline_at: hoursAgo(100), alert_ref_cents: null,
     next_check_at: NOW.toISOString(), retry_attempt: 0, fail_streak: 0, broken_alerted: 0, paused: 0, created_at: hoursAgo(100),
-    browse_only: 0, last_seen_at: null, marketplace: null, identity_ok: null, ...over,
+    browse_only: 0, last_seen_at: null, marketplace: null, identity_ok: null, seller: null, ships_from: null, availability: null, ...over,
   };
 }
 const OW = (p: number | null, o: Partial<ItemRow> = {}) => row('Officeworks', 'officeworks.com.au', p, o);
@@ -168,6 +168,16 @@ describe('hints', () => {
     // Bunnings doesn't exclude them; the hint still warns.
     const [b] = hintsFor([row('Bunnings', 'bunnings.com.au', 41800), amazon], NOW);
     expect(b!.caveats).toContain('Amazon AU may be selling it for a marketplace seller');
+  });
+
+  test('Amazon’s buy box read: sold by Amazon AU has no caveat; a named marketplace seller is left out where excluded, named where not', () => {
+    const byAmazon = row('Amazon AU', 'amazon.com.au', 39900, { marketplace: 0, seller: 'Amazon AU' });
+    const [h] = hintsFor([OW(41800), byAmazon], NOW);
+    expect(h!.caveats).toEqual([]);
+    const seller = row('Amazon AU', 'amazon.com.au', 39900, { marketplace: 1, seller: 'Prismtek' });
+    expect(hintsFor([OW(41800), seller], NOW)).toEqual([]);
+    const [b] = hintsFor([row('Bunnings', 'bunnings.com.au', 41800), seller], NOW);
+    expect(b!.caveats).toContain('Sold by Prismtek, a marketplace seller on Amazon AU');
   });
 
   test('Myer and Anaconda need a competitor with physical stores: not Amazon, Kogan, or stores we aren’t sure about', () => {

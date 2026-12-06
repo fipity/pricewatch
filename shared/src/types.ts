@@ -19,6 +19,12 @@ export interface ProductData {
    * so, e.g. Bunnings Marketplace). Store price-match policies leave these out.
    */
   marketplace?: boolean;
+  /** Who sells it, as the page names them ("Amazon AU", "Prismtek"), where the page says. */
+  seller?: string;
+  /** Who ships it, when the page names someone other than the seller ("Amazon"). */
+  shipsFrom?: string;
+  /** The page's own availability line, short ("Only 3 left in stock", "Currently unavailable"). */
+  availability?: string;
 }
 
 export type Field = Exclude<keyof ProductData, 'stock'> | 'stock';
@@ -28,7 +34,14 @@ export type Field = Exclude<keyof ProductData, 'stock'> | 'stock';
  * `isProduct: false` (site extractors only) means "this URL is definitely not a
  * product page", e.g. a category listing, so no other strategy gets to guess.
  */
-export type Partial_ = Partial<ProductData> & { isProduct?: boolean };
+export type Partial_ = Partial<ProductData> & {
+  isProduct?: boolean;
+  /**
+   * Fields the site extractor read and found absent on purpose (Amazon with no
+   * featured offer has no price): later strategies don't fill them in.
+   */
+  settled?: Field[];
+};
 
 export interface Extractor {
   /** Stable id, e.g. "jbhifi". */

@@ -1022,3 +1022,55 @@ and undo, suggestions), summary test (Check these), dashboard e2e (badge,
 note, Compare, Week, same product), popup e2e (Separate), find profile
   without the flagged listings. 247 shared, 227
 server, 16 extension, 13 web.
+
+## Phase 22: Amazon seller and stock (done 2026-12-06 Sydney time)
+
+**Research (live, 2026-12-06, honest profile).** Amazon AU's buy box names
+the seller in `#merchantInfoFeature_feature_div` ("Sold by" under "Ships
+from" in `#fulfillerInfoFeature_feature_div`, or one "Shipper / Seller" row);
+Amazon itself is "Amazon AU". Cases captured as fixtures: sold by Amazon AU
+(Kindle Paperwhite), ships from Amazon + sold by THIL TRADING AU with "Only 4
+left in stock" (LEGO 30380), shipped and sold by Prismtek (Sony XM6
+B0F7S442X8), "Temporarily out of stock" but orderable (Monopoly), "Currently
+unavailable" (Echo Dot 4th gen), and no featured offer ("Price higher than
+typical… See All Buying Options": the live Google TV Streamer).
+Myer Marketplace items carry a description line "This item is sent directly
+from our Marketplace partner: My Plaza"; Myer's own items say nothing. Four
+Target pages (massage guns, trampolines) showed no seller label at all.
+
+**Found on the way.** Live listings 12 (Google TV Streamer) and 20 (Sony XM6
+B0FRDMGJRH) never had a real price: with no featured offer the Amazon reader
+found none, and the generic heuristic reader took a sponsored carousel item's
+price ($200 RRP of a "10-Inch Portable TV"; $499.95 likewise). Every reading
+of both, and the TV Streamer "Price drop" alert of 5 Dec, came from that.
+
+**Built.**
+- shared: ProductData `seller`, `shipsFrom`, `availability`; Partial_
+  `settled` (fields a site extractor read as absent: later strategies don't
+  fill them). Amazon settles price, was price, stock and the buy box; reads
+  the visible availability line (no inline-script JSON), seller/shipper from
+  the first non-used buy-box row, marketplace = seller isn't Amazon AU. No
+  featured offer: no price, out of stock, "No featured offer: see all buying
+  options". Myer: marketplace partner from the attribute list. Scrub: Myer's
+  delivery/store postcode spots.
+- server: migration 9 (items.seller, ships_from, availability). A reading
+  that reports a buy box (seller or availability) replaces all of it,
+  including gaps; others only add a marketplace flag (buyBoxArgs, for checks
+  and browse readings; observe accepts the fields). Back-in-stock after "No
+  featured offer" is "Buyable again: … has a featured offer again · $X · sold
+  by Y". Hint caveat names a known marketplace seller.
+- Popup and dashboard: the stock badge uses the page's own words where short
+  ("Only 4 left in stock", "No featured offer"); "Sold by … · ships from …"
+  line. Extension 0.8.0 (browse readings send the buy box too).
+
+**Live.** Deployed (DB backed up: backups/pricewatch-20261206-011452.db).
+After a check: 5 LISEN Space / ships from Amazon, 6 DFWEIHUI LLC / ships from
+Amazon, 17 Prismtek, 12 and 20 No featured offer (out of stock), Myer 18/19
+not known. 12 and 20 still carry their fake last prices and history: left
+for the user to decide.
+
+**Tests.** Amazon buy-box fixture tests (6 new pages + the 3 old), the
+no-offer trap (the heuristic alone finds the carousel price in the fixture),
+Myer partner, record (replace vs keep), alert (Buyable again), hint caveat,
+dashboard e2e (seller line, badges). 272 shared, 230 server, 16 extension,
+14 web.

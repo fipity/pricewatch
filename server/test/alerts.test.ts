@@ -105,6 +105,15 @@ describe('price drop alerts', () => {
 });
 
 describe('stock alerts', () => {
+  test('Amazon with no featured offer, then an offer again: "Buyable again", with the seller', async () => {
+    const t = tracked({ url: 'https://www.amazon.com.au/dp/B0DBM2QF8F', store: 'Amazon AU', domain: 'amazon.com.au' });
+    await t.run(ok({ priceCents: 15900, seller: 'Amazon AU', marketplace: false, availability: 'In stock' }));
+    const none = { ...fail('price_not_found'), result: { ok: false as const, error: 'price_not_found' as const, extractor: 'amazon-au', store: 'Amazon AU', product: { stock: 'out_of_stock' as const, availability: 'No featured offer: see all buying options' }, sources: {}, version: '1' } };
+    expect(await t.run(none)).toEqual([]);
+    expect(t.repo.item(t.id)).toMatchObject({ seller: null, marketplace: null, availability: 'No featured offer: see all buying options', stock: 'out_of_stock' });
+    const r = await t.run(ok({ priceCents: 16900, seller: 'Prismtek', marketplace: true, availability: 'In stock' }));
+    expect(r[0]).toMatchObject({ kind: 'back_in_stock', title: 'Buyable again: Google TV Streamer 4K', message: 'Amazon AU has a featured offer again · $169 · sold by Prismtek' });
+  });
   test('out of stock → back in stock alerts once, with the price', async () => {
     const t = tracked();
     await t.price(10000);
