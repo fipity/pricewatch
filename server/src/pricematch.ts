@@ -222,6 +222,27 @@ export const POLICIES: Policy[] = [
     conditions: ['Not stand-alone online retailers, marketplace sellers, warehouses, outlets, clearance or auctions', 'Not loyalty points, vouchers, codes or membership discounts'],
     rules: { physicalStore: true, noMarketplace: true, noMembersOnly: true },
   }),
+  P5({
+    domain: 'msy.com.au', store: 'MSY', kind: 'match',
+    source: 'https://www.msy.com.au/help/price-matching-1814',
+    summary: 'Price matching: a product in stock at select Australian retailers for less is matched. Not international retailers or marketplaces like Amazon or eBay. (Its page is Umart’s, word for word: the same group.)',
+    claim: 'Through MSY’s contact form (Sales & Product Advice → Price Matching & Discounts).',
+    conditions: ['Not pre-orders or out-of-stock items', 'Not with other promotions, finance or buy-now-pay-later', 'Not below MSY’s cost'],
+    rules: { noMarketplace: true, excludes: ['amazon.com.au', 'ebay.com.au'] },
+  }),
+  P5({
+    domain: 'camerahouse.com.au', store: 'Camera House', kind: 'may_match',
+    source: 'https://www.camerahouse.com.au/pricematch/43495/',
+    summary: 'Request a Price Match (on each product page): your local Camera House store reviews each request case by case, with no guarantee it can match.',
+    claim: 'The “Request a Price Match” link on the product page: the store or website and the product link, and your store.',
+  }),
+  P5({
+    domain: 'teds.com.au', store: "Ted's Cameras", kind: 'may_match',
+    source: 'https://www.teds.com.au/pages/pricing-policy',
+    summary: 'Online Price Enquiry: for a lower advertised price on an Australian retailer’s website, Ted’s replies with its best online price. Not a guaranteed price match.',
+    claim: 'The Price Enquiry button on the product page; replies can take up to two business days.',
+    conditions: ['Online orders by phone or email only, not in its stores', 'Not items under $100, pre-orders, backorders or low stock'],
+  }),
   P5({ domain: 'ikea.com', store: 'IKEA', kind: 'none', source: 'https://www.ikea.com/au/en/customer-service/returns-claims/',
     summary: 'No price match policy on its Australian customer service pages.' }),
   P5({ domain: 'kathmandu.com.au', store: 'Kathmandu', kind: 'none', source: 'https://help.kathmandu.com.au/support/search/solutions?term=price+match',
@@ -251,7 +272,7 @@ export const TRAITS: Record<string, Traits> = {
   'appliancesonline.com.au': { physical: null },
   ...Object.fromEntries(['officeworks.com.au', 'jbhifi.com.au', 'thegoodguys.com.au', 'harveynorman.com.au', 'binglee.com.au', 'kmart.com.au',
     'target.com.au', 'scorptec.com.au', 'umart.com.au', 'ple.com.au', 'centrecom.com.au', 'anacondastores.com', 'bcf.com.au',
-    'rebelsport.com.au', 'supercheapauto.com.au', 'priceline.com.au', 'petbarn.com.au', 'kathmandu.com.au', 'macpac.com.au', 'repco.com.au', 'autobarn.com.au', 'sydneytools.com.au', 'spotlightstores.com', 'ikea.com', 'davidjones.com'].map((d) => [d, { physical: true }])),
+    'rebelsport.com.au', 'supercheapauto.com.au', 'priceline.com.au', 'petbarn.com.au', 'kathmandu.com.au', 'macpac.com.au', 'repco.com.au', 'autobarn.com.au', 'sydneytools.com.au', 'spotlightstores.com', 'ikea.com', 'davidjones.com', 'msy.com.au', 'camerahouse.com.au', 'teds.com.au'].map((d) => [d, { physical: true }])),
   // "Online Only" items are sold by Marketplace Partners.
   'chemistwarehouse.com.au': { physical: true, marketplace: 'some' },
 };

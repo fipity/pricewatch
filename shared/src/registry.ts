@@ -27,6 +27,9 @@ import { sydneyTools } from './sites/sydneytools.ts';
 import { spotlight } from './sites/spotlight.ts';
 import { ikea } from './sites/ikea.ts';
 import { davidJones } from './sites/davidjones.ts';
+import { msy } from './sites/msy.ts';
+import { cameraHouse } from './sites/camerahouse.ts';
+import { teds } from './sites/teds.ts';
 
 /** Site-specific extractors. To add a site: write sites/<name>.ts and list it here. */
 export const extractors: Extractor[] = [
@@ -37,6 +40,7 @@ export const extractors: Extractor[] = [
   chemistWarehouse, priceline, petbarn,
   kathmandu, macpac, repco, autobarn,
   sydneyTools, spotlight, ikea, davidJones,
+  msy, cameraHouse, teds,
 ];
 
 export const extractorFor = (url: URL): Extractor | undefined => extractors.find((e) => e.matches(url));

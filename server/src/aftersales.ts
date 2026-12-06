@@ -149,6 +149,13 @@ export const AFTER_POLICIES: AfterPolicy[] = [
     changeOfMind: { kind: 'days', days: 19,
       conditions: ['Online orders from 25 November 2026: refund or exchange, in store', 'Unused, unworn, in its original packaging', 'Not gift cards, personal care, food, pillows, quilts or personalised items'],
       note: 'Refunds are back “for a limited time”; store purchases are exchange only' } }),
+  A({ domain: 'msy.com.au', store: 'MSY', source: 'https://www.msy.com.au/help/what-is-your-returns-policy-567',
+    changeOfMind: { kind: 'days', days: 30,
+      conditions: ['Factory sealed (unopened)', 'Delivery isn’t refunded', 'Not sale, open-box or custom PC items', 'Not guaranteed: at MSY’s discretion'] } }),
+  A({ domain: 'camerahouse.com.au', store: 'Camera House', source: 'https://www.camerahouse.com.au/returns',
+    changeOfMind: { kind: 'none', conditions: [], note: 'Exchange only (once, to the invoice value), within 14 days of receipt, unopened, in store' } }),
+  A({ domain: 'teds.com.au', store: "Ted's Cameras", source: 'https://www.teds.com.au/pages/teds-14-day-exchange-policy',
+    changeOfMind: { kind: 'none', conditions: [], note: '14-day exchange (at the original price) for other hardware; no change-of-mind refunds' } }),
 ];
 
 const bare = (d: string) => d.replace(/^www\./, '');

@@ -37,6 +37,10 @@ const cases = [
   { store: 'ikea', name: 'IKEA', count: 10, first: { title: 'BILLY, Bookcase, white, 80x28x202 cm', price: 12900, path: '/au/en/p/billy-bookcase-white-10616564/' } },
   // Sale price first ("Price is now $339.15, it was $399.00").
   { store: 'davidjones', name: 'David Jones', count: 10, first: { title: 'Breville BKT735BST the Luxe Duo 2 Slice Toaster & Kettle Pack Black Stainless Steel', price: 33915, path: '/product/breville-bkt735bst-the-luxe-duo-2-slice-toaster-and-kettle-pack-black-stainless-steel-28979498' } },
+  { store: 'msy', name: 'MSY', count: 7, first: { title: 'Samsung 990 Pro 2TB PCIe 4.0 M.2 2280 NVMe SSD (MZ-V9P2T0BW)', price: 76900, path: '/product/samsung-990-pro-2tb-pcie-4-0-m-2-2280-nvme-ssd-mz-v9p2t0bw-66090', mpn: 'MZ-V9P2T0BW' } },
+  { store: 'camerahouse', name: 'Camera House', count: 9, first: { title: 'Sony A7 IV Compact System Camera (Body Only)', price: 286900, path: '/sony-a7-iv-compact-system-camera-body-only' } },
+  // Nosto's results only: not the hidden native grid (single-use cameras) or the carousel.
+  { store: 'teds', name: "Ted's Cameras", count: 10, first: { title: 'Sony A7 IV Body Only', price: 299995, path: '/products/sony-a7-mark-iv-body-only' } },
   // A part-number search (finds search by model number first).
   { store: 'autobarn', name: 'Autobarn', count: 2, first: { title: 'Penrite 5W-30 Full Synthetic Engine Oil 10L', price: 12999, path: '/ab/Autobarn-Category/Shop-our-Full-Range-by-Brand-at-Autobarn/Penrite/Penrite-5W-30-Full-Synthetic-Engine-Oil-10L/p/OA04724' } },
 ] as const;

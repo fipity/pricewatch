@@ -65,6 +65,7 @@ function domainOfExtractor(id: string): string {
     chemistwarehouse: 'chemistwarehouse.com.au', priceline: 'priceline.com.au', petbarn: 'petbarn.com.au',
     kathmandu: 'kathmandu.com.au', macpac: 'macpac.com.au', repco: 'repco.com.au', autobarn: 'autobarn.com.au',
     sydneytools: 'sydneytools.com.au', spotlight: 'spotlightstores.com', ikea: 'ikea.com', davidjones: 'davidjones.com',
+    msy: 'msy.com.au', camerahouse: 'camerahouse.com.au', teds: 'teds.com.au',
   };
   const d = known[id];
   if (!d) throw new Error(`new extractor ${id}: add its domain here and a policy + traits entry in pricematch.ts`);

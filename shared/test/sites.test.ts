@@ -57,6 +57,11 @@ const cases = [
   { fixture: 'ikea-billy', extractor: 'ikea', store: 'IKEA', title: /^BILLY Bookcase - white 80x28x202 cm$/, price: 12900, was: undefined, stock: 'in_stock', mpn: '106.165.64', brand: 'IKEA' },
   // "Price is now $169.15, it was $199.00"; the model number starts the name.
   { fixture: 'davidjones-kettle', extractor: 'davidjones', store: 'David Jones', title: /^BKE735BSS Soft Top Luxe 1\.7L Kettle Stainless Steel$/, price: 16915, was: 19900, stock: 'in_stock', mpn: 'BKE735BSS', brand: 'Breville' },
+  { fixture: 'msy-ssd', extractor: 'msy', store: 'MSY', title: /^Samsung 990 Pro 2TB PCIe 4\.0 M\.2 2280 NVMe SSD \(MZ-V9P2T0BW\)$/, price: 76900, was: 79900, stock: 'in_stock', mpn: 'MZ-V9P2T0BW', brand: 'Samsung' },
+  // $2,869 at the till; the "BONUS $400 Cashback" is claimed from Sony and doesn't lower it.
+  { fixture: 'camerahouse-sale', extractor: 'camerahouse', store: 'Camera House', title: /^Sony A7 IV Compact System Camera \(Body Only\)$/, price: 286900, was: 324900, stock: 'in_stock', gtin: '4548736133648', mpn: 'ILCE7M4B' },
+  // JSON-LD's "mpn" is Ted's item number (122213): dropped, so it can't contradict Sony's ILCE7M4B.
+  { fixture: 'teds-sale', extractor: 'teds', store: "Ted's Cameras", title: /^Sony A7 IV Body Only$/, price: 299995, was: 329995, stock: 'in_stock', gtin: '4548736133648', mpn: undefined },
   { fixture: 'autobarn-sale', extractor: 'autobarn', store: 'Autobarn', title: /^Penrite 5W-30 Full Synthetic Engine Oil 10L$/, price: 12999, was: 17999, stock: 'in_stock', sku: 'OA04724', mpn: 'EDS05010' },
 ] as const;
 
@@ -215,11 +220,16 @@ describe('round 5 stores', () => {
 
   test('pages that aren’t products are never read as one (category, brand, info pages)', () => {
     const { doc } = loadFixture('petbarn-single');
+    // A category page has the price-looking bits but no Product JSON-LD.
+    doc.querySelectorAll('script[type="application/ld+json"]').forEach((s) => s.remove());
     for (const url of ['https://www.petbarn.com.au/c/brand/advance', 'https://www.chemistwarehouse.com.au/shop-online/214/sunscreen', 'https://www.priceline.com.au/join-pulserewards',
       'https://www.kathmandu.com.au/collections/rain-jackets', 'https://www.kathmandu.com.au/products/e-gift-card', 'https://www.macpac.com.au/mens/jackets/',
       'https://www.repco.com.au/oils-fluids/engine-oils-fluids/engine-oil/c/1862918079', 'https://autobarn.com.au/ab/Autobarn-Category/Oils/c/AB01',
       'https://sydneytools.com.au/category/power-tools', 'https://www.spotlightstores.com/en-au/sewing-fabrics/c/sewing-fabrics', 'https://www.spotlightstores.com/en-au/p/spotlight-egift-card',
-      'https://www.ikea.com/au/en/cat/bookcases-10382/', 'https://www.davidjones.com/brand/breville', 'https://www.davidjones.com/appliances/kitchen/kettles']) {
+      'https://www.ikea.com/au/en/cat/bookcases-10382/', 'https://www.davidjones.com/brand/breville', 'https://www.davidjones.com/appliances/kitchen/kettles',
+      'https://www.msy.com.au/product/customise-your-pc-have-msy-build-it-38438', 'https://www.msy.com.au/category/ssd', 'https://www.teds.com.au/collections/mirrorless-cameras',
+      // Camera House categories share the product URL shape: no Product JSON-LD, not a product.
+      'https://www.camerahouse.com.au/printing-personalised-items-and-gift-ideas']) {
       expect(extract(doc, url).error).toBe('not_product');
     }
   });

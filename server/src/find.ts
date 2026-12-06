@@ -20,9 +20,11 @@ export interface Section {
 
 /** Searchable stores, grouped so whole sections can be ticked or cleared. */
 export const SECTIONS: Section[] = [
-  { id: 'tech', label: 'PC and tech', stores: ['scorptec', 'centrecom', 'umart', 'ple'] },
+  { id: 'tech', label: 'PC and tech', stores: ['scorptec', 'centrecom', 'umart', 'ple', 'msy'] },
   { id: 'home', label: 'Electronics and home', stores: ['jbhifi', 'goodguys', 'officeworks', 'appliancesonline', 'bunnings', 'myer', 'target', 'costco', 'davidjones'] },
   { id: 'outdoor', label: 'Outdoor and sport', stores: ['bcf', 'rebel', 'supercheap', 'anaconda', 'kathmandu', 'macpac'] },
+  // Cameras and lenses overlap with what JB Hi-Fi and The Good Guys sell: ticked like the rest.
+  { id: 'cameras', label: 'Cameras', stores: ['camerahouse', 'teds'] },
   { id: 'health', label: 'Health and beauty', stores: ['chemistwarehouse', 'priceline'], optIn: true },
   { id: 'pets', label: 'Pets', stores: ['petbarn'], optIn: true },
   { id: 'auto', label: 'Auto parts', stores: ['repco', 'autobarn'], optIn: true, alsoFor: ['supercheap'] },
