@@ -136,6 +136,19 @@ export const AFTER_POLICIES: AfterPolicy[] = [
   A({ domain: 'autobarn.com.au', store: 'Autobarn', source: 'https://autobarn.com.au/ab/pages/returns',
     changeOfMind: { kind: 'days', days: 14, fromDelivery: true,
       conditions: ['To an Autobarn store', 'Original condition and packaging', 'Receipt', 'Shipping isn’t refunded', 'Special orders, paint and clearance at its discretion'] } }),
+  A({ domain: 'sydneytools.com.au', store: 'Sydney Tools', source: 'https://sydneytools.com.au/p/terms',
+    changeOfMind: { kind: 'none', conditions: [], note: 'No change-of-mind returns, exchanges or refunds (terms, section 27)' } }),
+  A({ domain: 'spotlightstores.com', store: 'Spotlight', source: 'https://help.spotlightstores.com/hc/en-au/articles/10779149058191-What-is-your-Returns-and-Exchange-policy',
+    changeOfMind: { kind: 'days', days: 28,
+      conditions: ['Original packaging and condition, unused', 'Proof of purchase', 'Not cut fabric, made-to-measure, Online Only or Supplier Direct orders'] } }),
+  A({ domain: 'ikea.com', store: 'IKEA', source: 'https://www.ikea.com/au/en/customer-service/returns-claims/return-policy/',
+    changeOfMind: { kind: 'days', days: 365,
+      conditions: ['Unopened, unused, in its original packaging', 'Proof of purchase'],
+      note: 'Mattresses: one exchange within 365 days' } }),
+  A({ domain: 'davidjones.com', store: 'David Jones', source: 'https://www.davidjones.com/return-options',
+    changeOfMind: { kind: 'days', days: 19,
+      conditions: ['Online orders from 25 November 2026: refund or exchange, in store', 'Unused, unworn, in its original packaging', 'Not gift cards, personal care, food, pillows, quilts or personalised items'],
+      note: 'Refunds are back “for a limited time”; store purchases are exchange only' } }),
 ];
 
 const bare = (d: string) => d.replace(/^www\./, '');

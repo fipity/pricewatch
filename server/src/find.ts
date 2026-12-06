@@ -14,16 +14,21 @@ export interface Section {
    * of them. Searching a pet shop for a graphics card wastes a find's time.
    */
   optIn?: boolean;
+  /** Other stores whose products also tick an opt-in section (a drill at Bunnings: Tools). */
+  alsoFor?: string[];
 }
 
 /** Searchable stores, grouped so whole sections can be ticked or cleared. */
 export const SECTIONS: Section[] = [
   { id: 'tech', label: 'PC and tech', stores: ['scorptec', 'centrecom', 'umart', 'ple'] },
-  { id: 'home', label: 'Electronics and home', stores: ['jbhifi', 'goodguys', 'officeworks', 'appliancesonline', 'bunnings', 'myer', 'target', 'costco'] },
+  { id: 'home', label: 'Electronics and home', stores: ['jbhifi', 'goodguys', 'officeworks', 'appliancesonline', 'bunnings', 'myer', 'target', 'costco', 'davidjones'] },
   { id: 'outdoor', label: 'Outdoor and sport', stores: ['bcf', 'rebel', 'supercheap', 'anaconda', 'kathmandu', 'macpac'] },
   { id: 'health', label: 'Health and beauty', stores: ['chemistwarehouse', 'priceline'], optIn: true },
   { id: 'pets', label: 'Pets', stores: ['petbarn'], optIn: true },
-  { id: 'auto', label: 'Auto parts', stores: ['repco', 'autobarn'], optIn: true },
+  { id: 'auto', label: 'Auto parts', stores: ['repco', 'autobarn'], optIn: true, alsoFor: ['supercheap'] },
+  { id: 'tools', label: 'Tools', stores: ['sydneytools'], optIn: true, alsoFor: ['bunnings'] },
+  { id: 'craft', label: 'Craft and sewing', stores: ['spotlight'], optIn: true },
+  { id: 'furniture', label: 'Furniture', stores: ['ikea'], optIn: true },
   { id: 'general', label: 'General', stores: ['amazon-au'] },
 ];
 
@@ -53,7 +58,7 @@ export function storesOf(items: ItemRow[]): Set<string> {
  * minus opt-in sections the product has no listing in.
  */
 export function defaultStores(inGroup: Set<string>, off: Set<string>): string[] {
-  const optOut = new Set(SECTIONS.filter((s) => s.optIn && !s.stores.some((id) => inGroup.has(id))).flatMap((s) => s.stores));
+  const optOut = new Set(SECTIONS.filter((s) => s.optIn && ![...s.stores, ...(s.alsoFor ?? [])].some((id) => inGroup.has(id))).flatMap((s) => s.stores));
   return searchable().map((e) => e.id).filter((id) => !inGroup.has(id) && !off.has(id) && !optOut.has(id));
 }
 

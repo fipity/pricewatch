@@ -32,6 +32,11 @@ const cases = [
   { store: 'kathmandu', name: 'Kathmandu', count: 10, first: { title: "Women's Andulo 2-layer Rain Jacket - Dew Drop", price: 19998, path: '/products/andulo-wmns-rain-jacket-v3-dew-drop' } },
   { store: 'macpac', name: 'Macpac', count: 2, first: { title: 'Macpac Men’s Overcast Rain Jacket', price: 29999, path: '/macpac-mens-overcast-rain-jacket/123549.html' } },
   { store: 'repco', name: 'Repco', count: 10, first: { title: 'Penrite HPR 5 Full Synthetic 5W-40 Engine Oil 7L - HPR05007', price: 14200, path: '/oils-fluids/engine-oils-fluids/engine-oil/penrite-hpr-5-full-synthetic-5w-40-engine-oil-7l-hpr05007/p/A5433641', mpn: 'HPR05007' } },
+  { store: 'sydneytools', name: 'Sydney Tools', count: 9, first: { title: 'Makita DHR242Z 18V Li-ion SDS Plus Brushless Rotary Hammer Drill - Skin Only', price: 44900, path: '/product/makita-dhr242z-18v-li-ion-sds-plus-brushless-rotary-hammer-drill-skin-only' } },
+  { store: 'spotlight', name: 'Spotlight', count: 1, first: { title: 'Brother JV1400 Sewing Machine', price: 22000, path: '/en-au/p/brother-jv1400-sewing-machine/BP80386651-white-pink' } },
+  { store: 'ikea', name: 'IKEA', count: 10, first: { title: 'BILLY, Bookcase, white, 80x28x202 cm', price: 12900, path: '/au/en/p/billy-bookcase-white-10616564/' } },
+  // Sale price first ("Price is now $339.15, it was $399.00").
+  { store: 'davidjones', name: 'David Jones', count: 10, first: { title: 'Breville BKT735BST the Luxe Duo 2 Slice Toaster & Kettle Pack Black Stainless Steel', price: 33915, path: '/product/breville-bkt735bst-the-luxe-duo-2-slice-toaster-and-kettle-pack-black-stainless-steel-28979498' } },
   // A part-number search (finds search by model number first).
   { store: 'autobarn', name: 'Autobarn', count: 2, first: { title: 'Penrite 5W-30 Full Synthetic Engine Oil 10L', price: 12999, path: '/ab/Autobarn-Category/Shop-our-Full-Range-by-Brand-at-Autobarn/Penrite/Penrite-5W-30-Full-Synthetic-Engine-Oil-10L/p/OA04724' } },
 ] as const;

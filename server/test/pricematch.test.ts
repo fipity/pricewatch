@@ -64,10 +64,13 @@ function domainOfExtractor(id: string): string {
     bcf: 'bcf.com.au', rebel: 'rebelsport.com.au', supercheap: 'supercheapauto.com.au', anaconda: 'anacondastores.com',
     chemistwarehouse: 'chemistwarehouse.com.au', priceline: 'priceline.com.au', petbarn: 'petbarn.com.au',
     kathmandu: 'kathmandu.com.au', macpac: 'macpac.com.au', repco: 'repco.com.au', autobarn: 'autobarn.com.au',
+    sydneytools: 'sydneytools.com.au', spotlight: 'spotlightstores.com', ikea: 'ikea.com', davidjones: 'davidjones.com',
   };
   const d = known[id];
   if (!d) throw new Error(`new extractor ${id}: add its domain here and a policy + traits entry in pricematch.ts`);
-  expect(extractors.find((e) => e.id === id)!.matches(new URL(`https://www.${d}/x`))).toBe(true);
+  // Stores on a worldwide domain match only their Australian part.
+  const path = ({ spotlight: '/en-au/x', ikea: '/au/en/x' } as Record<string, string>)[id] ?? '/x';
+  expect(extractors.find((e) => e.id === id)!.matches(new URL(`https://www.${d}${path}`))).toBe(true);
   return d;
 }
 

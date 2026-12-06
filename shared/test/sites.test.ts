@@ -51,6 +51,12 @@ const cases = [
   { fixture: 'macpac-jacket', extractor: 'macpac', store: 'Macpac', title: /^Macpac Men’s Overcast Rain Jacket$/, price: 29999, was: undefined, stock: 'in_stock' },
   // Stock needs a chosen store at Repco: unknown, not JSON-LD's blanket InStock.
   { fixture: 'repco-oil', extractor: 'repco', store: 'Repco', title: /^Penrite HPR 5 Full Synthetic 5W-40 Engine Oil 5L - HPR05005$/, price: 9800, was: undefined, stock: 'unknown', gtin: '9316517020556', sku: 'A8801399', mpn: 'HPR05005' },
+  { fixture: 'sydneytools-drill', extractor: 'sydneytools', store: 'Sydney Tools', title: /^Makita DHR242Z 18V Li-ion SDS Plus Brushless Rotary Hammer Drill - Skin Only$/, price: 44900, was: undefined, stock: 'in_stock', mpn: 'DHR242Z', brand: 'Makita' },
+  // "Full Price $220 | VIP $154": the Full Price. The colour stays in the listing's URL.
+  { fixture: 'spotlight-vip', extractor: 'spotlight', store: 'Spotlight', title: /^Brother JV1400 Sewing Machine White & Pink$/, price: 22000, was: undefined, stock: 'in_stock', gtin: '4977766763431' },
+  { fixture: 'ikea-billy', extractor: 'ikea', store: 'IKEA', title: /^BILLY Bookcase - white 80x28x202 cm$/, price: 12900, was: undefined, stock: 'in_stock', mpn: '106.165.64', brand: 'IKEA' },
+  // "Price is now $169.15, it was $199.00"; the model number starts the name.
+  { fixture: 'davidjones-kettle', extractor: 'davidjones', store: 'David Jones', title: /^BKE735BSS Soft Top Luxe 1\.7L Kettle Stainless Steel$/, price: 16915, was: 19900, stock: 'in_stock', mpn: 'BKE735BSS', brand: 'Breville' },
   { fixture: 'autobarn-sale', extractor: 'autobarn', store: 'Autobarn', title: /^Penrite 5W-30 Full Synthetic Engine Oil 10L$/, price: 12999, was: 17999, stock: 'in_stock', sku: 'OA04724', mpn: 'EDS05010' },
 ] as const;
 
@@ -211,7 +217,9 @@ describe('round 5 stores', () => {
     const { doc } = loadFixture('petbarn-single');
     for (const url of ['https://www.petbarn.com.au/c/brand/advance', 'https://www.chemistwarehouse.com.au/shop-online/214/sunscreen', 'https://www.priceline.com.au/join-pulserewards',
       'https://www.kathmandu.com.au/collections/rain-jackets', 'https://www.kathmandu.com.au/products/e-gift-card', 'https://www.macpac.com.au/mens/jackets/',
-      'https://www.repco.com.au/oils-fluids/engine-oils-fluids/engine-oil/c/1862918079', 'https://autobarn.com.au/ab/Autobarn-Category/Oils/c/AB01']) {
+      'https://www.repco.com.au/oils-fluids/engine-oils-fluids/engine-oil/c/1862918079', 'https://autobarn.com.au/ab/Autobarn-Category/Oils/c/AB01',
+      'https://sydneytools.com.au/category/power-tools', 'https://www.spotlightstores.com/en-au/sewing-fabrics/c/sewing-fabrics', 'https://www.spotlightstores.com/en-au/p/spotlight-egift-card',
+      'https://www.ikea.com/au/en/cat/bookcases-10382/', 'https://www.davidjones.com/brand/breville', 'https://www.davidjones.com/appliances/kitchen/kettles']) {
       expect(extract(doc, url).error).toBe('not_product');
     }
   });

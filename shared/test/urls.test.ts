@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { browseOnlyStore, normaliseUrl, sameListing } from '../src/urls.ts';
+import { extractorFor } from '../src/registry.ts';
 
 // Recognising a tracked listing's page as you browse (phase 16).
 describe('sameListing', () => {
@@ -64,6 +65,12 @@ describe('round 5 stores', () => {
     expect(sameListing('https://autobarn.com.au/ab/p/OA04724', 'https://autobarn.com.au/ab/Autobarn-Category/Oils/Engine-Oil/Penrite-5W-30-10L/p/OA04724')).toBe(true);
     expect(sameListing('https://autobarn.com.au/ab/p/OA04724', 'https://autobarn.com.au/ab/Autobarn-Category/Oils/Penrite-5W-30-20L/p/OA00163')).toBe(false);
     expect(normaliseUrl('https://www.bcf.com.au/p/shimano-sahara-spinning-combo/M675700.html')).toBe('https://www.bcf.com.au/p/shimano-sahara-spinning-combo/M675700.html');
+  });
+
+  test('IKEA and Spotlight: only the Australian site is the store', () => {
+    expect(extractorFor(new URL('https://www.ikea.com/au/en/p/billy-bookcase-white-10616564/'))?.id).toBe('ikea');
+    expect(extractorFor(new URL('https://www.ikea.com/us/en/p/billy-bookcase-white-10522046/'))).toBeUndefined();
+    expect(extractorFor(new URL('https://www.spotlightstores.com/en-nz/p/brother-jv1400-sewing-machine/BP80386651-white-pink'))).toBeUndefined();
   });
 
   test('Kathmandu sizes: ?variant= is its own listing; the colour page isn\'t a size', () => {

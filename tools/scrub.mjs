@@ -13,6 +13,10 @@ const PLACES = [
   /(data-testid="htgi-location-link"[^>]*>)([^<]{2,60})</g,
   // Appliances Online: delivery suburb.
   /(class="suburb">)([^<]{2,60})</g,
+  // IKEA: "In stock in IKEA <store>", "Click and collect at IKEA <store>".
+  /(class="lower-funnel-fragments-link">IKEA )([^<]{2,40})</g,
+  // ...and its search cards: "In stock at <store>".
+  /(class="plp-status__label">(?:In stock|Out of stock|Low stock|Only a few left) at )([^<]{2,40})</g,
 ];
 
 export function scrub(html) {
@@ -33,6 +37,8 @@ export function scrub(html) {
     // Myer: the postcode guessed for delivery and the store picker.
     .replace(/(data-automation="(?:delivery|store)-postcode">)\d{4}/g, '$12000')
     .replace(/(Delivery to <span[^>]*>)\d{4}/g, '$12000')
+    // IKEA: "Home delivery to <postcode>".
+    .replace(/(Home delivery to <a[^>]*>)\d{4}/g, '$12000')
     // Chat widgets carry per-visit session ids in their config attributes.
     .replace(/<chat-messenger\b[\s\S]*?<\/chat-messenger>/g, '')
     .replace(/(&quot;|")(\w*session\w*)\1:\1[^&"]{8,}\1/gi, '$1$2$1:$1REDACTED$1')

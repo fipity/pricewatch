@@ -90,7 +90,7 @@ export interface LastFind { id: number; status: FindStatus; createdAt: string; f
 export interface StoreChoice { id: string; name: string; inGroup: boolean; checked: boolean; loads: number }
 /** For estimating a find's time on the dashboard (the server's estimateSeconds). */
 export interface FindTiming { loadSeconds: number; gapSeconds: number; concurrency: number }
-export interface StoreSection { id: string; label: string; stores: StoreChoice[]; /** Ticked by default only for products already listed at one of its stores. */ optIn: boolean }
+export interface StoreSection { id: string; label: string; stores: StoreChoice[]; /** Ticked by default only for products already listed at one of its stores (or `alsoFor`'s). */ optIn: boolean; alsoFor: string[] }
 export interface FindStore { id: string; store: string; status: 'pending' | 'searching' | 'done' | 'not_found' | 'failed'; queryKind: 'mpn' | 'gtin' | 'title' | null; query: string | null; searches: number; opened: number; error: string | null }
 export interface FindResult {
   id: number; storeId: string; store: string; url: string; title: string; priceCents: number | null; wasPriceCents: number | null;
