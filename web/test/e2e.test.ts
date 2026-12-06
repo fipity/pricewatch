@@ -761,4 +761,23 @@ describe('I bought this', () => {
     await ctx.close();
     repo.deleteItem(it.id);
   });
+
+  test('phone: two bag sizes of one dog food: each listing shows its price per kg, the card the cheapest by the kg', async () => {
+    const small = repo.createItem({ url: 'https://www.petbarn.com.au/p/demo-dog-food-3kg/1', store: 'Petbarn', domain: 'petbarn.com.au', title: 'Demo Dog Food 3kg' });
+    const big = repo.createItem({ url: 'https://www.petbarn.com.au/p/demo-dog-food-13kg/2', store: 'Petbarn', domain: 'petbarn.com.au', title: 'Demo Dog Food 13kg', groupId: small.group_id });
+    recordCheck(repo, cfg, small.id, ok(3549), 'schedule', new Date(), new Date());
+    recordCheck(repo, cfg, big.id, ok(11999), 'schedule', new Date(), new Date());
+    const ctx = await phone();
+    const page = await open(ctx);
+    await signIn(page);
+    const card = page.locator(`li.product[data-group="${small.group_id}"]`);
+    await card.waitFor();
+    expect(await card.locator(`li.listing[data-item="${small.id}"] .unit`).textContent()).toBe('3 kg · $11.83/kg');
+    expect(await card.locator(`li.listing[data-item="${big.id}"] .unit`).textContent()).toBe('13 kg · $9.23/kg');
+    expect(await card.locator('.best-unit').textContent()).toBe('Cheapest per kg: $9.23 at Petbarn (13 kg)');
+    await card.screenshot({ path: `${SHOTS}/web-unit-prices.png` });
+    noErrors(page);
+    await ctx.close();
+    repo.deleteItem(small.id); repo.deleteItem(big.id);
+  });
 });

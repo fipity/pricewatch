@@ -24,6 +24,8 @@ export interface Item {
   homeStore?: { name: string; stock: 'in_stock' | 'out_of_stock' | 'unknown' | null; note: string | null } | null;
   /** Set when the price shown is your member price there: the program, and the price everyone pays. */
   member?: { program: string | null; publicPriceCents: number | null } | null;
+  /** What's in the pack ("13 kg"), at stores whose titles say: for prices per kg, L or each. */
+  size?: Size | null;
   /** Standard delivery for this item on its own, from the store's delivery page (null: store not in the table). */
   delivery?: { feeCents: number | null; totalCents: number | null; text: string; kind: string; freeCollect: boolean } | null;
   /** "I bought this": the latest purchase and its returns window, from the store's own pages. */
@@ -109,6 +111,8 @@ export interface FindResult {
   match: 'strong' | 'possible'; reason: 'gtin' | 'mpn' | 'title'; score: number; flags: ('price_far' | 'variant' | 'not_new' | 'unconfirmed')[];
   /** Already tracked (this product or another). */
   trackedItemId: number | null; trackedHere: boolean;
+  /** What's in the pack, where the store's titles say. */
+  size?: Size | null;
   /** Its barcode or model number disagrees with the product's listings. */
   conflict?: string | null;
 }
@@ -207,3 +211,6 @@ export interface HomeStores { state: string | null; checked: string; chains: Hom
 /** GET /api/settings/memberships */
 export interface MemberProgram { id: string; name: string; memberPrices: boolean; note: string | null; member: boolean }
 
+
+/** A pack's contents: grams, millilitres or items (shared/units.ts). */
+export interface Size { kind: 'weight' | 'volume' | 'count'; amount: number; text: string }

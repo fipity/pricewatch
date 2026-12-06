@@ -5,7 +5,7 @@
 // user ticks results (track()).
 // Listings that may be a different item don't shape the search (terms, model numbers, reference price).
 import { unflagged, wouldConflict } from './identity.ts';
-import type { ProductData, SearchResult } from '@pricewatch/shared';
+import { contentsSize, type ProductData, type SearchResult } from '@pricewatch/shared';
 import { nowIso, tx } from './db.ts';
 import type { Config } from './config.ts';
 import type { ItemRow, Repo } from './repo.ts';
@@ -354,6 +354,8 @@ export class Finder {
           stock: r.stock, currency: r.currency ?? 'AUD', imageUrl: r.image_url, gtin: r.gtin, mpn: r.mpn, brand: r.brand,
           match: r.match, reason: r.reason, score: r.score, flags: JSON.parse(r.flags) as Flag[],
           trackedItemId: tracked?.id ?? null, trackedHere: groupUrls.has(r.url),
+          /** What's in the pack, at stores whose titles say (for prices per kg, L or each). */
+          size: contentsSize(new URL(r.url).hostname, r.title),
           /** Its barcode or model number disagrees with the product's listings: "WH-1000XM5 here, WH-1000XM6 on the others". */
           conflict: groupUrls.has(r.url) ? null : wouldConflict({ title: r.title, gtin: r.gtin, mpn: r.mpn, url: r.url }, groupItems),
         };

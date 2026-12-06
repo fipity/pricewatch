@@ -270,7 +270,7 @@ per 100 mL is what matters.
 27. **Home store per chain.** Repco, Officeworks and Supercheap/BCF/Rebel (IKEA dropped in phase 27: its site overwrites any store cookie with the one nearest the server's IP): store lists per chain (your state), pick on the dashboard, the chain's cookie set on checks; the readers read store stock where the page has it, Repco stock, UI ("at Parramatta · online"), alerts unchanged except back-in-stock says where.
 28. **Delivery costs.** (Done 2026-12-06: published rules only; per-item fees on product pages, such as Repco's delivery tab and Amazon's per-item line, left for later.) Delivery rules table (dated, linked), with-delivery prices on listings, cards and compare, hints with delivery where the policy counts it, README.
 29. **Member prices.** (Done 2026-12-06.) Ask which programs; member price field in readers and history (migration), "your price" in drops, targets, cheapest, summary; hints unchanged.
-30. **Unit prices.** Size parsing with fixtures from the pharmacy, pet and outdoor stores; unit prices on listings, cards and find results.
+30. **Unit prices.** (Done 2026-12-06. Round 6 finished.) Size parsing with fixtures from the pharmacy, pet and outdoor stores; unit prices on listings, cards and find results.
 
 ### Phase 26 findings (2026-12-06)
 

@@ -7,7 +7,7 @@ import { api } from '../../extension/src/lib/api.ts';
 import { h } from '../../extension/src/lib/dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from '../../extension/src/lib/format.ts';
 import { sparkline } from '../../extension/src/lib/sparkline.ts';
-import { autoFindField, memberLine, deliveryLine, withDeliverySummary, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
+import { autoFindField, unitLine, unitBaseFor, bestPerUnit, memberLine, deliveryLine, withDeliverySummary, homeStoreLine, purchaseBlock, purchaseLine, sellerLine, conflictLine, flagBadge, flagBlock, flagSummary, seasonLine, browseBadge, clickable, hintBlock, hintSummary, KIND_LABEL, problemLine, productImg, readDate, stockBadge, targetBadge, targetInput, whenText } from '../../extension/src/lib/bits.ts';
 import type { MemberProgram, DeliveryRule, HomeStores, HomeStoreChain, AfterPolicy, AfterPurchasePolicies, SummaryEntry, BackupStatus, ExtractResponse, Find, ServerStatus, FindResult, FindStore, FindTiming, Group, Item, Policy, Suggestion } from '../../extension/src/lib/types.ts';
 
 const SPARK_DAYS = 60;
@@ -130,12 +130,13 @@ function productCard(g: Group, its: Item[]) {
           findLink(g)),
         flagSummary(g),
         withDeliverySummary(its, g.cheapestItemId),
+        bestPerUnit(its),
         hintSummary(g),
       ),
       h('a.spark-link', { href: historyHref(g.id, cheapest.id), title: 'Price history', 'aria-label': `Price history for ${g.name}` }, sparkline(cheapest.spark ?? [], { days: SPARK_DAYS, width: 120, height: 34 })),
     ),
     openGroupId === g.id ? groupPanel(g) : null,
-    h('ul.listings', { 'aria-label': `Stores for ${g.name}` }, ...sorted.map((it) => listing(it, g, its.length, its.length > 1 && it.id === g.cheapestItemId))),
+    h('ul.listings', { 'aria-label': `Stores for ${g.name}` }, ...sorted.map((it) => listing(it, g, its.length, its.length > 1 && it.id === g.cheapestItemId, unitBaseFor(its)))),
   );
 }
 
@@ -147,7 +148,7 @@ function findLink(g: Group) {
   return h('a.find-link', { href: `#/find?group=${g.id}` }, 'Find at other stores');
 }
 
-function listing(it: Item, g: Group, groupSize: number, isCheapest: boolean) {
+function listing(it: Item, g: Group, groupSize: number, isCheapest: boolean, base = unitBaseFor([it])) {
   const open = openItemId === it.id;
   return h('li.listing', { dataset: { item: String(it.id) }, class: open ? 'open' : '' },
     h('div.listing-row', clickable(open, () => { openItemId = open ? null : it.id; renderList(); }),
@@ -155,6 +156,7 @@ function listing(it: Item, g: Group, groupSize: number, isCheapest: boolean) {
       h('span.price', null, it.priceCents !== null ? money(it.priceCents, it.currency) : it.lastCheckedAt ? '–' : 'Checking…'),
       it.wasPriceCents ? h('s.was', null, money(it.wasPriceCents)) : null,
       memberLine(it),
+      unitLine(it, base),
       stockBadge(it), targetBadge(it), browseBadge(it), flagBadge(it), sellerLine(it), homeStoreLine(it), deliveryLine(it), purchaseLine(it),
       isCheapest ? h('span.badge.cheapest-badge', null, 'Cheapest') : null,
       it.paused ? h('span.badge.unknown', null, 'Paused') : null,
@@ -595,7 +597,7 @@ function findView(f: Find): HTMLElement {
         view.replaceWith(next);
       } catch (x) { msg.replaceChildren(notice('error', errText(x))); sync(); }
     } },
-      h('ul.found-list', { 'aria-label': 'Listings found' }, ...f.results.map((r) => foundRow(r, sel, sync))),
+      h('ul.found-list', { 'aria-label': 'Listings found' }, ...f.results.map((r) => foundRow(r, sel, sync, unitBaseFor(f.results)))),
       trackable.length ? h('div.actions', null, h('span.muted', null, 'Ticked listings join this product, with the usual alert settings.'), h('span.spacer'), go) : null)
       : h('p.empty', null, running ? 'Nothing yet. Results appear here as stores are searched.' : 'No matching listings found at the stores searched.'),
     msg,
@@ -605,7 +607,7 @@ function findView(f: Find): HTMLElement {
   return view;
 }
 
-function foundRow(r: FindResult, sel: Set<number>, sync: () => void) {
+function foundRow(r: FindResult, sel: Set<number>, sync: () => void, base: ReturnType<typeof unitBaseFor> = null) {
   const tracked = r.trackedItemId !== null;
   const box = h('input', { type: 'checkbox', checked: sel.has(r.id), disabled: tracked, 'aria-label': `Track ${r.store}: ${r.title}` });
   box.addEventListener('change', () => { if (box.checked) sel.add(r.id); else sel.delete(r.id); sync(); });
@@ -617,6 +619,7 @@ function foundRow(r: FindResult, sel: Set<number>, sync: () => void) {
           h('strong.store', null, r.store),
           h('span.price', null, r.priceCents !== null ? money(r.priceCents, r.currency) : '–'),
           r.wasPriceCents ? h('s.was', null, money(r.wasPriceCents)) : null,
+          unitLine(r, base),
           r.stock !== 'unknown' ? h('span', { class: `badge ${r.stock}` }, STOCK_LABEL[r.stock]) : null,
           h('span', { class: `badge match ${r.match}` }, REASON_LABEL[r.reason])),
         h('span.found-title', null, r.title),

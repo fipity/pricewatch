@@ -27,6 +27,7 @@ import type { Backups } from './backups.ts';
 import { getLocation, setLocation, stateOf } from './location.ts';
 import { DELIVERY, DELIVERY_CHECKED, deliveryFor, deliveryRule } from './delivery.ts';
 import { PROGRAMS, effectivePrice, getMemberships, memberProgramFor, setMemberships } from './members.ts';
+import { contentsSize } from '@pricewatch/shared';
 import { CHAINS, STORES, STORES_CHECKED, getChoices, homeStoreFor, setChoice, type Chain } from './homestores.ts';
 
 export const VERSION = '0.1.0';
@@ -169,7 +170,7 @@ export function buildApp({ cfg, repo, scheduler: getScheduler, alerter: getAlert
   /** A listing as the API returns it, with its wrong-product warning (if any). */
   const withFlag = (r: ItemRow, flags: Map<number, { reason: string; with: number[] }>) => {
     const f = flags.get(r.id);
-    return { ...pubBase(r), identity: { flagged: !!f, reason: f?.reason ?? null, with: f?.with ?? [], ok: !!r.identity_ok && r.identity_ok === identitySig(r) }, homeStore: homeStoreOut(r), delivery: deliveryOut(r), member: memberOut(r) };
+    return { ...pubBase(r), identity: { flagged: !!f, reason: f?.reason ?? null, with: f?.with ?? [], ok: !!r.identity_ok && r.identity_ok === identitySig(r) }, homeStore: homeStoreOut(r), delivery: deliveryOut(r), member: memberOut(r), size: contentsSize(r.domain, r.title) };
   };
   /** Your member price here, when it's the price shown: the program and the price everyone pays. */
   const memberOut = (r: ItemRow) => {

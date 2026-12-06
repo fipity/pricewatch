@@ -540,3 +540,14 @@ describe('memberships', () => {
     repo.deleteItem(res.json().item.id);
   });
 });
+
+describe('sizes', () => {
+  test('a listing says what is in the pack where its store names contents; a kettle has no size', async () => {
+    const food = await add({ url: 'https://www.petbarn.com.au/p/size-dog-food-13kg/9', title: 'Size Dog Food 13kg', priceCents: 11999, stock: 'in_stock' });
+    expect(food.json().item.size).toEqual({ kind: 'weight', amount: 13000, text: '13 kg' });
+    const kettle = await add({ url: 'https://www.davidjones.com/product/size-kettle-1-7l-9', title: 'Soft Top 1.7L Kettle', priceCents: 14900, stock: 'in_stock' });
+    expect(kettle.json().item.size).toBeNull();
+    repo.deleteItem(food.json().item.id); repo.deleteItem(kettle.json().item.id);
+  });
+});
+

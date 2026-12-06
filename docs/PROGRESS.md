@@ -1374,3 +1374,33 @@ in its help centre): shown, not applied.
 drop alert, old-client visit, hints, Pulse delivery), API, readers, e2e.
 
 **Tests.** 424 shared, 270 server, 17 extension, 19 web.
+
+## Phase 30: unit prices (done 2026-12-06 Sydney time; Round 6 finished)
+
+**Survey first.** `parseSize` was run over every fixture title, every search
+fixture title and the live listing and find titles. Sizes in titles are
+contents at Chemist Warehouse, Priceline, Petbarn and the auto stores' oils;
+elsewhere they're capacities (Appliances Online washers, David Jones kettles,
+The Good Guys air fryer), specs (Amazon "5G" TV box) or packs of hardware
+(Scorptec switch 3-packs). So `contentsSize(domain, title)` reads sizes only at
+those stores, fluids only at Repco/Supercheap/Autobarn, and never for a title
+naming a container (bowl, tank, jerry can, cooler, kettle...). Only Petbarn
+prints its own unit price ($1.18/100g on a 3 kg bag, which the title gives
+too), so sizes stay title-only: no reader field, no migration.
+
+**Parser** (shared/units.ts): weight and volume (kg→g, L→mL), multipacks both
+ways ("12x405g", "100g x 48", "220g 6 Pack"), counts only with a word (tablets,
+capsules, pack, pack of N...). Weight ranges ("10-25kg", "up to 10kg") are
+removed first; two different sizes in one title give none.
+
+**Shown.** `item.size` and find results' `size` from the API. A listing shows
+"13 kg · $9.23/kg" from your price (marked "member" where it's a member
+price); find results too. One base per product card and per find (per kg/L
+once any size is 1 kg/1 L or more, else per 100 g/100 mL; counts each), the
+kind most of them share. A product card with two or more sizes in stock says
+"Cheapest per kg: $9.23 at Petbarn (13 kg)"; flagged listings count, since
+two sizes usually have two barcodes and their flag is shown on the row.
+
+**Live.** None of the 20 listings is at a contents store, so nothing shows yet.
+
+**Tests.** 453 shared, 271 server, 17 extension, 20 web.

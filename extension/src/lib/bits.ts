@@ -1,6 +1,8 @@
 // Small display pieces shared by the extension popup and the web dashboard.
 import { h } from './dom.ts';
 import { ago, money, STATUS_LABEL, STOCK_LABEL } from './format.ts';
+import { unitBase, unitCents } from '../../../shared/src/units.ts';
+import type { Size } from './types.ts';
 import type { Group, Item, PolicyKind } from './types.ts';
 
 /** Product image, or a plain placeholder if there's none or it fails to load. */
@@ -27,6 +29,43 @@ export const memberLine = (it: Item) => (it.member
   ? h('span.member', { title: it.member.program ? `Your ${it.member.program} price (Settings → Member programs)` : '' },
     'Member price', it.member.publicPriceCents !== null ? ` · ${money(it.member.publicPriceCents, it.currency)} regular` : '')
   : null);
+
+/** Things with a price and a pack size: listings and find results. */
+interface Sized { priceCents: number | null; currency: string; size?: Size | null; member?: unknown }
+
+/**
+ * The base for comparing these by unit: one per product card or find, so
+ * "$1.20/100 g" never sits beside "$11/kg". The kind most of them share.
+ */
+export function unitBaseFor(rows: Sized[]) {
+  const sized = rows.filter((r) => r.size && r.priceCents !== null);
+  if (!sized.length) return null;
+  const kinds = new Map<string, number>();
+  for (const r of sized) kinds.set(r.size!.kind, (kinds.get(r.size!.kind) ?? 0) + 1);
+  const kind = [...kinds].sort((a, b) => b[1] - a[1])[0]![0] as Size['kind'];
+  return { kind, ...unitBase(kind, sized.filter((r) => r.size!.kind === kind).map((r) => r.size!.amount)) };
+}
+
+/** "13 kg · $2.73/kg" (your price; "member" when it's a member price). */
+export function unitLine(r: Sized, base = unitBaseFor([r])) {
+  if (!r.size || r.priceCents === null) return null;
+  if (!base || base.kind !== r.size.kind) return h('span.unit', null, r.size.text);
+  return h('span.unit', null, `${r.size.text} · ${money(unitCents(r.priceCents, r.size, base), r.currency)}/${base.per}${r.member ? ' member' : ''}`);
+}
+
+/**
+ * "Cheapest per kg: $2.73 at Petbarn (13 kg)", when two or more listings of a
+ * product come in different sizes (a bigger bag is often cheaper by the kg).
+ */
+export function bestPerUnit(rows: (Sized & { store: string; stock?: string })[]) {
+  const base = unitBaseFor(rows);
+  if (!base) return null;
+  const same = rows.filter((r) => r.size?.kind === base.kind && r.priceCents !== null && r.stock !== 'out_of_stock');
+  if (new Set(same.map((r) => r.size!.amount)).size < 2) return null;
+  const per = (r: Sized) => unitCents(r.priceCents!, r.size!, base);
+  const best = same.reduce((a, b) => (per(b) < per(a) ? b : a));
+  return h('div.best-unit', null, `Cheapest per ${base.per}: `, h('strong', null, money(per(best), best.currency)), ` at ${best.store} (${best.size!.text}${best.member ? ', member price' : ''})`);
+}
 
 /** Standard delivery for this item alone: "+$9.95 delivery (free on orders over $99) · free click & collect". */
 export const deliveryLine = (it: Item) => {
