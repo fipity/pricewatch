@@ -345,3 +345,43 @@ notes, not for checking.
 
 31. **Sale dates: research.** For every store with a tracked listing (Amazon AU, Bunnings, Centre Com, JB Hi-Fi, Myer, Officeworks, Scorptec, The Good Guys, Tommy) and the other supported stores: last year's and this year's Boxing Day, EOFY and Black Friday start and end, online and in store, from the store's own pages or press releases. Report table, check load at 2-hourly checks per store, the user confirms the interval.
 32. **Sale-week checking.** Per-store sale windows (seasons.ts), faster scheduling during them, the setting, the dashboard note, sale names and "real low?" in alerts, the sale-start alert, watchdog, tests, README. Round 7 finished.
+
+### Phase 31 findings: sale dates (2026-12-06)
+
+Primary sources only for store dates (the store's own page or press release;
+read 2026-12-06). Press coverage is listed only where it is the sole record.
+
+| Store | Boxing Day | Black Friday | Source |
+|---|---|---|---|
+| Myer | 2025: 26.12.25 to 01.01.26 in store and online, **online pre-access from 24.12.25**. 2026: in store from Sat 26 Dec, ends Mon 10 Jan 2027 (online pre-access not stated) | (not checked) | investor.myer.com.au media release "Boxing Day at Myer 2025"; myer.com.au/content/boxing-day-sale |
+| Amazon AU | No Amazon announcement for 2025 or 2026. Press coverage only: 2025 opened at noon 24 Dec | 2026: midnight AEDT 17 Nov to 11:59 pm AEDT 30 Nov | aboutamazon.com.au "When is Black Friday 2026"; Tom's Guide and TechRadar AU (Boxing Day 2025) |
+| Officeworks | None found | 2026: "from 16 November" (no end given; OnePass offer until Wed 2 Dec) | officeworks.com.au media release, Black Friday 2026 |
+| JB Hi-Fi | No dates ("kicks off the second the leftovers hit the fridge") | 2026: on to Cyber Monday 30 Nov; extended store hours 23 to 30 Nov | jbhifi.com.au/pages/boxing-day-sale, /pages/black-friday-sale |
+| Appliances Online | 2025: 26/12/25 to 04/01/2026; 2026 "most likely" 26 Dec | (not checked) | appliancesonline.com.au/promo/boxing-day |
+| Target | "start a few days before December 26th" (no dates) | (not checked) | target.com.au/boxing-day-sale |
+| The Good Guys | None on its pages | 2026 page says ended; no dates verbatim | thegoodguys.com.au/black-friday |
+| Bunnings, Centre Com, Scorptec, Tommy | None found | None found | - |
+
+What it means: Boxing Day starts online before the 26th at the stores that
+say (Myer and Amazon on the 24th, Target "a few days before") and runs into
+early January (Appliances Online to 4 Jan, Myer to 10 Jan). Black Friday
+sales now start 10 to 11 days before Black Friday (Officeworks 16 Nov,
+Amazon 17 Nov 2026) and run to Cyber Monday or a little after (Officeworks to
+2 Dec). seasons.ts's Black Friday window (4 days before to Cyber Monday) is
+right for naming a season from history but too narrow for checking.
+
+Load: 20 unpaused, server-checked listings at 9 stores; checks take 3 to 14 s
+on average (Amazon 9 s, JB 14 s). Every 2 hours: 240 checks a day instead of
+80, about 32 minutes of checking; Amazon (5 listings) one check per ~24 min,
+far inside the 60 s per-store gap.
+
+**Decided by the user (2026-12-06):** every **2 hours** during a sale, for
+**Boxing Day, Black Friday, EOFY and Prime Day (Amazon listings only)**.
+Checking windows (from the day before the widest published start):
+
+| Sale | Faster checking | Stores with their own dates |
+|---|---|---|
+| Boxing Day | 23 Dec to 4 Jan | Myer to 10 Jan (published for 2026) |
+| Black Friday | The Monday 11 days before Black Friday, minus a day, to 2 days after Cyber Monday (2026: 15 Nov to 2 Dec) | Amazon from its published start where announced |
+| EOFY | 31 May to 30 June | - |
+| Prime Day | Amazon's announced dates (seasons.ts) minus a day; Amazon listings only | - |
