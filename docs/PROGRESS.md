@@ -993,7 +993,9 @@ Round 4 complete.
   carries `flagged` (count). Flagged listings don't count for `cheapestItemId`
   or price-match hints. `PATCH /api/items/:id {identityOk}`. Suggestions and
   find results carry `conflict` (the reason it would be flagged). Group
-  history series carry `flagged`; Compare leaves those lines out.
+  history series carry `flagged`; Compare leaves those lines out. Finds build
+  their search (terms, model numbers, reference price) and alerts their hints
+  from unflagged listings only.
 - Popup and dashboard: "⚠ 1 store may be a different item" on the product,
   **Different item?** badge, a note in the listing's details with
   **Separate** / **It's the same product**. The add form and the popup's
@@ -1017,5 +1019,6 @@ Nothing else is flagged (the Google TV Streamer isn't).
 Streamer, two-way barcode conflict, same-product until the model changes,
 nothing to compare, before adding), api test (flag, cheapest, same product
 and undo, suggestions), summary test (Check these), dashboard e2e (badge,
-note, Compare, Week, same product), popup e2e (Separate). 247 shared, 226
+note, Compare, Week, same product), popup e2e (Separate), find profile
+  without the flagged listings. 247 shared, 227
 server, 16 extension, 13 web.

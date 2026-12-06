@@ -3,7 +3,8 @@
 // opening their product pages, keeps what it found in the database, and sends
 // one ntfy alert at the end. It only suggests: nothing is tracked until the
 // user ticks results (track()).
-import { wouldConflict } from './identity.ts';
+// Listings that may be a different item don't shape the search (terms, model numbers, reference price).
+import { unflagged, wouldConflict } from './identity.ts';
 import type { ProductData, SearchResult } from '@pricewatch/shared';
 import { nowIso, tx } from './db.ts';
 import type { Config } from './config.ts';
@@ -68,7 +69,7 @@ export class Finder {
   storeChoices(groupId: number) {
     const items = this.repo.itemsInGroup(groupId);
     const group = this.repo.group(groupId);
-    const profile = group ? profileOf(group, items) : undefined;
+    const profile = group ? profileOf(group, unflagged(items)) : undefined;
     const inGroup = storesOf(items);
     const ticked = new Set(defaultStores(inGroup, this.off()));
     return sections().map((s) => ({
@@ -88,7 +89,7 @@ export class Finder {
   private eta(groupId: number, stores: StoreRow[]): number {
     const group = this.repo.group(groupId);
     if (!group) return 0;
-    const profile = profileOf(group, this.repo.itemsInGroup(groupId));
+    const profile = profileOf(group, unflagged(this.repo.itemsInGroup(groupId)));
     const remaining = stores.filter((s) => s.status === 'pending' || s.status === 'searching').map((s) => {
       const ex = searchableById(s.store_id);
       const expected = expectedLoads(ex ? queriesFor(profile, ex).length : 1);
@@ -182,7 +183,7 @@ export class Finder {
     if (!group) return;
     this.db.prepare("UPDATE find_runs SET status = 'running', started_at = COALESCE(started_at, ?) WHERE id = ?").run(nowIso(), run.id);
     const items = this.repo.itemsInGroup(group.id);
-    const profile = profileOf(group, items);
+    const profile = profileOf(group, unflagged(items));
     const own = new Set(items.map((i) => i.url));
     const rows = this.db.prepare("SELECT * FROM find_stores WHERE run_id = ? AND status = 'pending' ORDER BY rowid").all(run.id) as unknown as StoreRow[];
     const tasks: Task[] = rows.flatMap((r) => {

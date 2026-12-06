@@ -5,6 +5,7 @@ import { lastReadAt, type ItemRow, type Repo } from './repo.ts';
 import type { CheckEvent } from './record.ts';
 import { priceStats } from './stats.ts';
 import { alertHint, hintsFor } from './pricematch.ts';
+import { unflagged } from './identity.ts';
 
 export type AlertKind = 'drop' | 'big_drop' | 'back_in_stock' | 'target' | 'broken' | 'found' | 'unwell' | 'recovered' | 'backup_failed' | 'summary' | 'test';
 
@@ -179,7 +180,7 @@ export class Alerter {
     // A price-match hint goes on drop and target alerts as one more line: it
     // never makes or stops an alert, and the dedupe key stays the same.
     if (alerts.some((a) => PRICE_KINDS.includes(a.kind))) {
-      const hint = alertHint(ev.item.id, hintsFor(this.repo.itemsInGroup(ev.item.group_id), new Date(lastReadAt(ev.item) ?? Date.now())));
+      const hint = alertHint(ev.item.id, hintsFor(unflagged(this.repo.itemsInGroup(ev.item.group_id)), new Date(lastReadAt(ev.item) ?? Date.now())));
       if (hint) alerts = alerts.map((a) => (PRICE_KINDS.includes(a.kind) ? { ...a, message: `${a.message}\n${hint}` } : a));
     }
     // Held, not sent: broken_alerted stays 0, so the listing's next failed check

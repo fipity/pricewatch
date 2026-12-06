@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { conflictParts, identitySig, productConflicts, wouldConflict } from '../src/identity.ts';
+import { conflictParts, identitySig, productConflicts, unflagged, wouldConflict } from '../src/identity.ts';
+import { profileOf } from '../src/find.ts';
 import type { ItemRow } from '../src/repo.ts';
 
 let id = 0;
@@ -69,5 +70,15 @@ describe('wrong-product warnings', () => {
     expect(wouldConflict({ title: 'Sony WH-1000XM5 Headphones', gtin: null, mpn: null, url: 'https://x/new' }, items)).toBe('WH-1000XM5 here, WH-1000XM6 on the others');
     expect(wouldConflict({ title: 'Sony WH-1000XM6 Headphones Silver', gtin: null, mpn: null, url: 'https://x/new2' }, items)).toBeNull();
     expect(wouldConflict({ title: 'Anything', gtin: null, mpn: null }, [])).toBeNull();
+  });
+
+  test('a find for the XM6 product isn’t shaped by the XM5 pages: no XM5 title, no $399 reference price', () => {
+    const items = xm6();
+    items[4]!.price_cents = 39900; items[5]!.price_cents = 39900;
+    const g = { id: 1, name: 'Sony WH-1000XM6', gtin: '4548736162624', mpn: null, created_at: '', auto_find: 1 };
+    expect(profileOf(g, items).priceCents).toBe(39900);
+    const p = profileOf(g, unflagged(items));
+    expect(p.priceCents).toBe(50000);
+    expect(p.titles.some((t) => t.includes('XM5'))).toBe(false);
   });
 });
