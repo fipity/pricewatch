@@ -1182,7 +1182,12 @@ trimmer keeps `data-cy`, `data-identifier-id` and `data-dm-surface`.
 Finds: sections gained Cameras (ticked by default) and opt-in Health and
 beauty, Pets, Auto parts (also for Supercheap Auto), Tools (also for
 Bunnings), Craft and sewing, Furniture: ticked only for a product already
-listed in one of their stores. 23 stores are ticked by default (was 18).
+listed in one of their stores. 23 stores are ticked by default (was 17: Mwave isn't searchable); with
+the live timing (20 s a load, 75 s gaps, one at a time) that is about half
+an hour for a product at one store, about 45 minutes for all 31. A find
+remembers as "left unticked" only stores that were offered ticked, so the
+opt-in ones aren't switched off for good by the first ordinary find. A
+product at Bunnings also searches Sydney Tools (the live Sony XM6 does).
 
 Policies (read 2026-12-06, `CHECKED_R5`): match or beat: Spotlight (10%,
 in store, physical competitors), Petbarn (.com.au competitors only: new
@@ -1195,4 +1200,9 @@ delivery, Spotlight 28, IKEA 365, David Jones 19 (online, refunds for a
 limited time), MSY 30 sealed; none at Sydney Tools; exchange only at Camera
 House and Ted's. Extension 0.10.0 (reader bundle).
 
-**Tests.** 400 shared, 250 server, 17 extension, 15 web.
+**Tests.** 400 shared, 251 server, 17 extension, 15 web.
+
+**Live.** Deployed (backup backups/pricewatch-20261206-034009.db); one
+search per new store from the server's host, all returning results (Chemist
+Warehouse's card titles fixed after it: a badge's alt text won). No listings
+added.

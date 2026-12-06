@@ -21,6 +21,8 @@ export const chemistWarehouse: Extractor = {
     url: (s) => `https://www.chemistwarehouse.com.au/search?query=${q(s)}`,
     // Cards have no wrapper class of their own: the block around each title link that holds its button.
     cards: (doc) => [...doc.querySelectorAll('p > a[href*="/buy/"]')].map((a) => cardAround(a, 'button')).filter((c): c is Element => !!c),
+    // The name is the card's link text (a badge's alt text, "Half price RRP", isn't).
+    title: (card) => card.querySelector('p > a[href*="/buy/"]')?.textContent,
     price: 'p[data-cy="dollar-string"]',
     isProductUrl: (url) => PRODUCT.test(url.pathname),
   }),

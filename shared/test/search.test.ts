@@ -24,7 +24,8 @@ const cases = [
   { store: 'supercheap', name: 'Supercheap Auto', count: 10, first: { title: 'Castrol MAGNATEC 10W-40 Semi Synthetic Engine Oil API SQ 5 Litre', price: 5389, path: '/p/castrol-castrol-magnatec-10w-40-semi-synthetic-engine-oil-api-sq-5-litre/1733.html' } },
   // Cards show "FULL PRICE $89.99 | CLUB $…": the price everyone pays, not the members' one.
   { store: 'anaconda', name: 'Anaconda', count: 10, first: { title: 'OZtrail Getaway Camping Chair', price: 8999, path: '/en-au/p/oztrail-getaway-camping-chair/BP90092206-grey' } },
-  { store: 'chemistwarehouse', name: 'Chemist Warehouse', count: 10, first: { title: 'La Roche Posay Anthelios Invisible Fluid SPF 50+ 50ml', price: 3549, path: '/buy/101139/la-roche-posay-anthelios-invisible-fluid-spf-50-50ml' } },
+  // A "Half price RRP" badge's alt text is on the first card: the name is the link's text.
+  { store: 'chemistwarehouse', name: 'Chemist Warehouse', count: 10, first: { title: 'Cancer Council SPF 50+ Ultra 1 Litre', price: 2297, path: '/buy/76959/cancer-council-spf-50-ultra-1-litre' } },
   { store: 'priceline', name: 'Priceline', count: 8, first: { title: 'Banana Boat Sport SmartMist™ Sunscreen Spray SPF50+ 200mL', price: 1400, path: '/product/92662/banana-boat-sport-smartmist-sunscreen-spray-spf50-200ml' } },
   // The price everyone pays, not the Friends for Life member price; links name a size.
   { store: 'petbarn', name: 'Petbarn', count: 10, first: { title: 'Advance High Protein Lamb Adult Dog Food', price: 17599, path: '/p/advance-high-protein-lamb-adult-dog-food/150912' } },

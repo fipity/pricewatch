@@ -262,6 +262,18 @@ describe('a find', () => {
     const st = Object.fromEntries(flat(other).map((s) => [s.id, s.checked]));
     expect([st.bcf, st.rebel, st.jbhifi, st.officeworks]).toEqual([false, false, true, true]);
   });
+
+  test('opt-in stores left unticked by default aren’t remembered as unticked: a later sunscreen or drill still gets them', async () => {
+    const f = finder();
+    const flat = (gid: number) => Object.fromEntries(f.storeChoices(gid).flatMap((s) => s.stores).map((s) => [s.id, s.checked]));
+    const mon = stapler().group_id;
+    f.start(mon, Object.entries(flat(mon)).filter(([, c]) => c).map(([id]) => id));
+    await f.idle();
+    const sun = repo.createItem(newItem({ url: 'https://www.priceline.com.au/product/382221/banana-boat-sport-spf-50-400g', title: 'Sunscreen', store: 'Priceline', domain: 'priceline.com.au' })).group_id;
+    expect(flat(sun).chemistwarehouse).toBe(true);
+    const drill = repo.createItem(newItem({ url: 'https://www.bunnings.com.au/ryobi-drill_p0715241', title: 'Drill', store: 'Bunnings', domain: 'bunnings.com.au' })).group_id;
+    expect([flat(drill).sydneytools, flat(drill).petbarn]).toEqual([true, false]);
+  });
 });
 
 describe('automatic re-search', () => {

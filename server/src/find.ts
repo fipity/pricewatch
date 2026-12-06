@@ -54,13 +54,18 @@ export function storesOf(items: ItemRow[]): Set<string> {
   return out;
 }
 
+/** Stores in opt-in sections this product has no listing in (nor at their `alsoFor` stores). */
+export function optedOut(inGroup: Set<string>): Set<string> {
+  return new Set(SECTIONS.filter((s) => s.optIn && ![...s.stores, ...(s.alsoFor ?? [])].some((id) => inGroup.has(id))).flatMap((s) => s.stores));
+}
+
 /**
  * Stores ticked by default: every searchable store, minus the ones the user
  * unticked last time (`off`), minus the ones this product is already at,
  * minus opt-in sections the product has no listing in.
  */
 export function defaultStores(inGroup: Set<string>, off: Set<string>): string[] {
-  const optOut = new Set(SECTIONS.filter((s) => s.optIn && ![...s.stores, ...(s.alsoFor ?? [])].some((id) => inGroup.has(id))).flatMap((s) => s.stores));
+  const optOut = optedOut(inGroup);
   return searchable().map((e) => e.id).filter((id) => !inGroup.has(id) && !off.has(id) && !optOut.has(id));
 }
 

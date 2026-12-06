@@ -12,7 +12,7 @@ import type { ItemRow, Repo } from './repo.ts';
 import type { Alert, Alerter } from './alerts.ts';
 import type { CheckFn, SearchFn } from './checker/types.ts';
 import {
-  defaultStores, estimateSeconds, expectedLoads, timingOf, foundText, judge, MAX_OPENS_PER_STORE, OPENS_PER_QUERY, profileOf, queriesFor, searchable, searchableById,
+  defaultStores, optedOut, estimateSeconds, expectedLoads, timingOf, foundText, judge, MAX_OPENS_PER_STORE, OPENS_PER_QUERY, profileOf, queriesFor, searchable, searchableById,
   sections, storesOf, toOpen, type Flag, type Profile, type Query,
 } from './find.ts';
 import { normaliseUrl } from './urls.ts';
@@ -116,7 +116,9 @@ export class Finder {
     const ids = [...new Set(storeIds)].filter((id) => all.some((e) => e.id === id));
     if (!ids.length) throw new Error('no searchable stores chosen');
     const inGroup = storesOf(this.repo.itemsInGroup(groupId));
-    const off = all.map((e) => e.id).filter((id) => !ids.includes(id) && !inGroup.has(id));
+    // Left unticked: only stores offered ticked. Opt-in stores this product didn't tick aren't a choice to remember.
+    const optOut = optedOut(inGroup);
+    const off = all.map((e) => e.id).filter((id) => !ids.includes(id) && !inGroup.has(id) && !optOut.has(id));
     const id = tx(this.db, () => {
       if (!opts.auto) this.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(SETTING_OFF, JSON.stringify(off));
       const r = this.db.prepare('INSERT INTO find_runs (group_id, created_at, auto) VALUES (?, ?, ?)').run(groupId, nowIso(), opts.auto ? 1 : 0);
